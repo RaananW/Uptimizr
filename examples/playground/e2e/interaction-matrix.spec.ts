@@ -296,12 +296,19 @@ const WINDOW_TAIL_MS = 450;
 /** Past the SDK's 3 s flush, so anything sent late has arrived. */
 const FLUSH_WAIT_MS = 4_000;
 
+/**
+ * Scenes that load real glTF models. Under software WebGL on a CI runner each
+ * input event waits on a slow frame, so their cases take 40 s to 1.5 min (the
+ * lobby takes about 15 s) and need more than the default budget.
+ */
+const HEAVY_SCENES = new Set(["showcase", "gallery"]);
+
 for (const c of CASES) {
   test(`[${c.engine} · ${c.scene} · ${c.mode}] every click counts, nothing else does`, async ({
     page,
     request,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(HEAVY_SCENES.has(c.scene) ? 240_000 : 90_000);
     if (c.engine === "aframe") await serveAframeFromCache(page);
     else await enableAllCapture(page, c.engine);
     // Delivery, for the failure message: a whole gesture with nothing stored is
