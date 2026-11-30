@@ -1,4 +1,6 @@
 ---
+import { CLOUD_WAITLIST_URL } from "../cloud";
+
 const repo = "https://github.com/RaananW/Uptimizr";
 const docs = "/docs/";
 const liveDemo = "https://demo.uptimizr.com";
@@ -14,6 +16,10 @@ const year = new Date().getFullYear();
       <a class="btn btn--ghost" href={repo} target="_blank" rel="noopener" data-track="cta_click" data-track-location="footer_cta" data-track-target="github">Get it on GitHub</a>
       <a class="btn btn--ghost" href={docs} data-track="cta_click" data-track-location="footer_cta" data-track-target="docs">Read the docs</a>
     </div>
+    <p class="cta__cloud">
+      Prefer not to run a server?
+      <a href={CLOUD_WAITLIST_URL} data-track="cta_click" data-track-location="footer_cta" data-track-target="cloud_waitlist">Join the Uptimizr Cloud waitlist</a>
+    </p>
   </div>
 </section>
 
@@ -51,6 +57,7 @@ const year = new Date().getFullYear();
         <a href={repo} target="_blank" rel="noopener">GitHub</a>
         <a href={`${repo}/issues`} target="_blank" rel="noopener">Issues</a>
         <a href={`${repo}/blob/main/LICENSE`} target="_blank" rel="noopener">License</a>
+        <a href={CLOUD_WAITLIST_URL} data-track="cta_click" data-track-location="footer" data-track-target="cloud_waitlist">Cloud waitlist</a>
       </div>
     </nav>
   </div>
@@ -76,6 +83,14 @@ const year = new Date().getFullYear();
   .cta__inner .lead {
     margin-inline: auto;
     max-width: 560px;
+  }
+  .cta__cloud {
+    margin: 1.2rem auto 0;
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+  }
+  .cta__cloud a {
+    color: var(--saffron);
   }
   .cta__btns {
     display: flex;

@@ -1,4 +1,6 @@
 ---
+import { CLOUD_WAITLIST_URL } from "../cloud";
+
 const repo = "https://github.com/RaananW/Uptimizr";
 const docs = "/docs/";
 const liveDemo = "https://demo.uptimizr.com";
@@ -20,6 +22,9 @@ const links = [
       {links.map((l) => <a href={l.href}>{l.label}</a>)}
       <a href={liveDemo} data-track="cta_click" data-track-location="nav" data-track-target="demo">Live demo</a>
       <a href={docs} data-track="cta_click" data-track-location="nav" data-track-target="docs">Docs</a>
+      <a href={CLOUD_WAITLIST_URL} data-track="cta_click" data-track-location="nav" data-track-target="cloud_waitlist">
+        Cloud <span class="nav__tag">waitlist</span>
+      </a>
     </nav>
     <div class="nav__cta">
       <a class="btn btn--ghost nav__ghost" href={docs} data-track="cta_click" data-track-location="nav" data-track-target="docs">Docs</a>
@@ -69,6 +74,15 @@ const links = [
   }
   .nav__links a:hover {
     color: var(--fg-hi);
+  }
+  .nav__tag {
+    margin-left: 0.3em;
+    padding: 0.1em 0.45em;
+    border: 1px solid var(--edge);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    vertical-align: 0.08em;
   }
   .nav__cta {
     display: flex;

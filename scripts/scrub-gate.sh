@@ -6,6 +6,11 @@
 # repository. Generic ClickHouse / Postgres / Docker (the OSS self-host scale
 # tier) are ALLOWED — only the specific reserved tokens below are forbidden.
 #
+# One exemption (ADR 0055): the marketing site's single waitlist link may name
+# the hosted app's host in `oss/apps/web/src/cloud.ts`. That file is still
+# checked for every other forbidden token, and every other file is still
+# checked for the host.
+#
 # Run locally: bash scripts/scrub-gate.sh
 set -euo pipefail
 
@@ -23,6 +28,20 @@ matches=$(grep -rEnI -i \
   --exclude=pnpm-lock.yaml \
   --exclude=scrub-gate.sh \
   "$PATTERN" . || true)
+
+# ADR 0055: drop a match from the exempt file when the host is its only
+# forbidden token. Lowercasing first keeps this portable (no sed `I` flag).
+ALLOWED_FILE='./oss/apps/web/src/cloud.ts'
+ALLOWED_TOKEN='app\.uptimizr\.com'
+if [ -n "$matches" ]; then
+  matches=$(printf '%s\n' "$matches" | while IFS= read -r line; do
+    if [ "${line#"$ALLOWED_FILE":}" != "$line" ] &&
+      ! printf '%s' "$line" | tr '[:upper:]' '[:lower:]' | sed -E "s/$ALLOWED_TOKEN//g" | grep -Eqi "$PATTERN"; then
+      continue
+    fi
+    printf '%s\n' "$line"
+  done)
+fi
 
 if [ -n "$matches" ]; then
   echo "ERROR: scrub gate FAILED — forbidden tokens found:"
