@@ -31,7 +31,6 @@ const KNOWN_ENGINES = new Set(["babylon", "babylon-lite", "three", "playcanvas",
 const WALKABLE_ENGINES = new Set(["babylon", "three", "playcanvas"]);
 
 const args = process.argv.slice(2);
-const endpoint = (readFlag(args, "--endpoint") ?? "http://localhost:4400").replace(/\/$/, "");
 const cameraMode = readFlag(args, "--camera") ?? "viewer";
 const enginesArg = readFlag(args, "--engines") ?? "babylon";
 const name = positional(args).join(" ").trim();
@@ -155,7 +154,6 @@ function scaffoldEngineStub(sceneId, sceneLabel, engineId) {
   const dir = join(scenesDir, sceneId);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${engineId}.${ext}`);
-  if (existsSync(file)) return file; // never clobber an authored builder
   const body = [
     `// Scaffolded scene builder: "${sceneLabel}" on ${engineId}.`,
     `//`,
@@ -166,7 +164,13 @@ function scaffoldEngineStub(sceneId, sceneLabel, engineId) {
     `export { engine } from "../../engines/${engineId}.js";`,
     ``,
   ].join("\n");
-  writeFileSync(file, body);
+  try {
+    // `wx` fails when the file exists, so an authored builder is never clobbered,
+    // with no gap between checking for the file and writing it.
+    writeFileSync(file, body, { flag: "wx" });
+  } catch (err) {
+    if (err?.code !== "EEXIST") throw err;
+  }
   return file;
 }
 

@@ -55,8 +55,6 @@ const rightHalf = [
 ];
 
 const rimPath = mapST(outline);
-const floorLeft = mapST(leftHalf);
-const floorRight = mapST(rightHalf);
 
 // --- shallow depth shown on the TOP face: the cut emerges at the top edge (points 8/9)
 // and goes a little way toward the centre 17 -- only 10% of the 8->17 distance. ---
@@ -93,7 +91,6 @@ const num = (p) => p.map((n) => n.toFixed(1)).join(" ");
 const clamp = (x) => Math.max(0, Math.min(255, Math.round(x)));
 const hex = (rgb) => "#" + rgb.map((c) => clamp(c).toString(16).padStart(2, "0")).join("");
 const shade = (base, k) => hex(base.map((c) => c * k));
-const topBase = [243, 196, 80];   // cube top hue
 const leftBase = [228, 142, 62];  // cube left hue
 const rightBase = [194, 66, 50];  // cube right hue
 

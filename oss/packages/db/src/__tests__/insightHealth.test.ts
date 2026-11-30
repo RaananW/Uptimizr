@@ -160,6 +160,17 @@ describe("resolveWeights", () => {
     expect(weights.not_a_factor).toBeUndefined();
     expect(weights.coverage).toBe(HEALTH_DEFAULT_WEIGHTS.coverage);
   });
+
+  it("ignores keys that name prototype members", () => {
+    const override = JSON.parse('{"__proto__": 9, "toString": 9, "error_rate": 0.6}') as Record<
+      string,
+      number
+    >;
+    const weights = resolveWeights(override);
+    expect(Object.keys(weights).sort()).toEqual(Object.keys(HEALTH_DEFAULT_WEIGHTS).sort());
+    expect(Object.getPrototypeOf(weights)).toBe(Object.prototype);
+    expect(weights.error_rate).toBe(0.6);
+  });
 });
 
 describe("computeSceneHealth", () => {

@@ -1,7 +1,7 @@
 ---
 title: Session replay for 3D scenes
 description: Replay a visitor's session inside your own 3D scene with @uptimizr/replay, using recorded camera, pointer and mesh events instead of video.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-11-30
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -209,7 +209,8 @@ document.head.appendChild(r);
 `replayInScene` starts playback immediately — it does not wait for the scene to be "ready", so call it
 once `scene` exists and has an `activeCamera`. It always logs a concise summary and warns about the
 common "nothing happens" causes: an empty session, a session with no `camera_sample` events (camera
-won't move), or a scene with no active camera. (`pnpm playground` prints this snippet pre-filled and
+won't move), or a scene with no active camera. (`pnpm playground` prints this snippet with the
+endpoint filled in, leaving the API key for you to paste from `VITE_API_KEY` in your `.env`, and
 serves the bundle at `/uptimizr-replay.global.js`.) It resolves to a handle with `play`, `pause`,
 `stop`, `seek`, `durationMs` and `isPlaying`.
 

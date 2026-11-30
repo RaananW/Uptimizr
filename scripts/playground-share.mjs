@@ -67,6 +67,21 @@ function parseEnvFile(file) {
   return out;
 }
 
+/**
+ * A port number from the parsed .env, or `fallback` when the key is unset.
+ * Rejects anything but a TCP port, so a .env value can only ever pick the port
+ * of the localhost URLs this script probes, never their host or path.
+ */
+function envPort(env, key, fallback) {
+  const raw = env[key];
+  if (raw == null || raw === "") return fallback;
+  const port = Number(raw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`${key} in .env must be a port number (got "${raw}").`);
+  }
+  return port;
+}
+
 const log = (msg) => console.log(`\n\x1b[36m▸\x1b[0m ${msg}`);
 const ok = (msg) => console.log(`  \x1b[32m✓\x1b[0m ${msg}`);
 
@@ -158,11 +173,23 @@ async function waitForTcp(port, host, { timeoutMs = 60000, label } = {}) {
   throw new Error(`Timed out waiting for ${label ?? `${host}:${port}`}`);
 }
 
+/**
+ * The allowlisted origin matching a request's `Origin` header, or `undefined`.
+ *
+ * Only these origins get a credentialed CORS response: echoing any origin with
+ * Allow-Credentials would let every site read the proxied collector API. The
+ * value returned is the allowlist's own string, never the request header.
+ */
+function allowedOrigin(allowedOrigins, origin) {
+  return origin ? allowedOrigins.find((allowed) => allowed === origin) : undefined;
+}
+
 /** Set the CORS + Private-Network-Access headers a public https page needs to reach localhost. */
 function setCrossOriginHeaders(res, origin) {
   // `navigator.sendBeacon` (the SDK's primary transport) always sends in
   // credentials mode "include", so a credentialed response must echo the exact
-  // origin and set Allow-Credentials — a wildcard origin is rejected.
+  // origin and set Allow-Credentials — a wildcard origin is rejected. `origin`
+  // is an allowlisted origin (see `allowedOrigin`), or null for public assets.
   if (origin) {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Access-Control-Allow-Credentials", "true");
@@ -181,13 +208,16 @@ function setCrossOriginHeaders(res, origin) {
  * collector, injecting the cross-origin headers the Playground requires. One
  * origin keeps the paste-in snippet to a single base URL.
  */
-function startShareServer(collectorPort) {
+function startShareServer(collectorPort, allowedOrigins) {
   const server = createServer((req, res) => {
-    const origin = req.headers.origin;
+    // A cross-origin request from a page that is not allowlisted gets no CORS
+    // headers from this server, so the browser keeps the response from it.
+    const origin = allowedOrigin(allowedOrigins, req.headers.origin);
+    const foreign = req.headers.origin != null && origin == null;
     const url = req.url ?? "/";
 
     if (req.method === "OPTIONS") {
-      setCrossOriginHeaders(res, origin);
+      if (!foreign) setCrossOriginHeaders(res, origin);
       res.writeHead(204);
       res.end();
       return;
@@ -228,13 +258,14 @@ function startShareServer(collectorPort) {
         (proxyRes) => {
           const headers = { ...proxyRes.headers };
           headers["access-control-allow-private-network"] = "true";
-          // Force a credentialed, origin-specific response so sendBeacon's
-          // include-mode request is accepted regardless of what the collector set.
+          // Force a credentialed, origin-specific response for an allowlisted
+          // origin so sendBeacon's include-mode request is accepted regardless of
+          // what the collector set.
           if (origin) {
             headers["access-control-allow-origin"] = origin;
             headers["access-control-allow-credentials"] = "true";
             headers["vary"] = "Origin";
-          } else if (!headers["access-control-allow-origin"]) {
+          } else if (!foreign && !headers["access-control-allow-origin"]) {
             headers["access-control-allow-origin"] = "*";
           }
           res.writeHead(proxyRes.statusCode ?? 502, headers);
@@ -309,12 +340,12 @@ async function main() {
     ok("created .env from .env.example");
   }
   const env = parseEnvFile(envPath);
-  const collectorPort = Number(env.COLLECTOR_PORT ?? 4318);
+  const collectorPort = envPort(env, "COLLECTOR_PORT", 4318);
   // Probe the containers `stack:up` publishes. Read the host-port variables, not
   // the connection URLs: those reference the ports as `${VAR}`, which this
   // minimal parser does not expand.
-  const clickhouseUrl = `http://localhost:${env.CLICKHOUSE_HTTP_HOST_PORT ?? 8123}`;
-  const postgresPort = Number(env.POSTGRES_HOST_PORT ?? 5432);
+  const clickhouseUrl = `http://localhost:${envPort(env, "CLICKHOUSE_HTTP_HOST_PORT", 8123)}`;
+  const postgresPort = envPort(env, "POSTGRES_HOST_PORT", 5432);
 
   // 1. Databases.
   log("Starting databases (ClickHouse + Postgres)…");
@@ -382,6 +413,7 @@ async function main() {
   ok("bundles built");
 
   // 4. Collector — allowlist the Playground origin so its POSTs pass CORS.
+  // The share server applies the same allowlist to its own CORS headers.
   const corsOrigins = [
     ...new Set([
       ...(env.COLLECTOR_CORS_ORIGINS ?? "")
@@ -390,10 +422,10 @@ async function main() {
         .filter(Boolean),
       PLAYGROUND_ORIGIN,
     ]),
-  ].join(",");
+  ];
   log("Starting the collector…");
   spawnLong("collector", "pnpm", ["dev:collector"], {
-    COLLECTOR_CORS_ORIGINS: corsOrigins,
+    COLLECTOR_CORS_ORIGINS: corsOrigins.join(","),
     // Enable the per-session events endpoint so replay can re-drive a session.
     ENABLE_RAW_SESSION_RETENTION: "true",
   });
@@ -410,7 +442,7 @@ async function main() {
   spawnLong("dashboard", "pnpm", ["dev:dashboard"], dashboardEnv);
 
   // 6. Combined share origin.
-  await startShareServer(collectorPort);
+  await startShareServer(collectorPort, corsOrigins);
   ok(`share origin on :${sharePort}`);
 
   // 7. Public URL (tunnel) or local http.
@@ -436,7 +468,9 @@ async function main() {
   ].join("\n");
 
   // Replay snippet: load the replay global build and re-drive a captured session
-  // in this scene. Grab a session id from the dashboard's Sessions table.
+  // in this scene. Grab a session id from the dashboard's Sessions table. The
+  // read key stays a placeholder: printing it would put a credential in terminal
+  // scrollback and CI logs, so the user copies it from .env.
   const replaySnippet = [
     `const r = document.createElement("script");`,
     `r.src = "${baseUrl}/uptimizr-replay.global.js";`,
@@ -444,7 +478,7 @@ async function main() {
     `  UptimizrReplay.replayInScene({`,
     `    scene,`,
     `    endpoint: "${baseUrl}",`,
-    `    apiKey: "${seededKey ?? "<PROJECT_API_KEY>"}",`,
+    `    apiKey: "<PROJECT_API_KEY>", // VITE_API_KEY in your .env`,
     `    sessionId: "<SESSION_ID>", // copy one from the dashboard Sessions table`,
     `    debug: true, // log fetch/play progress to the console`,
     `  });`,
@@ -460,7 +494,8 @@ async function main() {
   console.log("\n Then interact with the scene. View captured sessions here:");
   console.log("   Dashboard:  \x1b[36mhttp://localhost:3000\x1b[0m");
   console.log("\n To \x1b[1mreplay\x1b[0m a captured session back into the scene, paste this");
-  console.log(" (replace <SESSION_ID> with one from the dashboard Sessions table):\n");
+  console.log(" (replace <SESSION_ID> with one from the dashboard Sessions table, and");
+  console.log(" <PROJECT_API_KEY> with the VITE_API_KEY value from your .env):\n");
   console.log("\x1b[33m" + replaySnippet + "\x1b[0m");
   if (!useTunnel) {
     console.log(

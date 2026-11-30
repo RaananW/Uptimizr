@@ -44,12 +44,16 @@ function setEnvVar(body: string, key: string, value: string): string {
  */
 function writeEnv(root: string, vars: Record<string, string>): void {
   const envPath = join(root, ".env");
-  if (!existsSync(envPath)) {
+  // Read straight away rather than checking for the file first, so nothing can
+  // change between a check and the read.
+  let body: string;
+  try {
+    body = readFileSync(envPath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     console.log(`  (no .env at ${envPath} — copy .env.example to .env to auto-fill these)`);
     return;
   }
-
-  let body = readFileSync(envPath, "utf8");
   for (const [key, value] of Object.entries(vars)) {
     body = setEnvVar(body, key, value);
   }
@@ -130,14 +134,14 @@ const GALLERY_SCENE: SceneMeta = {
 function writeRegistry(root: string, entries: RegistryEntry[]): void {
   const registryPath = join(root, ".uptimizr", "projects.json");
   mkdirSync(dirname(registryPath), { recursive: true });
+  // A missing or unreadable registry lands in the catch; no separate existence
+  // check, so nothing can change between a check and the read.
   let list: RegistryEntry[] = [];
-  if (existsSync(registryPath)) {
-    try {
-      const parsed: unknown = JSON.parse(readFileSync(registryPath, "utf8"));
-      if (Array.isArray(parsed)) list = parsed as RegistryEntry[];
-    } catch {
-      list = [];
-    }
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(registryPath, "utf8"));
+    if (Array.isArray(parsed)) list = parsed as RegistryEntry[];
+  } catch {
+    list = [];
   }
   const ids = new Set(entries.map((e) => e.id));
   // Also drop any prior entry bound to the same scene id, so re-seeding replaces a

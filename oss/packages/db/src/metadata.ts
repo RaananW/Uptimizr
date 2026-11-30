@@ -341,7 +341,10 @@ export function serializeAuditParams(params: unknown): string {
       ? (params as Record<string, unknown>)
       : {};
 
-  const safe: Record<string, string | number | boolean> = {};
+  // Kept as entries and turned into an object only for serialization: the keys
+  // come from the request, so they are never used to write onto a live object
+  // (a key such as `__proto__` stays an ordinary field).
+  const kept: [string, string | number | boolean][] = [];
   let dropped = false;
   for (const [rawKey, value] of Object.entries(source)) {
     if (AUDIT_REDACTED_KEYS.has(rawKey.toLowerCase())) continue;
@@ -358,14 +361,14 @@ export function serializeAuditParams(params: unknown): string {
     }
     // Add the field only if the document still fits with the truncation marker
     // that would be needed if anything else has to be dropped.
-    const candidate = { ...safe, [rawKey]: clamped, _truncated: true };
+    const candidate = Object.fromEntries([...kept, [rawKey, clamped], ["_truncated", true]]);
     if (safeStringify(candidate).length > AUDIT_PARAMS_MAX_LENGTH) {
       dropped = true;
       continue;
     }
-    safe[rawKey] = clamped;
+    kept.push([rawKey, clamped]);
   }
-  const json = safeStringify(dropped ? { ...safe, _truncated: true } : safe);
+  const json = safeStringify(Object.fromEntries(dropped ? [...kept, ["_truncated", true]] : kept));
   // Belt and braces: a pathological key name could still overshoot.
   return json.length > AUDIT_PARAMS_MAX_LENGTH ? '{"_truncated":true}' : json;
 }
