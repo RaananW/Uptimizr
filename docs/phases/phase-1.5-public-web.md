@@ -3,6 +3,10 @@
 > **Goal:** ship the public-facing web surfaces for the **open-source** project — a marketing
 > site at `uptimizr.com` and developer documentation at `uptimizr.com/docs` — covering only the
 > self-hostable OSS collector. **No hosting/SaaS messaging** appears anywhere.
+>
+> **Update (2026-11-30):** [ADR 0055](../adr/0055-marketing-site-links-cloud-waitlist.md) relaxes
+> this for one thing: the marketing site links to the Uptimizr Cloud waitlist, without pricing or
+> feature claims. The docs site stays open-source only.
 
 Phase 1.5 sits just after the OSS MVP ([Phase 1](./phase-1-oss-mvp.md)). Phase 1 makes the
 product _work_; Phase 1.5 makes it
