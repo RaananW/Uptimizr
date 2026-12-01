@@ -5,9 +5,11 @@
 // - The backend is chosen when the panel mounts (`detectRenderBackend`): Babylon
 //   Lite on WebGPU, else Babylon core over WebGL. Each backend is a dynamic
 //   import supplied by the panel, so neither engine is in the initial bundle.
-// - If Lite fails to start, the panel falls back to core on a FRESH canvas
-//   (`canvasKey` changes): a canvas that held a WebGPU context can never get a
-//   WebGL one.
+// - Every build gets a FRESH canvas (`canvasKey` changes): when a structural
+//   input changes, and when Lite fails to start and the panel falls back to core.
+//   A core engine releases its WebGL context on dispose (`loseContextOnDispose`),
+//   so a canvas it leaves behind is dead; and a canvas that held a WebGPU context
+//   can never get a WebGL one.
 // - Builds on one canvas are chained. Two engines must never share a canvas:
 //   they share its GPU context, so disposing a stale one (React StrictMode's
 //   mount-unmount-mount in development) would kill the live one's context.
@@ -66,6 +68,13 @@ export function usePanelScene<I, S extends PanelSceneHandle>(
   const optionsRef = useRef(options);
   optionsRef.current = options;
   const { enabled } = options;
+  // Bumped whenever a structural input changes, so the rebuild gets a new canvas.
+  const depsRef = useRef(options.deps);
+  const generationRef = useRef(0);
+  if (!sameDeps(depsRef.current, options.deps)) {
+    depsRef.current = options.deps;
+    generationRef.current += 1;
+  }
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -126,5 +135,10 @@ export function usePanelScene<I, S extends PanelSceneHandle>(
     // `optionsRef`, so they never trigger a rebuild.
   }, [enabled, forceCore, ...options.deps]);
 
-  return { canvasRef, canvasKey: forceCore ? "core" : "auto", sceneRef, phase, error };
+  const canvasKey = `${forceCore ? "core" : "auto"}-${generationRef.current}`;
+  return { canvasRef, canvasKey, sceneRef, phase, error };
+}
+
+function sameDeps(a: readonly unknown[], b: readonly unknown[]): boolean {
+  return a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 }
