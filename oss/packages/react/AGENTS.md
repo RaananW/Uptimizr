@@ -210,7 +210,9 @@ the next major): `confirmDownload`, `cachePolicy`, `onCacheEvicted`, and the `in
   panel keeps an engine-free `model.ts` shared by `sceneLite.ts` and `sceneCore.ts`, builds them on
   the shared hosts (`render/litePanel.ts`, `render/corePanel.ts`), and mounts through
   `usePanelScene`, which picks the backend, imports only that module, chains builds so two engines
-  never share a canvas, and falls back to core on a fresh canvas.
+  never share a canvas, and falls back to core on a fresh canvas. Lite panels never call
+  `createEngine`: `createLitePanel` attaches the canvas as a surface of the page's one shared engine
+  (`render/liteEngine.ts`) and renders only that surface, so the page holds one GPU device.
 - **Keep the assistant and the LLM runtime code-split.** Importing `@uptimizr/react` must pull no
   assistant or LLM code; the assistant imports its provider adapter on the first turn, and the
   deprecated local path still loads `@mlc-ai/web-llm` lazily.

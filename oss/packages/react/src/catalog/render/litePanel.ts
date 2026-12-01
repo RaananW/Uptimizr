@@ -1,7 +1,8 @@
 // Shared Babylon Lite host for a 3D dashboard panel.
 //
-// Owns everything a panel needs that isn't panel-specific: the WebGPU engine on
-// the panel's canvas, a scene with a hemispheric light, an orbit camera with the
+// Owns everything a panel needs that isn't panel-specific: a surface of the
+// page's shared WebGPU engine on the panel's canvas (see `./liteEngine`), a
+// scene with a hemispheric light, an orbit camera with the
 // dashboard's control conventions, render-on-demand, resize, a picking ray, and
 // teardown. A panel adds its own meshes to `scene` and calls `invalidate()` when
 // it repaints data.
@@ -13,23 +14,22 @@ import {
   addToScene,
   attachControl,
   createArcRotateCamera,
-  createEngine,
   createHemisphericLight,
   createPickingRay,
   createSceneContext,
-  disposeEngine,
   disposeScene,
   getViewProjectionMatrix,
   registerScene,
   renderFrame,
-  resizeEngine,
+  resizeSurface,
   unregisterScene,
   vec3,
 } from "@babylonjs/lite";
-import type { ArcRotateCamera, EngineContext, SceneContext } from "@babylonjs/lite";
+import type { ArcRotateCamera, EngineContext, SceneContext, SurfaceContext } from "@babylonjs/lite";
 
 import { ACTIVE_FRAMES, IDLE_RENDER_MS } from "../lib/renderOnDemand";
 import type { PickRay } from "../lib/rayPick";
+import { acquireLiteSurface } from "./liteEngine";
 
 /** Orbit pose: what the camera starts at and what "reset view" returns to. */
 export interface LiteOrbitPose {
@@ -71,7 +71,7 @@ export interface LitePanel {
   setTarget(point: readonly [number, number, number]): void;
   /** Return to the home pose. */
   resetView(): void;
-  /** Stop rendering, detach every listener, release the GPU device. */
+  /** Stop rendering, detach every listener, release the panel's surface. */
   dispose(): void;
 }
 
@@ -80,18 +80,23 @@ export interface LitePanel {
  * device (the caller then falls back to the core backend).
  */
 export async function createLitePanel(options: LitePanelOptions): Promise<LitePanel> {
-  const engine = await createEngine(options.canvas);
+  const lease = await acquireLiteSurface(options.canvas);
   try {
-    return await startPanel(engine, options);
+    return await startPanel(lease.engine, lease.surface, lease.release, options);
   } catch (err) {
-    disposeEngine(engine);
+    lease.release();
     throw err;
   }
 }
 
-async function startPanel(engine: EngineContext, options: LitePanelOptions): Promise<LitePanel> {
+async function startPanel(
+  engine: EngineContext,
+  surface: SurfaceContext,
+  release: () => void,
+  options: LitePanelOptions,
+): Promise<LitePanel> {
   const { canvas, inputTarget, home } = options;
-  const scene = createSceneContext(engine);
+  const scene = createSceneContext(surface);
   const [r, g, b, a] = options.clearColor;
   scene.clearColor = { r, g, b, a };
 
@@ -145,8 +150,8 @@ async function startPanel(engine: EngineContext, options: LitePanelOptions): Pro
     const delta = Number.isFinite(lastRender) ? Math.min(now - lastRender, 100) : 0;
     lastRender = now;
     for (const cb of before) cb();
-    resizeEngine(engine);
-    renderFrame(engine, delta);
+    resizeSurface(surface);
+    renderFrame(engine, delta, [surface]);
   };
 
   // --- input ------------------------------------------------------------------
@@ -229,7 +234,7 @@ async function startPanel(engine: EngineContext, options: LitePanelOptions): Pro
       detachControl();
       unregisterScene(scene);
       disposeScene(scene);
-      disposeEngine(engine);
+      release();
     },
   };
 }
