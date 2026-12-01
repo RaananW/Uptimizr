@@ -206,7 +206,7 @@ the next major): `confirmDownload`, `cachePolicy`, `onCacheEvicted`, and the `in
   loads `@babylonjs/*` at module-eval time. `@babylonjs/lite`, `@babylonjs/core`,
   `@babylonjs/loaders` and `@mlc-ai/web-llm` are **optional** peers — a static import of any of
   them from the core barrel is a regression (ADR 0047 / 0050).
-- **New 3D rendering targets Babylon Lite; core is only a lazy fallback** (ADR 0056). A ported
+- **New 3D rendering targets Babylon Lite; core is only a lazy fallback** (ADR 0056, ADR 0057). A ported
   panel keeps an engine-free `model.ts` shared by `sceneLite.ts` and `sceneCore.ts`, builds them on
   the shared hosts (`render/litePanel.ts`, `render/corePanel.ts`), and mounts through
   `usePanelScene`, which picks the backend, imports only that module, chains builds so two engines

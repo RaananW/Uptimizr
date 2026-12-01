@@ -10,13 +10,14 @@ import {
 /**
  * The 3D panels render on Babylon Lite (WebGPU) and fall back to Babylon core (WebGL)
  * only when Lite can't start (ADR 0056). This spec runs in the `chromium-webgpu`
- * Playwright project, whose Chromium exposes a software (SwiftShader) WebGPU adapter.
+ * Playwright project, which CI runs on Windows (ADR 0057): headless Chromium on Linux
+ * exposes a WebGPU adapter but destroys every device it creates.
  *
  * It drives the panels on the Lite backend through the real dashboard against an
  * isolated collector project, so its seeded events never shift the totals other specs
  * assert. It checks which backend drew each panel (the canvas's `data-renderer`) and
- * that the panels stay usable through rebuilds, gate changes and the zoom controls. It doesn't assert pixels: headless Chromium on Linux exposes the
- * adapter but never composites a WebGPU canvas, so screenshots there come out blank.
+ * that the panels stay usable through rebuilds, gate changes and the zoom controls. It
+ * doesn't assert pixels: a software adapter's output varies across machines.
  */
 
 const PANEL = "Guardian boundary heatmap (3D)";

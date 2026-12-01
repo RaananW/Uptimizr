@@ -346,8 +346,10 @@ jobs:
       - name: Install Playwright browser
         run: pnpm --filter @uptimizr/example-playground test:e2e:install
 
+      # The WebGPU (Babylon Lite) project runs in `e2e-webgpu` on Windows: headless
+      # Chromium on Linux destroys every WebGPU device as soon as it is created.
       - name: Run E2E tests
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm test:e2e --project=chromium --shard=${{ matrix.shard }}/2
 
       - name: Upload Playwright artifacts
         if: ${{ !cancelled() }}
@@ -361,18 +363,63 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  e2e-webgpu:
+    name: E2E (Playwright, WebGPU)
+    # The 3D panels render on Babylon Lite over WebGPU (ADR 0056, ADR 0057). Headless
+    # Chromium on Linux destroys every WebGPU device as soon as it is created, so the
+    # `chromium-webgpu` project runs on Windows, where its software adapter works.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: pnpm build
+
+      - name: Install Playwright browser
+        run: pnpm --filter @uptimizr/example-playground exec playwright install chromium
+
+      - name: Run WebGPU E2E tests
+        run: pnpm test:e2e --project=chromium-webgpu
+
+      - name: Upload Playwright artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-webgpu
+          path: |
+            examples/playground/playwright-report
+            examples/playground/test-results
+            examples/playground/e2e/.tmp/collector.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   e2e:
     name: E2E (Playwright)
-    # Required by the main ruleset: passes only when every shard passed.
-    needs: e2e-shard
+    # Required by the main ruleset: passes only when every shard and the WebGPU job passed.
+    needs: [e2e-shard, e2e-webgpu]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Every shard passed
+      - name: Every E2E job passed
         run: |
-          echo "shards: ${{ needs.e2e-shard.result }}"
+          echo "shards: ${{ needs.e2e-shard.result }}, webgpu: ${{ needs.e2e-webgpu.result }}"
           test "${{ needs.e2e-shard.result }}" = "success"
+          test "${{ needs.e2e-webgpu.result }}" = "success"
 
   demo-e2e:
     name: Demo E2E (Playwright)
