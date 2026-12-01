@@ -132,9 +132,11 @@ function collectRendererProblems(page: Page): string[] {
   page.on("console", (msg) => {
     if (msg.type() !== "warning" && msg.type() !== "error") return;
     const text = msg.text();
-    // The browser's own GL driver notices (e.g. "GPU stall due to ReadPixels") on
-    // the WebGL fallback are performance hints from Chromium, not renderer faults.
-    if (/GL Driver Message/.test(text)) return;
+    // Chromium's own WebGL driver diagnostics on the core fallback ("GL Driver
+    // Message: GPU stall due to ReadPixels", or "[.WebGL-…] GL_INVALID_OPERATION:
+    // glBlitFramebuffer: Blit feedback loop" from a software adapter's compositing)
+    // come from the browser's GL layer, not from the renderer. Lite never uses WebGL.
+    if (/GL Driver Message|^\[\.WebGL-/.test(text)) return;
     if (/babylon|webgpu|webgl|uptimizr|lite/i.test(text)) problems.push(`${msg.type()}: ${text}`);
   });
   return problems;
