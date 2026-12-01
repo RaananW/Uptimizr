@@ -1,5 +1,12 @@
 # @uptimizr/db-clickhouse
 
+## 2.2.1
+
+### Patch Changes
+
+- Updated dependencies [c51ab93]
+  - @uptimizr/db@2.2.1
+
 ## 2.2.0
 
 ### Minor Changes

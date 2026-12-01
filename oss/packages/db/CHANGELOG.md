@@ -1,5 +1,11 @@
 # @uptimizr/db
 
+## 2.2.1
+
+### Patch Changes
+
+- c51ab93: Session IDs on pages served over plain http now come from `crypto.getRandomValues` instead of `Math.random`, because `crypto.randomUUID` exists only in secure contexts. The audit log records a `__proto__` request parameter as an ordinary field, and health-score weight overrides and query segments no longer use request-supplied names as property keys.
+
 ## 2.2.0
 
 ### Minor Changes

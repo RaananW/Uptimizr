@@ -1,5 +1,11 @@
 # @uptimizr/react
 
+## 1.5.2
+
+### Patch Changes
+
+- @uptimizr/replay@1.0.11
+
 ## 1.5.1
 
 ### Patch Changes

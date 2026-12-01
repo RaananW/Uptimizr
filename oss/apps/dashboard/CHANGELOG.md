@@ -1,5 +1,13 @@
 # @uptimizr/dashboard
 
+## 1.3.4
+
+### Patch Changes
+
+- 9446e7a: Refresh dependencies, which also clears a critical `cross-spawn` advisory (GHSA-ghv9-86vm-4v8m) pulled in through `@modelcontextprotocol/sdk`. The collector now uses `@fastify/static` 11, so in all-in-one mode (`dashboardDir`) it no longer serves files whose names start with a dot; the dashboard build contains none.
+- @uptimizr/replay@1.0.11
+  - @uptimizr/react@1.5.2
+
 ## 1.3.3
 
 ### Patch Changes

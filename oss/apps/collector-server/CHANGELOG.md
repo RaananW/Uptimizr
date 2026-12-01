@@ -1,5 +1,17 @@
 # @uptimizr/collector-server
 
+## 2.4.2
+
+### Patch Changes
+
+- 9446e7a: Refresh dependencies, which also clears a critical `cross-spawn` advisory (GHSA-ghv9-86vm-4v8m) pulled in through `@modelcontextprotocol/sdk`. The collector now uses `@fastify/static` 11, so in all-in-one mode (`dashboardDir`) it no longer serves files whose names start with a dot; the dashboard build contains none.
+- Updated dependencies [c51ab93]
+- Updated dependencies [9446e7a]
+  - @uptimizr/db@2.2.1
+  - @uptimizr/db-mssql@2.2.1
+  - @uptimizr/db-clickhouse@2.2.1
+  - @uptimizr/db-postgres@2.2.1
+
 ## 2.4.1
 
 ### Patch Changes
