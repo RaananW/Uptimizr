@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import {
@@ -130,6 +132,11 @@ function collectRendererProblems(page: Page): string[] {
   page.on("console", (msg) => {
     if (msg.type() !== "warning" && msg.type() !== "error") return;
     const text = msg.text();
+    // Chromium's own WebGL driver diagnostics on the core fallback ("GL Driver
+    // Message: GPU stall due to ReadPixels", or "[.WebGL-…] GL_INVALID_OPERATION:
+    // glBlitFramebuffer: Blit feedback loop" from a software adapter's compositing)
+    // come from the browser's GL layer, not from the renderer. Lite never uses WebGL.
+    if (/GL Driver Message|^\[\.WebGL-/.test(text)) return;
     if (/babylon|webgpu|webgl|uptimizr|lite/i.test(text)) problems.push(`${msg.type()}: ${text}`);
   });
   return problems;
@@ -262,3 +269,134 @@ test("the flow Sankey renders on Babylon Lite", async ({ page }) => {
 
   expect(problems).toEqual([]);
 });
+
+const FOX_GLB = new URL("../public/models/Fox.glb", import.meta.url);
+
+/**
+ * Seed one replayable session of its own (camera samples, a tracked actor, clicks
+ * and a pick), so the replay's duration and click count don't depend on how many
+ * times the shared session above was reseeded.
+ */
+async function seedReplaySession(request: APIRequestContext, sessionId: string): Promise<void> {
+  const now = Date.now();
+  const base = {
+    projectId: RENDERER_PROJECT_ID,
+    sdkVersion: "0.0.0-e2e",
+    sceneId: "arena",
+    sessionId,
+  };
+  const events = [
+    {
+      type: "camera_sample",
+      ts: now - 4_000,
+      position: [0, 1.6, -4],
+      direction: [0, 0, 1],
+      fov: 1,
+    },
+    {
+      type: "node_transform",
+      ts: now - 3_900,
+      nodeId: "npc",
+      position: [2, 0, 1],
+      rotation: [0, 0, 0, 1],
+    },
+    { type: "pointer_click", ts: now - 3_500, hitPoint: [1.2, 0.8, 2.5], hitMesh: "crate" },
+    { type: "camera_sample", ts: now - 2_500, position: [3, 1.6, -3], direction: [-0.5, 0, 1] },
+    {
+      type: "node_transform",
+      ts: now - 2_400,
+      nodeId: "npc",
+      position: [2.5, 0, 1.5],
+      rotation: [0, 0, 0, 1],
+    },
+    { type: "pointer_click", ts: now - 2_000, hitPoint: [-1.5, 1.1, 3.2], hitMesh: "lamp" },
+    {
+      type: "mesh_interaction",
+      ts: now - 1_800,
+      mesh: "lamp",
+      kind: "pick",
+      point: [-1.5, 1.1, 3.2],
+    },
+    { type: "camera_sample", ts: now - 1_000, position: [1, 1.6, -2], direction: [0, 0, 1] },
+    // Ended, so the dashboard opens it as a historical replay, not a live one.
+    { type: "session_end", ts: now - 900, reason: "manual" },
+  ].map((e) => ({ ...base, ...e }));
+  const res = await request.post(`${COLLECTOR_URL}/api/v1/collect`, { data: { events } });
+  expect(res.ok(), `seeding should succeed (got ${res.status()}: ${await res.text()})`).toBe(true);
+  await expect
+    .poll(
+      async () => {
+        const got = await request.get(`${COLLECTOR_URL}/api/v1/sessions/${sessionId}/events`, {
+          headers: { "x-api-key": RENDERER_API_KEY },
+        });
+        if (!got.ok()) return 0;
+        const body = (await got.json()) as { events?: unknown[] } | unknown[];
+        return (Array.isArray(body) ? body : (body.events ?? [])).length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(events.length);
+}
+
+/** Open `sessionId` from the Sessions table and return its replay panel. */
+async function openReplay(page: Page, sessionId: string) {
+  await openDashboard(page);
+  const row = page.locator("tr", { hasText: sessionId.slice(0, 12) });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.click();
+  return findPanel(page, "Session replay (birdview timeline)");
+}
+
+for (const backend of ["lite", "core"] as const) {
+  test(`the session replay plays on Babylon ${backend === "lite" ? "Lite" : "core"}`, async ({
+    page,
+    request,
+  }) => {
+    if (backend === "core") {
+      await page.addInitScript(() => {
+        (globalThis as { __UPTIMIZR_RENDERER__?: string }).__UPTIMIZR_RENDERER__ = "core";
+      });
+    }
+    const problems = collectRendererProblems(page);
+    const sessionId = `${backend[0]}r${Date.now().toString(36)}`;
+    await seedReplaySession(request, sessionId);
+    const panel = await openReplay(page, sessionId);
+
+    const canvas = panel.locator("canvas[data-click-rays-shown]");
+    await expect(canvas).toHaveAttribute("data-renderer", backend, { timeout: 20_000 });
+
+    // Seek to the end: both clicks have played, as two separate pulses.
+    const slider = panel.getByRole("slider");
+    await slider.fill((await slider.getAttribute("max")) ?? "0");
+    await expect(canvas).toHaveAttribute("data-click-rays-shown", "2");
+    await expect(canvas).toHaveAttribute("data-click-pulses-shown", "2");
+    // The tracked actor's label floats over its marker.
+    await expect(panel.getByTitle("npc")).toHaveCSS("opacity", "1");
+
+    // Play from the start; the playhead drives the scene until it completes.
+    await slider.fill("0");
+    await expect(canvas).toHaveAttribute("data-click-rays-shown", "0");
+    await panel.getByRole("button", { name: "Play" }).click();
+    await expect(canvas).toHaveAttribute("data-click-rays-shown", "2", { timeout: 15_000 });
+    await expect(panel.getByRole("button", { name: "Play" })).toBeVisible({ timeout: 15_000 });
+
+    // Look through the recorded camera, then orbit and zoom the birdview again.
+    await panel.getByRole("button", { name: "Follow camera" }).click();
+    await expect(panel.getByRole("button", { name: "Zoom in" })).toBeHidden();
+    await panel.getByRole("button", { name: "Birdview" }).click();
+    await panel.getByRole("button", { name: "Zoom in" }).click();
+    await panel.getByRole("button", { name: "Hide labels" }).click();
+    await panel.getByRole("button", { name: "Show labels" }).click();
+
+    // Load a glTF model as the backdrop, then remove it.
+    await panel.locator('input[type="file"]').setInputFiles(fileURLToPath(FOX_GLB));
+    await expect(panel.getByRole("status")).toHaveText(/Loaded Fox\.glb \([1-9]\d* meshes\)/, {
+      timeout: 20_000,
+    });
+    await panel.getByRole("button", { name: "Remove model" }).click();
+    await expect(panel.getByRole("button", { name: "Load model (.glb)" })).toBeVisible();
+    await expect(canvas).toHaveAttribute("data-renderer", backend);
+
+    expect(problems).toEqual([]);
+  });
+}

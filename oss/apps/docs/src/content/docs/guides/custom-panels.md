@@ -484,10 +484,10 @@ Tailwind v4 skips `node_modules`, so point it at the package or they render unst
 
 ### Which engine draws a 3D panel
 
-The 3D panels are moving to [Babylon Lite](https://doc.babylonjs.com/lite/), which runs on WebGPU and
-is several times smaller than Babylon core. The world heatmap panels (pointer, gaze, performance,
+Every 3D panel renders on [Babylon Lite](https://doc.babylonjs.com/lite/), which runs on WebGPU and
+is several times smaller than Babylon core: the world heatmap panels (pointer, gaze, performance,
 error and guardian boundary), the click rays, the gaze-vs-click divergence panel, the view-direction
-dome and the flow Sankey already render on Lite; session replay still uses Babylon core.
+dome, the flow Sankey and session replay.
 
 A Lite panel checks for a WebGPU adapter when it mounts. With one, it renders on Lite. Without one,
 or if Lite fails to start, it falls back to Babylon core over WebGL, so the panel looks and behaves

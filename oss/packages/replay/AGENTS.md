@@ -54,6 +54,11 @@ free of it. The global `replayInScene({ backdropUrl })` reuses the host page's B
 (`window.BABYLON.LoadAssetContainerAsync` or an explicit `loadBackdrop`), so the IIFE build never
 bundles a second `SceneLoader`; it warns and replays without a backdrop when no loader is found.
 
+`loadSceneBackdrop(scene, source, options?)` from `@uptimizr/replay/babylon-lite` is the Babylon Lite
+counterpart: same handle, `container` is Lite's `AssetContainer`, and the default loader lazily
+imports Lite's `loadGltf`. It adds only the asset's nodes, never the file's camera, clear color or
+animations, so a backdrop can't take over the host's view.
+
 ## Rules for agents
 
 - Replay is **read-only** on the data side: a driver must never emit analytics events (ADR 0006).

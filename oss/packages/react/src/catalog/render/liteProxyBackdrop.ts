@@ -8,6 +8,7 @@ import {
   createBoxData,
   flushThinInstances,
   removeFromScene,
+  setMeshVisible,
   setThinInstances,
 } from "@babylonjs/lite";
 import type { Mesh } from "@babylonjs/lite";
@@ -23,13 +24,20 @@ const PROXY_LINE_COLOR = { r: PROXY_RGB[0], g: PROXY_RGB[1], b: PROXY_RGB[2], a:
 export interface LiteProxyBackdrop {
   /** Rebuild if `proxies` differ from what is drawn. */
   sync(proxies: readonly SceneProxyMesh[]): void;
+  /** Show or hide the boxes (kept across rebuilds). */
+  setVisible(visible: boolean): void;
 }
 
 /** Create an (initially empty) proxy backdrop in `panel`'s scene. */
 export function createLiteProxyBackdrop(panel: LitePanel): LiteProxyBackdrop {
   let lines: Mesh | null = null;
   let signature = "\u0000";
+  let visible = true;
   return {
+    setVisible(next) {
+      visible = next;
+      if (lines) setMeshVisible(lines, visible);
+    },
     sync(proxies) {
       const sig = proxySignature(proxies);
       if (sig === signature) return;
@@ -47,6 +55,7 @@ export function createLiteProxyBackdrop(panel: LitePanel): LiteProxyBackdrop {
       setThinInstances(lines, buildProxyMatrices(proxies), proxies.length);
       flushThinInstances(lines);
       addToScene(panel.scene, lines);
+      if (!visible) setMeshVisible(lines, false);
     },
   };
 }
