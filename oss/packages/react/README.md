@@ -114,8 +114,31 @@ The core entry has **no runtime dependency on Babylon** and stays
 `session-replay`) keep their view code behind `React.lazy` inside the catalog,
 so importing `ossPanelCatalog` never loads `@babylonjs/*` at module-eval time —
 Babylon chunks are fetched only when a 3D panel actually renders.
-`@babylonjs/core` and `@babylonjs/loaders` are declared as **optional** peers;
-add them to your app only if you render a 3D panel that needs them.
+`@babylonjs/lite`, `@babylonjs/core` and `@babylonjs/loaders` are declared as
+**optional** peers; add them to your app only if you render a 3D panel.
+
+#### Which engine draws a 3D panel
+
+The 3D panels are moving to [Babylon Lite](https://doc.babylonjs.com/lite/), which is
+WebGPU-only and several times smaller than Babylon core (ADR 0056). The world heatmap
+panels (`world-heatmap-3d`, `perf-heatmap-3d`, `error-heatmap-3d`,
+`boundary-heatmap-3d`, `gaze-heatmap-3d`) already render on Lite; the others still use
+Babylon core.
+
+A Lite panel checks for a WebGPU adapter when it mounts. With one, it renders on Lite;
+without one, or if Lite fails to start, it falls back to Babylon core over WebGL. Each
+engine is a separate chunk loaded only at that point, so neither is in your initial
+bundle, and a browser with WebGPU never downloads the core fallback. Install all three
+peers so every browser can render:
+
+```bash
+npm install @babylonjs/lite @babylonjs/core @babylonjs/loaders
+```
+
+To force one engine, for example while debugging a GPU issue, set
+`globalThis.__UPTIMIZR_RENDERER__ = "core"` (or `"lite"`) before the first 3D panel
+mounts. The panel's `<canvas>` carries `data-renderer="lite"` or `"core"` once it has
+rendered, for tests and diagnostics.
 
 To compose a 3D view **directly** (outside the catalog), import the dedicated
 subpath — this is the only entry that pulls the 3D view modules into your graph:

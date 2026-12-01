@@ -49,6 +49,22 @@ export default defineConfig({
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"], hasTouch: true },
+      testIgnore: "**/lite-renderer.spec.ts",
+    },
+    {
+      // The 3D panels render on Babylon Lite, which needs WebGPU (ADR 0056). These
+      // flags give headless Chromium a software (SwiftShader) WebGPU adapter, on
+      // Linux CI too. The default project above has no adapter, so every other spec
+      // exercises the Babylon core (WebGL) fallback.
+      name: "chromium-webgpu",
+      testMatch: "**/lite-renderer.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        launchOptions: {
+          slowMo: Number(process.env.E2E_SLOWMO ?? 0),
+          args: ["--enable-unsafe-webgpu", "--use-angle=swiftshader"],
+        },
+      },
     },
   ],
   webServer: [

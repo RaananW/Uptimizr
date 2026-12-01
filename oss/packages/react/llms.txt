@@ -38,6 +38,8 @@
 
 ## Optional peers
 
-`@babylonjs/core`, `@babylonjs/loaders` (3D panels) and `@mlc-ai/web-llm` (the deprecated local
-assistant backend) are declared **optional** and loaded lazily — add them only if you render a 3D
-panel or still run a local model through `useAssistant`.
+`@babylonjs/lite`, `@babylonjs/core`, `@babylonjs/loaders` (3D panels) and `@mlc-ai/web-llm` (the
+deprecated local assistant backend) are declared **optional** and loaded lazily — add them only if you
+render a 3D panel or still run a local model through `useAssistant`. The 3D panels are moving to Babylon
+Lite (WebGPU), falling back to Babylon core (WebGL) when there's no WebGPU adapter; install all three
+Babylon packages so every browser can render (ADR 0056).

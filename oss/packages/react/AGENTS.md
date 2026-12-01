@@ -203,9 +203,13 @@ the next major): `confirmDownload`, `cachePolicy`, `onCacheEvicted`, and the `in
   gets it; never fork a panel into `@uptimizr/dashboard`.
 - **Keep the core entry Babylon-free and `sideEffects: false`.** The Babylon-backed 3D panels keep
   their view code behind `React.lazy` inside the catalog, so importing `ossPanelCatalog` never
-  loads `@babylonjs/*` at module-eval time. `@babylonjs/core`, `@babylonjs/loaders` and
-  `@mlc-ai/web-llm` are **optional** peers — a static import of any of them from the core barrel
-  is a regression (ADR 0047 / 0050).
+  loads `@babylonjs/*` at module-eval time. `@babylonjs/lite`, `@babylonjs/core`,
+  `@babylonjs/loaders` and `@mlc-ai/web-llm` are **optional** peers — a static import of any of
+  them from the core barrel is a regression (ADR 0047 / 0050).
+- **New 3D rendering targets Babylon Lite; core is only a lazy fallback** (ADR 0056). A ported
+  panel keeps an engine-free `model.ts` shared by `sceneLite.ts` and `sceneCore.ts`, picks its
+  backend at mount with `detectRenderBackend()`, and imports each backend dynamically, so neither
+  engine reaches the initial bundle. Never let two engines share one canvas: chain the builds.
 - **Keep the assistant and the LLM runtime code-split.** Importing `@uptimizr/react` must pull no
   assistant or LLM code; the assistant imports its provider adapter on the first turn, and the
   deprecated local path still loads `@mlc-ai/web-llm` lazily.

@@ -1,7 +1,7 @@
 ---
 title: Custom dashboard panels
 description: Write your own dashboard panels with the @uptimizr/react panel contract and register them in the dashboard.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-01
 ---
 
 The dashboard is built from **panels** — self-contained widgets like the pointer heatmap, the
@@ -203,8 +203,8 @@ export const builtinPanels: PanelDefinition<unknown>[] = [
 `ossPanelCatalog` also lets any embedding app recreate the full OSS panel set from the package
 alone — each panel is additionally exported individually (`topMeshesPanel`, `worldHeatmapPanel`,
 …) if you'd rather cherry-pick. The Babylon-backed 3D panels are code-split (`React.lazy`) inside
-the catalog, so importing it never loads Babylon until a 3D panel renders; `@babylonjs/core` is an
-optional peer. See the [`@uptimizr/react` README](https://www.npmjs.com/package/@uptimizr/react)
+the catalog, so importing it never loads Babylon until a 3D panel renders; the Babylon packages are
+optional peers. See the [`@uptimizr/react` README](https://www.npmjs.com/package/@uptimizr/react)
 for the catalog, the panel view components, and the `@uptimizr/react/panels-3d` subpath.
 
 The catalog also includes the two live surfaces (ADR 0049): **`livePresencePanel`** (the
@@ -478,8 +478,30 @@ Tailwind v4 skips `node_modules`, so point it at the package or they render unst
 @source "../node_modules/@uptimizr/react/dist/**/*.js";
 ```
 
-`@babylonjs/core` and `@babylonjs/loaders` are optional peers, needed only when a 3D panel renders.
-To compose a 3D view outside the catalog, import it from `@uptimizr/react/panels-3d`.
+`@babylonjs/lite`, `@babylonjs/core` and `@babylonjs/loaders` are optional peers, needed only when a
+3D panel renders. To compose a 3D view outside the catalog, import it from
+`@uptimizr/react/panels-3d`.
+
+### Which engine draws a 3D panel
+
+The 3D panels are moving to [Babylon Lite](https://doc.babylonjs.com/lite/), which runs on WebGPU and
+is several times smaller than Babylon core. The world heatmap panels (pointer, gaze, performance,
+error and guardian boundary) already render on Lite; the other 3D panels still use Babylon core.
+
+A Lite panel checks for a WebGPU adapter when it mounts. With one, it renders on Lite. Without one,
+or if Lite fails to start, it falls back to Babylon core over WebGL, so the panel looks and behaves
+the same. Each engine is a separate chunk loaded only at that point: neither is in your initial
+bundle, and a browser with WebGPU never downloads the fallback. Install all three peers so every
+browser can render:
+
+```bash
+npm install @babylonjs/lite @babylonjs/core @babylonjs/loaders
+```
+
+To force one engine, for example while you debug a GPU issue, set
+`globalThis.__UPTIMIZR_RENDERER__ = "core"` (or `"lite"`) before the first 3D panel mounts. Once a
+panel has rendered, its `<canvas>` carries `data-renderer="lite"` or `data-renderer="core"`, which
+tests and bug reports can read.
 
 The 3D views render only when something changed: the camera moved, the viewer pointed, scrolled
 or typed at the panel, it was resized, or its data repainted. They also render while the scene is
