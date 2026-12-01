@@ -1,5 +1,21 @@
 # @uptimizr/react
 
+## 1.6.0
+
+### Minor Changes
+
+- b82424a: The view-direction dome now renders on Babylon Lite over WebGPU, with the lazy Babylon core fallback (ADR 0056). Its reference sphere draws as latitude and longitude lines. The dome's Skydome mode now shows its heat colors on the core fallback too: it had rendered as a white blob, and upside down.
+- 2f583b1: The flow Sankey now renders on Babylon Lite over WebGPU, with the lazy Babylon core fallback (ADR 0056). On the core fallback, switching a 3D panel's structure (the world heatmap's Spheres/Cubes, the flow's Two-stage view, a new cell size) no longer leaves a blank panel: every rebuild now gets a fresh canvas instead of the one whose WebGL context the previous engine released.
+- ebff6fc: The click rays and gaze-vs-click divergence panels now render on Babylon Lite over WebGPU, with the same lazy Babylon core fallback as the world heatmap panels (ADR 0056). On Lite, hovering a divergence marker names its layer. The Lite panels on a page now share one WebGPU engine and device, each drawing to its own canvas, instead of one device per panel, which saves GPU memory and shares pipelines and buffers between panels.
+- a58491b: Session replay now renders on Babylon Lite over WebGPU, with the lazy Babylon core fallback (ADR 0056), so every dashboard 3D panel is on Lite. Playback, live follow, the follow camera, labels and loading a `.glb` model behave the same on both engines; a paused replay on Lite stops drawing frames until something changes. `@uptimizr/replay/babylon-lite` gains `loadSceneBackdrop(scene, source, options?)`, the Lite counterpart of the Babylon backdrop loader: it loads a `.glb`/`.gltf` (URL, `File` or bytes) into a Lite scene without taking over its camera or clear color, and `dispose()` removes it.
+- faea4f9: The world heatmap panels (pointer, gaze, performance, error and guardian boundary) now render on Babylon Lite over WebGPU, with a render chunk about 13 times smaller than before. Browsers without a WebGPU adapter fall back to Babylon core over WebGL. The fallback loads only when it's needed, so neither engine is in the initial bundle. `@babylonjs/lite` is a new optional peer of `@uptimizr/react`: install it alongside `@babylonjs/core` and `@babylonjs/loaders` (ADR 0056).
+
+### Patch Changes
+
+- 638f606: Fix the world heatmap panels falling back to Babylon core when a scene is registered but the panel has no hits yet. On Babylon Lite, emptying a marker that never had instances threw, so a fresh project's world, error and guardian boundary heatmaps rendered on the WebGL fallback instead of WebGPU.
+- Updated dependencies [a58491b]
+  - @uptimizr/replay@1.1.0
+
 ## 1.5.2
 
 ### Patch Changes

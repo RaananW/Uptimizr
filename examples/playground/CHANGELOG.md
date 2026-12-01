@@ -1,5 +1,12 @@
 # @uptimizr/example-playground
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies [a58491b]
+  - @uptimizr/replay@1.1.0
+
 ## 0.0.12
 
 ### Patch Changes
