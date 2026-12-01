@@ -74,6 +74,21 @@ register the loader in the host app (for example `import "@babylonjs/loaders/glT
 Loaded actor/subtree nodes re-drive exactly like any other scene node
 (`node_transform`, ADR 0033).
 
+A Babylon Lite scene uses the same helper from `@uptimizr/replay/babylon-lite`, with the same
+signature and handle (`container` is Lite's `AssetContainer`):
+
+```ts
+import { loadSceneBackdrop } from "@uptimizr/replay/babylon-lite";
+
+const backdrop = await loadSceneBackdrop(scene, urlOrFile); // scene: a Lite SceneContext
+```
+
+It adds only the asset's nodes: unlike Lite's own `addToScene(scene, container)`, it leaves out the
+file's camera, clear color and animations, so a backdrop never takes over your view. The default
+loader lazily imports Lite's `loadGltf`, which reads `.glb` and self-contained `.gltf` files and
+detects the format from their content, so there is no `pluginExtension`. Pass `options.load` for
+a custom loader.
+
 With the **global** one-call entry point, pass `backdropUrl` (it reuses the host
 page's Babylon loader so the IIFE never bundles a second `SceneLoader`):
 

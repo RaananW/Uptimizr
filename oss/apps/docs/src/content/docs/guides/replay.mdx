@@ -1,7 +1,7 @@
 ---
 title: Session replay for 3D scenes
 description: Replay a visitor's session inside your own 3D scene with @uptimizr/replay, using recorded camera, pointer and mesh events instead of video.
-lastUpdated: 2026-11-30
+lastUpdated: 2026-12-01
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -185,6 +185,21 @@ glTF `SceneLoader`, so the lean replay path never pulls it in unless a backdrop 
 `options.load` to supply your own loader or `options.pluginExtension` to force a parser. Actor /
 subtree nodes from the loaded model re-drive exactly like any other scene node (see above).
 
+A Babylon Lite scene uses the same helper from `@uptimizr/replay/babylon-lite`, with the same
+signature and handle (`container` is Lite's `AssetContainer`):
+
+```ts
+import { loadSceneBackdrop } from "@uptimizr/replay/babylon-lite";
+
+const backdrop = await loadSceneBackdrop(scene, urlOrFile); // scene: a Lite SceneContext
+```
+
+It adds only the asset's nodes: unlike Lite's own `addToScene(scene, container)`, it leaves out the
+file's camera, clear color and animations, so a backdrop never takes over your view. The default
+loader lazily imports Lite's `loadGltf`, which reads `.glb` and self-contained `.gltf` files and
+detects the format from their content, so there is no `pluginExtension`. Pass `options.load` for
+a custom loader.
+
 ## Option B — `<script>` tag
 
 The global build exposes `window.UptimizrReplay`, with a one-call `replayInScene` convenience that
@@ -268,5 +283,7 @@ see the session re-driven over the **real** geometry, use **Load model (.glb)** 
 pick a `.glb`/`.gltf`. The model loads as a [backdrop](#loading-a-scene-backdrop) and replaces the
 wireframe boxes; the camera path, interaction rays, and actor markers keep re-driving over it.
 **Replace model** swaps in a different file and **Remove model** restores the boxes. The model is held
-only in your browser for the current view — nothing is uploaded.
+only in your browser for the current view — nothing is uploaded. The birdview renders with WebGPU
+through Babylon Lite where the browser supports it and with WebGL through Babylon core elsewhere;
+loading a model works on both.
 

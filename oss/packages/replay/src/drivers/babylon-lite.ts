@@ -2,6 +2,12 @@ import { fromCanonicalDirection, fromCanonicalPosition } from "@uptimizr/sdk-cor
 import type { AnyEvent, CustomPropValue } from "@uptimizr/schema";
 import type { ReplayDriver } from "../types.js";
 
+export { loadSceneBackdrop } from "./babylonLiteBackdrop.js";
+export type {
+  BabylonLiteSceneBackdrop,
+  LoadBabylonLiteBackdropOptions,
+} from "./babylonLiteBackdrop.js";
+
 /**
  * Structural view of the Babylon Lite `ArcRotateCamera` this driver re-drives.
  * Kept minimal and structural so `@babylonjs/lite` stays an **optional peer

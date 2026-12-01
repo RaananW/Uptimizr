@@ -1273,6 +1273,21 @@ backdrop is requested; pass `options.load` for a custom loader or
 `options.pluginExtension` to force a parser. Actor/subtree nodes from the loaded
 model re-drive exactly like any other scene node (`node_transform`, ADR 0033).
 
+A Babylon Lite scene uses the same helper from `@uptimizr/replay/babylon-lite`, with the same
+signature and handle (`container` is Lite's `AssetContainer`):
+
+```ts
+import { loadSceneBackdrop } from "@uptimizr/replay/babylon-lite";
+
+const backdrop = await loadSceneBackdrop(scene, urlOrFile); // scene: a Lite SceneContext
+```
+
+It adds only the asset's nodes: unlike Lite's own `addToScene(scene, container)`, it leaves out the
+file's camera, clear color and animations, so a backdrop never takes over your view. The default
+loader lazily imports Lite's `loadGltf`, which reads `.glb` and self-contained `.gltf` files and
+detects the format from their content, so there is no `pluginExtension`. Pass `options.load` for
+a custom loader.
+
 The dashboard's **Session replay** birdview exposes this with no code: a **Load
 model (.glb)** control under the timeline loads a `.glb`/`.gltf` and replaces the
 wireframe proxy boxes with the real model, re-driving the session over it (**Replace

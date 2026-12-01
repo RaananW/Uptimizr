@@ -15,3 +15,5 @@
 - `ReplayPlayer` — `play` / `pause` / `seek(ms)` / `stop`, driven by a pure `update(elapsedMs)`.
 - `fetchSessionEvents(options)` — load an ordered session stream from the collector.
 - `createBabylonReplayDriver(options)` (subpath `./babylon`) — the Babylon engine driver.
+- `loadSceneBackdrop(scene, source, options?)` (subpaths `./babylon` and `./babylon-lite`) — load a
+  `.glb`/`.gltf` (URL or `File`) as a replay backdrop; `dispose()` removes it.

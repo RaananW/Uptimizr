@@ -18,13 +18,20 @@ import { buildProxyMatrices, PROXY_ALPHA, PROXY_RGB, proxySignature } from "../l
 export interface CoreProxyBackdrop {
   /** Rebuild if `proxies` differ from what is drawn. */
   sync(proxies: readonly SceneProxyMesh[]): void;
+  /** Show or hide the boxes (kept across rebuilds). */
+  setVisible(visible: boolean): void;
 }
 
 /** Create an (initially empty) proxy backdrop in `scene`. */
 export function createCoreProxyBackdrop(scene: Scene): CoreProxyBackdrop {
   let box: Mesh | null = null;
   let signature = "\u0000";
+  let visible = true;
   return {
+    setVisible(next) {
+      visible = next;
+      box?.setEnabled(visible);
+    },
     sync(proxies) {
       const sig = proxySignature(proxies);
       if (sig === signature) return;
@@ -46,6 +53,7 @@ export function createCoreProxyBackdrop(scene: Scene): CoreProxyBackdrop {
       // Per-instance hover labels so hovering a proxy box names the mesh (#123).
       box.metadata = { hoverLabels: proxies.map((m) => m.name) };
       box.thinInstanceSetBuffer("matrix", buildProxyMatrices(proxies), 16, true);
+      box.setEnabled(visible);
     },
   };
 }

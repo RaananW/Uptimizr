@@ -65,6 +65,15 @@ export interface LitePanel {
   invalidate(): void;
   /** Run `cb` before every rendered frame (e.g. to rescale markers with zoom). */
   beforeFrame(cb: () => void): void;
+  /**
+   * Run `cb` on every animation frame, rendered or not, before the render
+   * decision. Animated content (a replay playing) calls `invalidate()` from it.
+   */
+  onTick(cb: (now: number) => void): void;
+  /** Run `cb` after every rendered frame (e.g. to place HTML labels). */
+  afterRender(cb: () => void): void;
+  /** Turn the orbit controls off (another camera is active) or back on. */
+  setOrbitControl(enabled: boolean): void;
   /** World ray through a canvas-relative point in CSS pixels. */
   rayAt(x: number, y: number): PickRay | null;
   /** Multiply the orbit radius by `factor`, clamped to the radius limits. */
@@ -117,7 +126,7 @@ async function startPanel(
   addToScene(scene, createHemisphericLight(options.lightDirection ?? [0.4, 1, 0.3], 1));
   // Register before attaching any listener, so a failure here leaves nothing behind.
   await registerScene(scene);
-  const detachControl = attachControl(camera, canvas, scene);
+  let detachControl: (() => void) | null = attachControl(camera, canvas, scene);
 
   // --- render on demand -----------------------------------------------------
   // Same policy as `renderOnDemand` for the core panels: render for
@@ -130,6 +139,8 @@ async function startPanel(
   let raf = 0;
   let disposed = false;
   const before: Array<() => void> = [];
+  const ticks: Array<(now: number) => void> = [];
+  const after: Array<() => void> = [];
   const invalidate = () => {
     framesLeft = ACTIVE_FRAMES;
   };
@@ -145,6 +156,7 @@ async function startPanel(
   const tick = (now: number) => {
     if (disposed) return;
     raf = requestAnimationFrame(tick);
+    for (const cb of ticks) cb(now);
     const pose = currentPose();
     if (pose !== poseKey || settling()) {
       poseKey = pose;
@@ -158,6 +170,7 @@ async function startPanel(
     for (const cb of before) cb();
     resizeSurface(surface);
     renderFrame(engine, delta, [surface]);
+    for (const cb of after) cb();
   };
 
   // --- input ------------------------------------------------------------------
@@ -206,6 +219,19 @@ async function startPanel(
     beforeFrame: (cb) => {
       before.push(cb);
     },
+    onTick: (cb) => {
+      ticks.push(cb);
+    },
+    afterRender: (cb) => {
+      after.push(cb);
+    },
+    setOrbitControl(enabled) {
+      if (enabled && !detachControl) detachControl = attachControl(camera, canvas, scene);
+      else if (!enabled && detachControl) {
+        detachControl();
+        detachControl = null;
+      }
+    },
     rayAt(x, y) {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
@@ -237,7 +263,8 @@ async function startPanel(
       cancelAnimationFrame(raf);
       for (const off of detach.splice(0)) off();
       resizeObserver?.disconnect();
-      detachControl();
+      detachControl?.();
+      detachControl = null;
       unregisterScene(scene);
       disposeScene(scene);
       release();

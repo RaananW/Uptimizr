@@ -112,9 +112,9 @@ never runs the browser out of WebGL contexts (Chromium allows about 16 per page,
 included).
 :::
 
-Every 3D panel except session replay renders with WebGPU through Babylon Lite when the browser
+Every 3D panel, session replay included, renders with WebGPU through Babylon Lite when the browser
 supports it, and falls back to WebGL through Babylon core when it doesn't. Panels on WebGPU don't
-count toward the WebGL context limit. Session replay still renders with WebGL while it moves over.
+count toward the WebGL context limit.
 
 ### Live session refresh
 
