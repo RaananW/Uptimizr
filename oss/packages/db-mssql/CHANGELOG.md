@@ -1,5 +1,13 @@
 # @uptimizr/db-mssql
 
+## 2.2.1
+
+### Patch Changes
+
+- 9446e7a: Refresh dependencies, which also clears a critical `cross-spawn` advisory (GHSA-ghv9-86vm-4v8m) pulled in through `@modelcontextprotocol/sdk`. The collector now uses `@fastify/static` 11, so in all-in-one mode (`dashboardDir`) it no longer serves files whose names start with a dot; the dashboard build contains none.
+- Updated dependencies [c51ab93]
+  - @uptimizr/db@2.2.1
+
 ## 2.2.0
 
 ### Minor Changes

@@ -1,5 +1,12 @@
 # @uptimizr/demo
 
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies [c51ab93]
+  - @uptimizr/db@2.2.1
+
 ## 0.0.13
 
 ### Patch Changes

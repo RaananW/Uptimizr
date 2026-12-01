@@ -1,5 +1,21 @@
 # @uptimizr/example-playground
 
+## 0.0.12
+
+### Patch Changes
+
+- Updated dependencies [c51ab93]
+  - @uptimizr/sdk-core@1.2.3
+  - @uptimizr/godot@0.3.5
+  - @uptimizr/replay@1.0.11
+  - @uptimizr/aframe@1.0.12
+  - @uptimizr/babylon@1.1.4
+  - @uptimizr/babylon-lite@1.0.11
+  - @uptimizr/playcanvas@1.0.11
+  - @uptimizr/r3f@1.0.12
+  - @uptimizr/three@1.0.12
+  - @uptimizr/unity@0.3.5
+
 ## 0.0.11
 
 ### Patch Changes

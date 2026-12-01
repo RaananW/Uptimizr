@@ -1,5 +1,13 @@
 # @uptimizr/godot
 
+## 0.3.5
+
+### Patch Changes
+
+- Updated dependencies [c51ab93]
+  - @uptimizr/sdk-core@1.2.3
+  - @uptimizr/web-export@0.3.5
+
 ## 0.3.4
 
 ### Patch Changes
