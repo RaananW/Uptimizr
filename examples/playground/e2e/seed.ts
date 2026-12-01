@@ -72,14 +72,15 @@ async function main(): Promise<void> {
     );
 
     // The isolated project the 3D-renderer spec seeds and reads (see constants).
-    // Its key reads raw sessions too, for the session replay test.
+    // Its key reads raw sessions too, for the session replay test, and annotates,
+    // to register the scene proxy the empty-heatmap test needs.
     await db.run(`INSERT INTO projects (id, name) VALUES ($id, $name)`, {
       id: RENDERER_PROJECT_ID,
       name: "E2E renderer",
     });
     await db.run(
       `INSERT INTO api_keys (id, project_id, key_hash, key_prefix, capability, capabilities)
-       VALUES ($id, $projectId, $keyHash, $keyPrefix, 'query', 'query,query:raw')`,
+       VALUES ($id, $projectId, $keyHash, $keyPrefix, 'query', 'query,query:raw,annotate')`,
       {
         id: randomUUID(),
         projectId: RENDERER_PROJECT_ID,
