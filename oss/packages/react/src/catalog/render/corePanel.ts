@@ -43,6 +43,10 @@ export interface CorePanelOptions {
   home: CoreOrbitPose;
   /** Camera/light name prefix, for debugging. */
   name: string;
+  /** Hemispheric light direction (default `[0.4, 1, 0.3]`). */
+  lightDirection?: [number, number, number];
+  /** Orbit radius limits `[lower, upper]` (default: none). */
+  radiusLimits?: readonly [number, number];
   onHover: (tip: HoverTip | null) => void;
 }
 
@@ -74,9 +78,17 @@ export function createCorePanel(options: CorePanelOptions): CorePanel {
     scene,
   );
   camera.attachControl(canvas, true);
+  if (options.radiusLimits) {
+    camera.lowerRadiusLimit = options.radiusLimits[0];
+    camera.upperRadiusLimit = options.radiusLimits[1];
+  }
   disableWheelZoom(camera);
   const homePose = { target, alpha: home.alpha, beta: home.beta, radius: home.radius };
-  new HemisphericLight(`${name}-light`, new Vector3(0.4, 1, 0.3), scene);
+  new HemisphericLight(
+    `${name}-light`,
+    new Vector3(...(options.lightDirection ?? [0.4, 1, 0.3])),
+    scene,
+  );
 
   const rendering = renderOnDemand(engine, scene, inputTarget);
   const onResize = () => engine.resize();

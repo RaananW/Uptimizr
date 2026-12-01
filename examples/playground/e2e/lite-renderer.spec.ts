@@ -216,3 +216,19 @@ test("the click rays and divergence panels render on Babylon Lite", async ({ pag
 
   expect(problems).toEqual([]);
 });
+
+test("the view-direction dome renders on Babylon Lite in both modes", async ({ page }) => {
+  const problems = collectRendererProblems(page);
+  await openDashboard(page);
+
+  const dome = await findPanel(page, "View-direction dome (3D)");
+  const canvas = dome.locator("canvas");
+  await expect(canvas).toHaveAttribute("data-renderer", "lite", { timeout: 20_000 });
+  // Skydome uploads a heat texture; markers draw thin instances. Both repaint in place.
+  await dome.getByRole("button", { name: "Skydome", exact: true }).click();
+  await dome.getByRole("button", { name: "Markers", exact: true }).click();
+  await dome.getByRole("button", { name: "Zoom out" }).click();
+  await expect(canvas).toHaveAttribute("data-renderer", "lite");
+
+  expect(problems).toEqual([]);
+});
