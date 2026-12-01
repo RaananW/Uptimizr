@@ -13,7 +13,7 @@ import {
  * The 3D panels render on Babylon Lite (WebGPU) and fall back to Babylon core (WebGL)
  * only when Lite can't start (ADR 0056). This spec runs in the `chromium-webgpu`
  * Playwright project, which CI runs on Windows (ADR 0057): headless Chromium on Linux
- * exposes a WebGPU adapter but destroys every device it creates.
+ * loses the WebGPU device on the first frame presented to a canvas.
  *
  * It drives the panels on the Lite backend through the real dashboard against an
  * isolated collector project, so its seeded events never shift the totals other specs

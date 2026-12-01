@@ -347,7 +347,7 @@ jobs:
         run: pnpm --filter @uptimizr/example-playground test:e2e:install
 
       # The WebGPU (Babylon Lite) project runs in `e2e-webgpu` on Windows: headless
-      # Chromium on Linux destroys every WebGPU device as soon as it is created.
+      # Chromium on Linux loses the WebGPU device on the first frame presented to a canvas.
       - name: Run E2E tests
         run: pnpm test:e2e --project=chromium --shard=${{ matrix.shard }}/2
 
@@ -366,8 +366,8 @@ jobs:
   e2e-webgpu:
     name: E2E (Playwright, WebGPU)
     # The 3D panels render on Babylon Lite over WebGPU (ADR 0056, ADR 0057). Headless
-    # Chromium on Linux destroys every WebGPU device as soon as it is created, so the
-    # `chromium-webgpu` project runs on Windows, where its software adapter works.
+    # Chromium on Linux loses the WebGPU device on the first `getCurrentTexture()` of a
+    # canvas, so the `chromium-webgpu` project runs on Windows, where presenting works.
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

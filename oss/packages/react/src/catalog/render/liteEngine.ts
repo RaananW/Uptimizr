@@ -2,11 +2,11 @@
 //
 // A Lite engine owns one GPU device, and a device backs only one engine. Giving
 // each panel its own engine meant one device per panel: nine on the overview.
-// Some adapters refuse that many (Chromium's software adapter on Linux returns no
-// adapter after a few), and every device costs GPU memory. So the panels share one
-// engine, and each panel's canvas is a surface of it (`createSurface`): device-
-// scoped resources (pipelines, buffers, textures) are shared, and a panel renders
-// only its own surface (`renderFrame(engine, delta, [surface])`).
+// Every device costs GPU memory and its own copies of pipelines and buffers. So
+// the panels share one engine, and each panel's canvas is a surface of it
+// (`createSurface`): device-scoped resources (pipelines, buffers, textures) are
+// shared, and a panel renders only its own surface
+// (`renderFrame(engine, delta, [surface])`).
 //
 // The engine's primary surface is a hidden 1×1 offscreen canvas that is never
 // rendered, so no panel owns the engine. It is created when the first panel asks
