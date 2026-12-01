@@ -84,9 +84,14 @@ export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => 
   const syncVoxels = () => {
     const { voxels } = data();
     if (voxels.length === 0) {
+      // Only a marker that already has instances can be emptied: on a fresh one
+      // `setThinInstanceCount` is a no-op and `flushThinInstances` would throw,
+      // which is what an empty panel (no data yet) runs into on its first build.
+      if (buffers) {
+        setThinInstanceCount(marker, 0);
+        flushThinInstances(marker);
+      }
       buffers = null;
-      setThinInstanceCount(marker, 0);
-      flushThinInstances(marker);
       setMeshVisible(marker, false);
       return;
     }

@@ -174,6 +174,43 @@ test("the world heatmap renders on Babylon Lite and stays usable", async ({ page
   expect(problems).toEqual([]);
 });
 
+test("an empty world heatmap renders on Babylon Lite", async ({ page, request }) => {
+  // A heatmap panel with scene proxies but no voxels still builds its scene, to show
+  // the proxy backdrop: every heatmap on a fresh project with a registered scene.
+  // The renderer project records no errors, so once its scene is registered the
+  // error heatmap is that panel. Emptying a marker that never had instances used to
+  // throw and push the panel onto core.
+  const res = await request.put(`${COLLECTOR_URL}/api/v1/scenes/arena/representation`, {
+    headers: { "x-api-key": RENDERER_API_KEY },
+    data: {
+      proxy: {
+        version: 1,
+        sceneId: "arena",
+        kind: "aabb",
+        bounds: [-5, 0, -5, 5, 2, 5],
+        upAxis: "y",
+        unitScale: 1,
+        meshes: [{ name: "crate", aabb: [1, 0, 2, 2, 1, 3] }],
+        meshCount: 1,
+        contentHash: "lite-renderer-arena",
+        capturedAt: Date.now(),
+        sdkVersion: "0.0.0-e2e",
+      },
+    },
+  });
+  expect(res.ok(), `registering the scene should succeed (got ${res.status()})`).toBe(true);
+
+  const problems = collectRendererProblems(page);
+  await openDashboard(page);
+
+  const panel = await findPanel(page, "Error heatmap (3D)");
+  const canvas = panel.locator("canvas");
+  await expect(canvas).toHaveAttribute("data-renderer", "lite", { timeout: 20_000 });
+  await expect(panel.getByRole("button", { name: "Zoom in" })).toBeVisible();
+
+  expect(problems).toEqual([]);
+});
+
 test("the world heatmap falls back to Babylon core when Lite can't start", async ({ page }) => {
   // Force the Lite backend, then take WebGPU away: Lite's engine fails to start,
   // and the panel must rebuild on a fresh canvas with the WebGL fallback.
