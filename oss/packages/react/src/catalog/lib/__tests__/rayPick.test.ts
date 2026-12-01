@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pointAt, rayAabb, raySphere, type PickRay } from "../rayPick";
+import { NearestHit, pickProxies, pointAt, rayAabb, raySphere, type PickRay } from "../rayPick";
 
 const alongZ: PickRay = { origin: [0, 0, -10], direction: [0, 0, 1] };
 
@@ -49,5 +49,30 @@ describe("rayAabb", () => {
 describe("pointAt", () => {
   it("walks the ray", () => {
     expect(pointAt(alongZ, 4)).toEqual([0, 0, -6]);
+  });
+});
+
+describe("NearestHit", () => {
+  it("keeps the closest candidate and lets an unlabelled one occlude", () => {
+    const ray = alongZ;
+    const nearest = new NearestHit();
+    pickProxies(
+      ray,
+      [
+        { name: "far", aabb: [-1, -1, 4, 1, 1, 6] },
+        { name: "near", aabb: [-1, -1, -1, 1, 1, 1] },
+        { name: "off", aabb: [5, 5, 5, 6, 6, 6] },
+      ],
+      nearest,
+    );
+    expect(nearest.hit).toBe(true);
+    expect(nearest.label).toBe("near");
+    nearest.consider(2, null);
+    expect(nearest.label).toBeNull();
+    expect(nearest.t).toBe(2);
+  });
+
+  it("reports a miss", () => {
+    expect(new NearestHit().hit).toBe(false);
   });
 });

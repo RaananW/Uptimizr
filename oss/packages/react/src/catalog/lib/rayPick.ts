@@ -68,16 +68,34 @@ export function rayAabb(ray: PickRay, aabb: readonly number[]): number | null {
   return tmax >= 0 ? tmax : null;
 }
 
-/** The nearest pick across every candidate set, or `null` when nothing was hit. */
-export interface RayHit<K extends string> {
-  /** Which candidate set was hit (e.g. `"voxel"` or `"proxy"`). */
-  kind: K;
-  /** Index within that set. */
-  index: number;
-  /** Distance along the ray. */
-  t: number;
-  /** World-space hit point. */
-  point: [number, number, number];
+/**
+ * The nearest labelled hit along one ray. Feed it every candidate's distance
+ * (`null` = missed); a candidate with a `null` label still occludes what is
+ * behind it.
+ */
+export class NearestHit {
+  t = Number.POSITIVE_INFINITY;
+  label: string | null = null;
+
+  consider(t: number | null, label: string | null): void {
+    if (t !== null && t < this.t) {
+      this.t = t;
+      this.label = label;
+    }
+  }
+
+  get hit(): boolean {
+    return Number.isFinite(this.t);
+  }
+}
+
+/** Test `ray` against every proxy mesh's AABB, labelled with the mesh name. */
+export function pickProxies(
+  ray: PickRay,
+  proxies: readonly { name: string; aabb: readonly number[] }[],
+  nearest: NearestHit,
+): void {
+  for (const m of proxies) nearest.consider(rayAabb(ray, m.aabb), m.name);
 }
 
 /** World-space point at distance `t` along `ray`. */

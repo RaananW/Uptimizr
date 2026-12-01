@@ -112,9 +112,10 @@ never runs the browser out of WebGL contexts (Chromium allows about 16 per page,
 included).
 :::
 
-The world heatmap panels render with WebGPU through Babylon Lite when the browser supports it, and
-fall back to WebGL through Babylon core when it doesn't. Panels on WebGPU don't count toward the
-WebGL context limit. The other 3D panels still render with WebGL while they move over.
+The world heatmap, click rays and gaze-vs-click divergence panels render with WebGPU through Babylon
+Lite when the browser supports it, and fall back to WebGL through Babylon core when it doesn't.
+Panels on WebGPU don't count toward the WebGL context limit. The other 3D panels still render with
+WebGL while they move over.
 
 ### Live session refresh
 

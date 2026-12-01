@@ -4,13 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import type { SceneProxyMesh, WorldHeatmapBin } from "../../api";
 import { useStableArray } from "../lib/stableArray";
 import type { HoverTip } from "../lib/sceneHover";
-import { detectRenderBackend } from "../render/backend";
+import { usePanelScene } from "../render/usePanelScene";
 import type { MarkerShape } from "./worldHeatmap/model";
 import type { WorldHeatmapScene, WorldHeatmapSceneInputs } from "./worldHeatmap/types";
 import { HeatLegend } from "../views/HeatLegend";
 import { ZoomButtons } from "../views/ZoomButtons";
-
-type Phase = "loading" | "ready" | "empty" | "error";
 
 /** Props shared by the body view and the chrome-wrapped legacy component. */
 interface WorldHeatmap3DViewProps {
@@ -63,26 +61,11 @@ export function WorldHeatmap3DView({
   totals,
   voxelLabels,
 }: WorldHeatmap3DViewProps) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  // The built scene (either backend). Live data repaints and the zoom buttons
-  // go through it; it is null until the async build finishes.
-  const sceneRef = useRef<WorldHeatmapScene | null>(null);
-  const [phase, setPhase] = useState<Phase>("loading");
-  const [error, setError] = useState<string | null>(null);
   const [markerShape, setMarkerShape] = useState<MarkerShape>("sphere");
   const [tip, setTip] = useState<HoverTip | null>(null);
-  // Set once Babylon Lite fails to start. A canvas that already holds a WebGPU
-  // context can never get a WebGL one, so the fallback remounts a fresh canvas
-  // (keyed on this flag) and rebuilds the scene on Babylon core.
-  const [forceCore, setForceCore] = useState(false);
-  // The previous scene build, settled only once it has finished AND been
-  // disposed. Two engines must never share one canvas: they share its GL/GPU
-  // context, so disposing the stale one (e.g. React StrictMode's mount-unmount-
-  // mount in dev) would kill the live one's context. Each build waits for this.
-  const buildChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  // Latest data is read through refs so the heavy lifecycle effect (which builds
-  // the engine and frames the camera) does NOT re-run when live data refreshes —
+  // Latest data is read through refs so the scene build (which creates the
+  // engine and frames the camera) does NOT re-run when live data refreshes —
   // that teardown/rebuild is what made the panel flicker and snap the camera back
   // to its default. Instead a live refresh only repaints the instance buffers in
   // place (see the data effect below), leaving the engine and the user's camera
@@ -94,25 +77,21 @@ export function WorldHeatmap3DView({
   proxyMeshesRef.current = proxyMeshes;
   voxelLabelsRef.current = voxelLabels;
 
-  // The scene only needs (re)building when there is something to show or when a
-  // structural input changes (marker shape / cell size). Data churn keeps this
-  // boolean stable, so the lifecycle effect stays put across live refreshes.
-  const hasContent = voxels.length > 0 || proxyMeshes.length > 0;
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (!hasContent) {
-      setPhase("empty");
-      return;
-    }
-
-    let disposed = false;
-    let built: WorldHeatmapScene | null = null;
-    setPhase("loading");
-    setError(null);
-
-    const inputs: WorldHeatmapSceneInputs = {
+  // The scene is rebuilt only when there is something to show or when a
+  // structural input changes (marker shape / cell size); data churn keeps
+  // `enabled` stable, so live refreshes never rebuild it. Each backend is its own
+  // chunk, fetched only when chosen (ADR 0056).
+  const { canvasRef, canvasKey, sceneRef, phase, error } = usePanelScene<
+    WorldHeatmapSceneInputs,
+    WorldHeatmapScene
+  >({
+    enabled: voxels.length > 0 || proxyMeshes.length > 0,
+    deps: [markerShape, cellSize],
+    load: async (backend) =>
+      backend === "lite"
+        ? (await import("./worldHeatmap/sceneLite")).buildWorldHeatmapScene
+        : (await import("./worldHeatmap/sceneCore")).buildWorldHeatmapScene,
+    inputs: (canvas) => ({
       canvas,
       inputTarget: canvas.parentElement ?? canvas,
       cellSize,
@@ -123,63 +102,10 @@ export function WorldHeatmap3DView({
         voxelLabels: voxelLabelsRef.current,
       }),
       onHover: setTip,
-    };
-
-    const previous = buildChainRef.current;
-    const run = (async () => {
-      try {
-        await previous;
-        if (disposed) return;
-        // Each backend is its own chunk, fetched only here: Lite (WebGPU) by
-        // default, Babylon core (WebGL) only when there is no WebGPU adapter or
-        // Lite fails to start. Neither is part of the initial bundle.
-        const backend = forceCore ? "core" : await detectRenderBackend();
-        const mod =
-          backend === "lite"
-            ? await import("./worldHeatmap/sceneLite")
-            : await import("./worldHeatmap/sceneCore");
-        // Bail before creating an engine if this build was superseded meanwhile.
-        if (disposed) return;
-        let scene: WorldHeatmapScene;
-        if (backend === "lite") {
-          try {
-            scene = await mod.buildWorldHeatmapScene(inputs);
-          } catch (err) {
-            if (disposed) return;
-            console.warn("[uptimizr] Babylon Lite failed to start; using the WebGL fallback.", err);
-            setForceCore(true);
-            return;
-          }
-        } else {
-          scene = await mod.buildWorldHeatmapScene(inputs);
-        }
-        if (disposed) {
-          scene.dispose();
-          return;
-        }
-        built = scene;
-        sceneRef.current = scene;
-        canvas.dataset.renderer = backend;
-        setPhase("ready");
-      } catch (err) {
-        if (disposed) return;
-        setPhase("error");
-        setError(err instanceof Error ? err.message : "Failed to render heatmap.");
-      }
-    })();
-    buildChainRef.current = run;
-
-    return () => {
-      disposed = true;
-      sceneRef.current = null;
-      built?.dispose();
-      setTip(null);
-    };
-    // Structural inputs only: the scene is rebuilt when the marker shape or cell
-    // size changes, or when it first has something to show. Live `voxels` /
-    // `proxyMeshes` / `voxelLabels` updates are applied in place by the effect
-    // below without rebuilding.
-  }, [markerShape, cellSize, hasContent, forceCore]);
+    }),
+    errorMessage: "Failed to render heatmap.",
+    onTeardown: () => setTip(null),
+  });
 
   // Repaint on every data change without recreating the engine or camera. When
   // the scene isn't built yet (initial async load) this is a no-op; the
@@ -205,7 +131,7 @@ export function WorldHeatmap3DView({
   return (
     <div className="relative">
       <canvas
-        key={forceCore ? "core" : "auto"}
+        key={canvasKey}
         ref={canvasRef}
         className="aspect-video w-full rounded-lg border border-edge bg-ink"
       />
