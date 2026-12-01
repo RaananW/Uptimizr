@@ -58,6 +58,7 @@
   },
   "peerDependencies": {
     "@babylonjs/core": "^7.0.0 || ^8.0.0 || ^9.0.0",
+    "@babylonjs/lite": "^1.42.0",
     "@babylonjs/loaders": "^7.0.0 || ^8.0.0 || ^9.0.0",
     "@mlc-ai/web-llm": "^0.2.0",
     "react": "^18.0.0 || ^19.0.0",
@@ -65,6 +66,9 @@
   },
   "peerDependenciesMeta": {
     "@babylonjs/core": {
+      "optional": true
+    },
+    "@babylonjs/lite": {
       "optional": true
     },
     "@babylonjs/loaders": {
@@ -83,6 +87,7 @@
   },
   "devDependencies": {
     "@babylonjs/core": "^9.38.0",
+    "@babylonjs/lite": "^1.42.0",
     "@babylonjs/loaders": "^9.38.0",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",

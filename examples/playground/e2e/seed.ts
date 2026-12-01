@@ -34,6 +34,8 @@ import {
   QUERY_ONLY_KEY_ID,
   RAW_API_KEY,
   RAW_KEY_ID,
+  RENDERER_API_KEY,
+  RENDERER_PROJECT_ID,
 } from "./constants.js";
 
 async function main(): Promise<void> {
@@ -66,6 +68,22 @@ async function main(): Promise<void> {
         projectId: PROJECT_ID,
         keyHash: hashApiKey(API_KEY),
         keyPrefix: apiKeyPrefix(API_KEY),
+      },
+    );
+
+    // The isolated project the 3D-renderer spec seeds and reads (see constants).
+    await db.run(`INSERT INTO projects (id, name) VALUES ($id, $name)`, {
+      id: RENDERER_PROJECT_ID,
+      name: "E2E renderer",
+    });
+    await db.run(
+      `INSERT INTO api_keys (id, project_id, key_hash, key_prefix, capability, capabilities)
+       VALUES ($id, $projectId, $keyHash, $keyPrefix, 'query', 'query')`,
+      {
+        id: randomUUID(),
+        projectId: RENDERER_PROJECT_ID,
+        keyHash: hashApiKey(RENDERER_API_KEY),
+        keyPrefix: apiKeyPrefix(RENDERER_API_KEY),
       },
     );
 

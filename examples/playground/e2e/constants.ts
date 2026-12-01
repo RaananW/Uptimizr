@@ -32,6 +32,14 @@ export const QUERY_ONLY_API_KEY = "utk_e2e_query_only";
 export const QUERY_ONLY_KEY_ID = "e2e-key-query";
 export const RAW_API_KEY = "utk_e2e_query_raw";
 export const RAW_KEY_ID = "e2e-key-raw";
+/**
+ * A second, isolated project for the 3D-renderer spec (`lite-renderer.spec.ts`). It
+ * seeds its own data and loads the dashboard with its own key, so the extra events
+ * never shift the exact totals other specs assert on the main project, whichever
+ * order the Playwright projects run in.
+ */
+export const RENDERER_PROJECT_ID = "e2e-renderer";
+export const RENDERER_API_KEY = "utk_e2e_renderer";
 export const COLLECTOR_URL = `http://localhost:${COLLECTOR_PORT}`;
 export const PLAYGROUND_URL = `http://localhost:${PLAYGROUND_PORT}`;
 export const DASHBOARD_URL = `http://localhost:${DASHBOARD_PORT}`;

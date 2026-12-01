@@ -58,6 +58,7 @@ than editing history.
 | [0053](./0053-assistant-api-key-providers-only.md)                 | The assistant connects a provider by API key only; partly supersedes 0050         | Accepted   |
 | [0054](./0054-sdk-delivery-under-load.md)                          | SDK delivery under load: paced flushes, samples dropped first                     | Accepted   |
 | [0055](./0055-marketing-site-links-cloud-waitlist.md)              | The marketing site links to the Uptimizr Cloud waitlist                           | Accepted   |
+| [0056](./0056-babylon-lite-panel-renderer.md)                      | Babylon Lite renders the 3D panels, with a lazy Babylon core fallback             | Accepted   |
 
 ## Template
 

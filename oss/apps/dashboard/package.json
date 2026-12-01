@@ -51,6 +51,7 @@
   },
   "dependencies": {
     "@babylonjs/core": "^9.38.0",
+    "@babylonjs/lite": "^1.42.0",
     "@babylonjs/loaders": "^9.38.0",
     "@mlc-ai/web-llm": "^0.2.89",
     "@uptimizr/heatmap": "workspace:*",
