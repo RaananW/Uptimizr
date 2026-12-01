@@ -146,9 +146,13 @@ export function toBuilderOptions(
   // already has a filter for the dimension, it *is* that filter — so it lands on
   // the same option field and a delegated query never has to know the difference.
   // Anything else is a dimension only the generic builder can hold fixed.
-  const segment: Record<string, string> = {};
+  // The rest are collected as entries: the dimension names come from the
+  // request, so they never pick the property written on a live object.
+  const segment: [string, string][] = [];
   for (const [dimension, value] of Object.entries(query.segment ?? {})) {
-    const target = FILTER_TARGETS[dimension as FilterId];
+    const target = Object.prototype.hasOwnProperty.call(FILTER_TARGETS, dimension)
+      ? FILTER_TARGETS[dimension as FilterId]
+      : undefined;
     if (target != null) {
       if (dimension === "cameraMode") {
         assign(options, target.field, cameraTypeForMode(value as "viewer" | "first-person"));
@@ -157,7 +161,7 @@ export function toBuilderOptions(
       }
       continue;
     }
-    segment[dimension] = value;
+    segment.push([dimension, value]);
   }
 
   if (query.limit != null) options.limit = query.limit;
@@ -170,7 +174,7 @@ export function toBuilderOptions(
     options.tier = "generic";
     options.dimensions = query.dimensions == null ? undefined : [...query.dimensions];
     if (query.order != null) options.order = { ...query.order };
-    if (Object.keys(segment).length > 0) options.segment = segment;
+    if (segment.length > 0) options.segment = Object.fromEntries(segment);
   }
 
   return options;

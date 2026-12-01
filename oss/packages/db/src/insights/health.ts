@@ -384,9 +384,13 @@ export function resolveWeights(
   override?: Readonly<Record<string, number>> | null,
 ): Record<string, number> {
   const weights: Record<string, number> = { ...HEALTH_DEFAULT_WEIGHTS };
-  for (const [id, value] of Object.entries(override ?? {})) {
-    if (!Object.prototype.hasOwnProperty.call(weights, id)) continue;
-    if (Number.isFinite(value) && value >= 0) weights[id] = value;
+  if (override == null) return weights;
+  // Walk the declared factors, not the override's keys, so a caller-supplied key
+  // never names the property written here.
+  for (const id of Object.keys(HEALTH_DEFAULT_WEIGHTS)) {
+    if (!Object.prototype.hasOwnProperty.call(override, id)) continue;
+    const value = override[id];
+    if (value != null && Number.isFinite(value) && value >= 0) weights[id] = value;
   }
   return weights;
 }

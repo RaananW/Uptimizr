@@ -162,6 +162,11 @@ describe("agent audit params (#309)", () => {
     expect(serializeAuditParams({ a: null, b: undefined, c: 1 })).toBe('{"c":1}');
   });
 
+  it("records a __proto__ parameter as an ordinary field", () => {
+    const params = JSON.parse('{"__proto__": "x", "scene": "lobby"}') as unknown;
+    expect(serializeAuditParams(params)).toBe('{"__proto__":"x","scene":"lobby"}');
+  });
+
   it("clamps an over-long endpoint path", () => {
     expect(clampAuditTool(`/api/v1/${"x".repeat(500)}`)).toHaveLength(200);
     expect(clampAuditTool("/api/v1/whoami")).toBe("/api/v1/whoami");

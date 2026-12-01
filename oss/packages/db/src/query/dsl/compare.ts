@@ -439,8 +439,7 @@ function emptySideHeadline(title: string, measure: string, meta: ComparisonMeta)
 }
 
 /** How a delta reads in prose. */
-function movement(delta: number | null): string {
-  if (delta == null) return "changed";
+function movement(delta: number): string {
   if (delta > 0) return "rose";
   if (delta < 0) return "fell";
   return "held";

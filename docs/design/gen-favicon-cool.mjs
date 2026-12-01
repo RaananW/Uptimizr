@@ -87,7 +87,7 @@ const shade = (base, k) => hex(base.map((c) => c * k));
 // Top = hottest (saffron/gold), cooling down the left to azure, right to deep blue —
 // the mirror of the ember ramp, in cool tones. These match the demo/playground UI
 // palette (primary azure #3b82f6, accent gold #f4c84b).
-const topBase = [244, 200, 75];   // gold  (#f4c84b) — hottest face
+// The top face (gold #f4c84b, the hottest) is a fixed gradient in the SVG, not shaded.
 const leftBase = [96, 165, 250];  // azure (#60a5fa)
 const rightBase = [37, 99, 235];  // deep blue (#2563eb) — coolest face
 

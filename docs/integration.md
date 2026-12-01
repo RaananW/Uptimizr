@@ -1298,7 +1298,8 @@ r.onload = () => {
 document.head.appendChild(r);
 ```
 
-`pnpm playground` prints this snippet pre-filled and serves the bundle at
+`pnpm playground` prints this snippet with the endpoint filled in (paste the API key from
+`VITE_API_KEY` in your `.env`) and serves the bundle at
 `/uptimizr-replay.global.js`.
 
 `backdropUrl` loads a `.glb`/`.gltf` into the scene before replay. To keep the

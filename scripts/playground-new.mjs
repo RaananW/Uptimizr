@@ -53,14 +53,14 @@ function parseEnvFile(file) {
 /** Upsert a project entry into the local registry the dashboard reads. */
 function recordProject(entry) {
   mkdirSync(dirname(registryPath), { recursive: true });
+  // Read without an existence check first: a missing or unreadable registry
+  // lands in the catch, and nothing can change between a check and the read.
   let list = [];
-  if (existsSync(registryPath)) {
-    try {
-      const parsed = JSON.parse(readFileSync(registryPath, "utf8"));
-      if (Array.isArray(parsed)) list = parsed;
-    } catch {
-      list = [];
-    }
+  try {
+    const parsed = JSON.parse(readFileSync(registryPath, "utf8"));
+    if (Array.isArray(parsed)) list = parsed;
+  } catch {
+    list = [];
   }
   const next = [...list.filter((p) => p && p.id !== entry.id), entry];
   writeFileSync(registryPath, `${JSON.stringify(next, null, 2)}\n`);

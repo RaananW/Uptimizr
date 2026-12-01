@@ -40,6 +40,8 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("message", (event) => {
+  // Only the demo's own pages may ask this worker to fetch and cache URLs.
+  if (event.origin !== self.location.origin) return;
   const data = event.data;
   if (!data || typeof data !== "object") return;
   if (data.type === "uptimizr-precache" && Array.isArray(data.urls)) {
