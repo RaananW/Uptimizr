@@ -12,6 +12,10 @@ const lastUpdatedBySlug = readLastUpdatedBySlug();
 export default defineConfig({
   site: "https://www.uptimizr.com",
   base: "/docs",
+  // Starlight 0.43 stopped forcing `:where()` scoping and follows Astro's default
+  // attribute selectors, which are more specific. Keep `where` so the overrides in
+  // src/styles/theme.css still win over Starlight's component styles.
+  scopedStyleStrategy: "where",
   integrations: [
     // Starlight skips its own sitemap when this one is present, so we can add `lastmod`.
     sitemap({

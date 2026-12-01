@@ -71,9 +71,9 @@
     }
   },
   "devDependencies": {
-    "@babylonjs/core": "^9.36.0",
-    "@babylonjs/lite": "^1.39.3",
+    "@babylonjs/core": "^9.38.0",
+    "@babylonjs/lite": "^1.42.0",
     "esbuild": "^0.28.2",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }

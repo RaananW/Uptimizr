@@ -14,12 +14,12 @@
     "clean": "rimraf dist .astro node_modules/.vite"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.4",
-    "@babylonjs/core": "^9.36.0",
+    "@astrojs/sitemap": "^3.7.6",
+    "@babylonjs/core": "^9.38.0",
     "@fontsource-variable/space-grotesk": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@vercel/analytics": "^2.0.1",
-    "astro": "^7.4.11"
+    "astro": "^7.4.13"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12"
