@@ -1,32 +1,15 @@
-import {
-  Engine,
-  Scene,
-  ArcRotateCamera,
-  HemisphericLight,
-  Vector3,
-  Color4,
-  Color3,
-  PointerEventTypes,
-  RegisterStandardEngineExtensions,
-  RegisterStandardMaterial,
-  RegisterLinesMesh,
-  RegisterThinInstanceMesh,
-} from "@babylonjs/core/pure";
+// The tabbed hero demo. Each tab reproduces a real dashboard 3D panel (View dome,
+// Click rays, Flow Sankey, World heatmap) with emulated data, in the dashboard's
+// colors.
+//
+// It renders on Babylon Lite (WebGPU) when the browser has a WebGPU adapter, and
+// on Babylon core (WebGL) otherwise, as the dashboard panels do (ADR 0056). Each
+// engine is its own dynamically imported chunk, loaded only once the hero is in
+// view, so neither is on the critical path and a WebGPU browser never downloads
+// the fallback.
 
-// The pure barrel ships zero side effects, so the runtime registrations the demo
-// relies on must be activated explicitly: engine extensions (alpha blending,
-// uniform buffers, render targets), the default StandardMaterial, line meshes,
-// and the Mesh thin-instance buffers used by every tab. All are safe to call once.
-RegisterStandardEngineExtensions();
-RegisterStandardMaterial();
-RegisterLinesMesh();
-RegisterThinInstanceMesh();
-
-import type { DemoContext, DemoTab } from "./types.js";
-import { createDomeTab } from "./dome.js";
-import { createClickRaysTab } from "./clickRays.js";
-import { createFlowTab } from "./flow.js";
-import { createWorldTab } from "./world.js";
+import { TAB_META } from "./layout.js";
+import type { BuildDemoScene, DemoScene } from "./types.js";
 
 export interface DemoElements {
   canvas: HTMLCanvasElement;
@@ -39,126 +22,118 @@ export interface DemoHandle {
   dispose(): void;
 }
 
-/**
- * Boot the tabbed hero demo. Each tab reproduces a real dashboard 3D panel
- * (View dome, Click rays, Flow Sankey, World heatmap) with emulated data, sharing
- * one Babylon engine/scene/camera. Background and colors match the dashboard.
- */
-export function initSceneDemo(elements: DemoElements): DemoHandle {
-  const { canvas, tabButtons, badge, hint } = elements;
+type Backend = "lite" | "core";
 
+declare global {
+  /** Force a backend before the demo starts (tests): `"lite"` or `"core"`. */
+  var __UPTIMIZR_RENDERER__: Backend | undefined;
+}
+
+/** Lite when a WebGPU adapter is available, core otherwise. */
+async function detectBackend(): Promise<Backend> {
+  const forced = globalThis.__UPTIMIZR_RENDERER__;
+  if (forced === "lite" || forced === "core") return forced;
+  const gpu = (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu;
+  if (!gpu) return "core";
+  try {
+    return (await gpu.requestAdapter()) ? "lite" : "core";
+  } catch {
+    return "core";
+  }
+}
+
+async function loadBackend(backend: Backend): Promise<BuildDemoScene> {
+  return backend === "lite"
+    ? (await import("./sceneLite.js")).buildDemoScene
+    : (await import("./sceneCore.js")).buildDemoScene;
+}
+
+/**
+ * Swap `canvas` for a fresh copy. A canvas that held a WebGPU context can never
+ * get a WebGL one, so the core fallback needs a new element.
+ */
+function freshCanvas(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const next = canvas.cloneNode(false) as HTMLCanvasElement;
+  canvas.replaceWith(next);
+  return next;
+}
+
+/** Boot the tabbed hero demo. */
+export function initSceneDemo(elements: DemoElements): DemoHandle {
+  const { tabButtons, badge, hint } = elements;
+  let canvas = elements.canvas;
   const reduced =
     typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: false }, true);
-  // Babylon sets the canvas tabindex to 1 during engine init; override to 0 so the
-  // canvas stays keyboard-focusable for camera controls without tripping the
-  // Lighthouse "tabindex > 0" accessibility audit.
-  canvas.tabIndex = 0;
-  const scene = new Scene(engine);
-  // Dark navy, opaque — the same backdrop the dashboard panels use.
-  scene.clearColor = new Color4(0.04, 0.05, 0.07, 1);
+  let scene: DemoScene | null = null;
+  let disposed = false;
+  let activeIndex = 0;
 
-  const camera = new ArcRotateCamera(
-    "demo-cam",
-    Math.PI / 4,
-    Math.PI / 3,
-    4,
-    Vector3.Zero(),
-    scene,
-  );
-  camera.attachControl(canvas, true);
-  // Drop mouse-wheel zoom so scrolling the page past the demo never zooms the scene.
-  camera.inputs.removeByType("ArcRotateCameraMouseWheelInput");
-  camera.pinchDeltaPercentage = 0.01;
-  camera.lowerBetaLimit = 0.15;
-  camera.upperBetaLimit = Math.PI - 0.15;
-
-  const light = new HemisphericLight("demo-light", new Vector3(0.3, 1, 0.2), scene);
-  light.intensity = 0.9;
-  light.groundColor = new Color3(0.1, 0.12, 0.16);
-
-  const ctx: DemoContext = { scene, camera, canvas, reduced };
-
-  const tabs: DemoTab[] = [
-    createDomeTab(),
-    createClickRaysTab(),
-    createFlowTab(),
-    createWorldTab(),
-  ];
-  for (const tab of tabs) tab.build(ctx);
-
-  let active = tabs[0]!;
-
-  const applyMeta = (tab: DemoTab): void => {
-    badge.textContent = tab.badge;
-    hint.textContent = tab.hint;
-  };
-
-  const setActiveByIndex = (index: number): void => {
-    const next = tabs[index];
-    if (!next || next === active) {
-      focusTab(index);
-      return;
+  const applyTab = (index: number): void => {
+    activeIndex = index;
+    const meta = TAB_META[index];
+    if (meta) {
+      badge.textContent = meta.badge;
+      hint.textContent = meta.hint;
     }
-    active.exit(ctx);
-    active = next;
-    active.enter(ctx);
-    applyMeta(active);
     tabButtons.forEach((btn, i) => {
       const selected = i === index;
       btn.setAttribute("aria-selected", String(selected));
       btn.tabIndex = selected ? 0 : -1;
     });
-    focusTab(index);
+    scene?.show(index);
   };
 
-  const focusTab = (index: number): void => {
+  const select = (index: number): void => {
+    if (index !== activeIndex) applyTab(index);
     tabButtons[index]?.focus();
   };
 
   tabButtons.forEach((btn, i) => {
-    btn.addEventListener("click", () => setActiveByIndex(i));
+    btn.addEventListener("click", () => select(i));
     btn.addEventListener("keydown", (event) => {
       if (event.key === "ArrowRight" || event.key === "ArrowDown") {
         event.preventDefault();
-        setActiveByIndex((i + 1) % tabs.length);
+        select((i + 1) % TAB_META.length);
       } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
         event.preventDefault();
-        setActiveByIndex((i - 1 + tabs.length) % tabs.length);
+        select((i - 1 + TAB_META.length) % TAB_META.length);
       }
     });
   });
+  applyTab(0);
 
-  scene.onPointerObservable.add((info) => {
-    if (info.type === PointerEventTypes.POINTERMOVE) active.pointerMove?.(ctx, info);
-    else if (info.type === PointerEventTypes.POINTERDOWN) active.pointerDown?.(ctx, info);
-  });
-
-  // Initialize first tab.
-  active.enter(ctx);
-  applyMeta(active);
-  tabButtons.forEach((btn, i) => {
-    const selected = i === 0;
-    btn.setAttribute("aria-selected", String(selected));
-    btn.tabIndex = selected ? 0 : -1;
-  });
-
-  engine.runRenderLoop(() => {
-    active.update?.(ctx);
-    scene.render();
-  });
-
-  const onResize = (): void => engine.resize();
-  window.addEventListener("resize", onResize);
+  void (async () => {
+    const backend = await detectBackend();
+    let built: DemoScene;
+    let drawnBy = backend;
+    try {
+      built = await (await loadBackend(backend))(canvas, { reduced });
+    } catch (err) {
+      if (backend !== "lite" || disposed) throw err;
+      console.warn("[uptimizr] Babylon Lite failed to start; using the WebGL fallback.", err);
+      canvas = freshCanvas(canvas);
+      drawnBy = "core";
+      built = await (await loadBackend("core"))(canvas, { reduced });
+    }
+    if (disposed) {
+      built.dispose();
+      return;
+    }
+    scene = built;
+    // Babylon core sets the canvas tabindex to 1; keep it at 0 so the canvas stays
+    // keyboard-focusable for the camera controls without tripping the Lighthouse
+    // "tabindex > 0" audit.
+    canvas.tabIndex = 0;
+    canvas.dataset.renderer = drawnBy;
+    scene.show(activeIndex);
+  })();
 
   return {
     dispose() {
-      window.removeEventListener("resize", onResize);
-      for (const tab of tabs) tab.dispose?.();
-      engine.stopRenderLoop();
-      scene.dispose();
-      engine.dispose();
+      disposed = true;
+      scene?.dispose();
+      scene = null;
     },
   };
 }

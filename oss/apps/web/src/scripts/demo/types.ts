@@ -1,38 +1,22 @@
-import type { Scene, ArcRotateCamera, PointerInfo } from "@babylonjs/core/pure";
+// The contract between the hero demo's tab controller and its two render
+// backends: Babylon Lite (WebGPU) and the Babylon core fallback (WebGL). Each
+// backend draws every tab from `./layout`. Type-only: loads no engine.
 
-/** Everything a demo tab needs to draw into the shared Babylon scene. */
-export interface DemoContext {
-  scene: Scene;
-  camera: ArcRotateCamera;
-  canvas: HTMLCanvasElement;
-  /** True when the visitor prefers reduced motion — tabs should skip auto-rotation. */
+/** A built demo scene, whichever engine draws it. */
+export interface DemoScene {
+  /** Show tab `index` (in `TAB_META` order), hide the others, and frame the camera. */
+  show(index: number): void;
+  dispose(): void;
+}
+
+/** Options for a backend build. */
+export interface DemoSceneOptions {
+  /** True when the visitor prefers reduced motion: no auto-rotation. */
   reduced: boolean;
 }
 
-/**
- * One switchable visualization. Each tab mirrors a real dashboard 3D panel
- * (`CameraDome3D`, `ClickRays3D`, `FlowSankey3D`, `WorldHeatmap3D`) using
- * emulated-but-consistent data, so the hero shows the genuine dashboard view.
- */
-export interface DemoTab {
-  readonly id: string;
-  readonly label: string;
-  /** Short caption shown under the stage when this tab is active. */
-  readonly badge: string;
-  /** One-sentence explanation of what the view shows. */
-  readonly hint: string;
-  /** Build meshes once (kept disabled until entered). */
-  build(ctx: DemoContext): void;
-  /** Show this tab's meshes and frame the camera. */
-  enter(ctx: DemoContext): void;
-  /** Hide this tab's meshes. */
-  exit(ctx: DemoContext): void;
-  /** Per-frame hook (e.g. gentle auto-rotation). */
-  update?(ctx: DemoContext): void;
-  /** Forwarded pointer move while active. */
-  pointerMove?(ctx: DemoContext, info: PointerInfo): void;
-  /** Forwarded pointer down while active. */
-  pointerDown?(ctx: DemoContext, info: PointerInfo): void;
-  /** Release GPU resources. */
-  dispose?(): void;
-}
+/** A backend module's entry point. Rejects when the engine can't start. */
+export type BuildDemoScene = (
+  canvas: HTMLCanvasElement,
+  options: DemoSceneOptions,
+) => Promise<DemoScene>;
