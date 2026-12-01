@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { NearestHit, pickProxies, pointAt, rayAabb, raySphere, type PickRay } from "../rayPick";
+import {
+  NearestHit,
+  pickProxies,
+  pointAt,
+  rayAabb,
+  raySegment,
+  raySphere,
+  type PickRay,
+} from "../rayPick";
 
 const alongZ: PickRay = { origin: [0, 0, -10], direction: [0, 0, 1] };
 
@@ -74,5 +82,22 @@ describe("NearestHit", () => {
 
   it("reports a miss", () => {
     expect(new NearestHit().hit).toBe(false);
+  });
+});
+
+describe("raySegment", () => {
+  it("hits a segment the ray passes within the radius of", () => {
+    // Segment along x at z = 0, offset 0.05 in y from the ray's path.
+    const t = raySegment(alongZ, [-1, 0.05, 0], [1, 0.05, 0], 0.1);
+    expect(t).toBeCloseTo(10);
+  });
+
+  it("misses when the ray passes farther than the radius", () => {
+    expect(raySegment(alongZ, [-1, 0.5, 0], [1, 0.5, 0], 0.1)).toBeNull();
+  });
+
+  it("clamps to the segment's ends", () => {
+    // The infinite line would pass through the ray; the segment stops short of it.
+    expect(raySegment(alongZ, [2, 0, 0], [3, 0, 0], 0.1)).toBeNull();
   });
 });

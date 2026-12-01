@@ -122,8 +122,9 @@ Babylon chunks are fetched only when a 3D panel actually renders.
 The 3D panels are moving to [Babylon Lite](https://doc.babylonjs.com/lite/), which is
 WebGPU-only and several times smaller than Babylon core (ADR 0056). The world heatmap
 panels (`world-heatmap-3d`, `perf-heatmap-3d`, `error-heatmap-3d`,
-`boundary-heatmap-3d`, `gaze-heatmap-3d`), `click-rays-3d`, `gaze-click-divergence-3d` and
-`camera-dome-3d` already render on Lite; the others still use Babylon core.
+`boundary-heatmap-3d`, `gaze-heatmap-3d`), `click-rays-3d`, `gaze-click-divergence-3d`,
+`camera-dome-3d` and `flow-sankey-3d` already render on Lite; `session-replay` still uses
+Babylon core.
 
 A Lite panel checks for a WebGPU adapter when it mounts. With one, it renders on Lite;
 without one, or if Lite fails to start, it falls back to Babylon core over WebGL. Each

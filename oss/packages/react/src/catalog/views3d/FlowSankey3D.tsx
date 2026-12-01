@@ -8,49 +8,21 @@ import {
   voxelKey,
   type FlowStandpoint,
   type TwoStageCaps,
-  type TwoStageKind,
-  type TwoStageRibbon,
 } from "../lib/flowGraph";
-import { heatRgb } from "../../heat";
-import {
-  attachDoubleClickFocus,
-  disableWheelZoom,
-  resetFocus,
-  stepZoom,
-  type OrbitFocusCamera,
-  type OrbitHome,
-} from "../lib/orbitZoom";
-import { PANEL_ENGINE_OPTIONS } from "../lib/engineOptions";
-import { renderOnDemand } from "../lib/renderOnDemand";
 import { useStableArray } from "../lib/stableArray";
-import { attachMeshHover, type HoverTip } from "../lib/sceneHover";
+import type { HoverTip } from "../lib/sceneHover";
+import type { OrbitPanelScene } from "../render/panelTypes";
+import { usePanelScene } from "../render/usePanelScene";
+import { ALL, sourceKey } from "./flowSankey/model";
+import type { FlowSceneInputs } from "./flowSankey/types";
 import { HeatLegend } from "../views/HeatLegend";
 import { ZoomButtons } from "../views/ZoomButtons";
 
-type Phase = "loading" | "ready" | "empty" | "error";
 type ViewMode = "aggregate" | "twostage";
 /** Walk = first-person, orbit = viewer, all = both (§7.8 slice 4, ADR 0026). */
 type CameraModeChoice = "all" | "viewer" | "first-person";
-const ALL = "__all__";
 
 const TWO_STAGE_CAPS: TwoStageCaps = { maxStandpoints: 6, maxMeshes: 10, maxRibbons: 70 };
-
-function sourceKey(azimuthBin: number, elevationBin: number): string {
-  return `${azimuthBin}|${elevationBin}`;
-}
-
-function meshCenter(mesh: SceneProxyMesh): [number, number, number] {
-  const a = mesh.aabb;
-  return [(a[0] + a[3]) / 2, (a[1] + a[4]) / 2, (a[2] + a[5]) / 2];
-}
-
-function meshHash(name: string): number {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) {
-    h = (h * 31 + name.charCodeAt(i)) | 0;
-  }
-  return Math.abs(h);
-}
 
 /**
  * Aggregate gaze→mesh flow panel (design §7.5, slice 2).
@@ -83,11 +55,6 @@ export function FlowSankey3DView({
   /** Whether the active scene(s) report first-person samples — drives walk defaulting + the hint. */
   hasFirstPerson?: boolean;
 }) {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const cameraRef = useRef<OrbitFocusCamera | null>(null);
-  const homeRef = useRef<OrbitHome | null>(null);
-  const [phase, setPhase] = useState<Phase>("loading");
-  const [error, setError] = useState<string | null>(null);
   const [meshFocus, setMeshFocus] = useState<string>(ALL);
   const [sourceFocus, setSourceFocus] = useState<string>(ALL);
   const [standpointFocus, setStandpointFocus] = useState<string>(ALL);
@@ -368,7 +335,7 @@ export function FlowSankey3DView({
     return meshCounts.map(([name, count]) => ({ value: name, label: `${name} · ${count}` }));
   }, [isTwoStage, twoStage, meshCounts]);
 
-  // Latest data/focus kept in refs so the Babylon lifecycle effect can read the
+  // Latest data/focus kept in refs so the scene build can read the
   // newest values without listing them as deps: the scene builds once and only
   // the content is repainted in place (never the camera). See WorldHeatmap3D.
   const visibleRef = useRef(visible);
@@ -387,533 +354,41 @@ export function FlowSankey3DView({
   standpointFocusRef.current = standpointFocus;
   const selectedStandpointRef = useRef(selectedStandpoint);
   selectedStandpointRef.current = selectedStandpoint;
-  const syncRef = useRef<(() => void) | null>(null);
-
-  const hasContent = isTwoStage ? twoStage.ribbons.length > 0 : visible.length > 0;
-
-  // Build the Babylon engine/scene/camera ONCE per structural mode (aggregate vs
+  // Build the engine/scene/camera ONCE per structural mode (aggregate vs
   // two-stage, grid size), then repaint the data-driven content in place on every
-  // refresh via `syncRef`. The camera is framed a single time at build so live
-  // data updates never reset the user's orbit position (design §7.5/§7.8).
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    if (!hasContent) {
-      setPhase("empty");
-      return;
-    }
-
-    let disposed = false;
-    let cleanup: (() => void) | null = null;
-    setPhase("loading");
-    setError(null);
-
-    void (async () => {
-      try {
-        const [
-          { Engine },
-          { Scene },
-          { ArcRotateCamera },
-          { HemisphericLight },
-          { Vector3, Color3, Color4 },
-          { MeshBuilder },
-          { StandardMaterial },
-        ] = await Promise.all([
-          import("@babylonjs/core/Engines/engine.js"),
-          import("@babylonjs/core/scene.js"),
-          import("@babylonjs/core/Cameras/arcRotateCamera.js"),
-          import("@babylonjs/core/Lights/hemisphericLight.js"),
-          import("@babylonjs/core/Maths/math.js"),
-          import("@babylonjs/core/Meshes/meshBuilder.js"),
-          import("@babylonjs/core/Materials/standardMaterial.js"),
-          // Side-effect: registers Babylon's `Ray` so `scene.pick()` (hover
-          // overlay) works; deep imports tree-shake it out otherwise.
-          import("@babylonjs/core/Culling/ray.js"),
-        ]);
-        if (disposed) return;
-
-        const engine = new Engine(canvas, true, PANEL_ENGINE_OPTIONS);
-        const scene = new Scene(engine);
-        scene.clearColor = new Color4(0.04, 0.05, 0.07, 1);
-
-        // Content meshes/materials are rebuilt on every data sync; track them so
-        // each repaint disposes the previous set without touching engine/camera.
-        let content: { dispose: () => void }[] = [];
-        const clearContent = () => {
-          for (const d of content) d.dispose();
-          content = [];
-        };
-
-        let camera: InstanceType<typeof ArcRotateCamera>;
-
-        if (isTwoStage) {
-          // §7.8 slice 3 — three-column flow. Camera is fixed at the origin, so
-          // framing never depends on the (live) data: only nodes/ribbons repaint.
-          const tsCenter = Vector3.Zero();
-          camera = new ArcRotateCamera("ts-cam", Math.PI / 2, Math.PI / 2.4, 8.5, tsCenter, scene);
-          camera.attachControl(canvas, true);
-          disableWheelZoom(camera);
-          cameraRef.current = camera;
-          homeRef.current = {
-            target: tsCenter,
-            alpha: camera.alpha,
-            beta: camera.beta,
-            radius: camera.radius,
-          };
-          new HemisphericLight("ts-light", new Vector3(0.3, 1, 0.2), scene);
-
-          const nodeColor: Record<TwoStageKind, [number, number, number]> = {
-            standpoint: [0.95, 0.45, 0.95],
-            gaze: [0.45, 0.75, 1],
-            mesh: [1, 0.82, 0.42],
-          };
-          const nodeSize: Record<TwoStageKind, number> = {
-            standpoint: 0.26,
-            gaze: 0.13,
-            mesh: 0.22,
-          };
-
-          const arcSegment = (
-            a: [number, number, number],
-            b: [number, number, number],
-            lift: number,
-          ): InstanceType<typeof Vector3>[] => {
-            const ax = a[0];
-            const ay = a[1];
-            const az = a[2];
-            const bx = b[0];
-            const by = b[1];
-            const bz = b[2];
-            const ctrl = [(ax + bx) / 2, (ay + by) / 2 + lift, (az + bz) / 2] as const;
-            const out: InstanceType<typeof Vector3>[] = [];
-            const seg = 12;
-            for (let i = 0; i <= seg; i++) {
-              const t = i / seg;
-              const omt = 1 - t;
-              out.push(
-                new Vector3(
-                  omt * omt * ax + 2 * omt * t * ctrl[0] + t * t * bx,
-                  omt * omt * ay + 2 * omt * t * ctrl[1] + t * t * by,
-                  omt * omt * az + 2 * omt * t * ctrl[2] + t * t * bz,
-                ),
-              );
-            }
-            return out;
-          };
-
-          const sync = () => {
-            clearContent();
-            const ts = twoStageRef.current;
-            if (ts.ribbons.length === 0) return;
-            const standpointFocusNow = standpointFocusRef.current;
-            const sourceFocusNow = sourceFocusRef.current;
-            const meshFocusNow = meshFocusRef.current;
-
-            const ribbonActive = (r: TwoStageRibbon): boolean => {
-              const spOk = standpointFocusNow === ALL || r.standpointId === standpointFocusNow;
-              const gazeOk =
-                sourceFocusNow === ALL ||
-                sourceKey(r.azimuthBin, r.elevationBin) === sourceFocusNow;
-              const meshOk = meshFocusNow === ALL || r.meshId === meshFocusNow;
-              return spOk && gazeOk && meshOk;
-            };
-            const anyFocus =
-              standpointFocusNow !== ALL || sourceFocusNow !== ALL || meshFocusNow !== ALL;
-
-            const activeNodes = new Set<string>();
-            for (const r of ts.ribbons) {
-              if (!ribbonActive(r)) continue;
-              activeNodes.add(r.standpointId);
-              activeNodes.add(r.gazeId);
-              activeNodes.add(r.meshId);
-            }
-
-            const allNodes = [...ts.standpoints, ...ts.gazes, ...ts.meshes];
-            const posById = new Map(allNodes.map((n) => [n.id, n.pos]));
-            const labelById = new Map(allNodes.map((n) => [n.id, n.label]));
-            for (const n of allNodes) {
-              const sphere = MeshBuilder.CreateSphere(
-                `ts-node-${n.kind}-${n.id}`,
-                { diameter: nodeSize[n.kind], segments: 8 },
-                scene,
-              );
-              sphere.position = new Vector3(n.pos[0], n.pos[1], n.pos[2]);
-              const mat = new StandardMaterial(`ts-node-mat-${n.kind}-${n.id}`, scene);
-              mat.disableLighting = true;
-              const [r, g, b] = nodeColor[n.kind];
-              mat.emissiveColor = new Color3(r, g, b);
-              mat.alpha = !anyFocus || activeNodes.has(n.id) ? 1 : 0.2;
-              sphere.material = mat;
-              sphere.isPickable = true;
-              sphere.metadata = { hoverLabel: n.label };
-              content.push(sphere, mat);
-            }
-
-            for (const r of ts.ribbons) {
-              const spPos = posById.get(r.standpointId);
-              const gazePos = posById.get(r.gazeId);
-              const meshPos = posById.get(r.meshId);
-              if (!spPos || !gazePos || !meshPos) continue;
-              const intensity = r.count / ts.maxCount;
-              const lift = 0.18 + intensity * 0.5;
-              const path = [
-                ...arcSegment(spPos, gazePos, lift),
-                ...arcSegment(gazePos, meshPos, lift).slice(1),
-              ];
-              const isActive = ribbonActive(r);
-              const [cr, cg, cb] = heatRgb(intensity);
-              const tube = MeshBuilder.CreateTube(
-                `ts-link-${r.standpointId}-${r.gazeId}-${r.meshId}`,
-                {
-                  path,
-                  radius: (isActive ? 1 : 0.4) * (0.012 + 0.04 * intensity),
-                  tessellation: 8,
-                  cap: 0,
-                  sideOrientation: 0,
-                },
-                scene,
-              );
-              const mat = new StandardMaterial(
-                `ts-link-mat-${r.standpointId}-${r.gazeId}-${r.meshId}`,
-                scene,
-              );
-              mat.disableLighting = true;
-              mat.emissiveColor = new Color3(cr, cg, cb);
-              mat.alpha = isActive ? 0.35 + 0.65 * intensity : anyFocus ? 0.06 : 0.18;
-              tube.material = mat;
-              tube.isPickable = true;
-              tube.metadata = { hoverLabel: labelById.get(r.meshId) ?? r.meshId };
-              content.push(tube, mat);
-            }
-          };
-          syncRef.current = sync;
-          sync();
-        } else {
-          // §7.5 aggregate mode. Frame the camera ONCE from the initial link set;
-          // the coordinate system (center/extent/scale) is frozen so later data
-          // refreshes only repaint nodes/tubes — the camera never snaps back.
-          const proxyByMeshInit = new Map<string, [number, number, number]>();
-          for (const m of proxyMeshesRef.current) proxyByMeshInit.set(m.name, meshCenter(m));
-
-          const targetInit = new Map<string, [number, number, number]>();
-          const ringNamesInit = meshCountsRef.current
-            .map(([name]) => name)
-            .filter((name) => !proxyByMeshInit.has(name));
-          const ringR = 2.2;
-          const ringY = -0.35;
-          for (let i = 0; i < ringNamesInit.length; i++) {
-            const name = ringNamesInit[i]!;
-            const h = meshHash(name);
-            const a =
-              (i / Math.max(1, ringNamesInit.length)) * Math.PI * 2 + ((h % 100) / 100) * 0.35;
-            targetInit.set(name, [
-              Math.cos(a) * ringR,
-              ringY + ((h % 7) - 3) * 0.06,
-              Math.sin(a) * ringR,
-            ]);
-          }
-          for (const [name, pos] of proxyByMeshInit.entries()) targetInit.set(name, pos);
-
-          let cx = 0;
-          let cy = 0;
-          let cz = 0;
-          let targetN = 0;
-          for (const p of targetInit.values()) {
-            cx += p[0];
-            cy += p[1];
-            cz += p[2];
-            targetN++;
-          }
-          const center = new Vector3(
-            cx / Math.max(1, targetN),
-            cy / Math.max(1, targetN),
-            cz / Math.max(1, targetN),
-          );
-
-          let targetExtent = 1.8;
-          for (const p of targetInit.values()) {
-            const dx = p[0] - center.x;
-            const dy = p[1] - center.y;
-            const dz = p[2] - center.z;
-            targetExtent = Math.max(targetExtent, Math.sqrt(dx * dx + dy * dy + dz * dz));
-          }
-          const sourceRadius = targetExtent * 0.75 + 1;
-          // Scale node/tube sizes with the scene extent so links stay visible on
-          // large (walkable) scenes, not just small viewer models.
-          const sizeScale = Math.max(1, targetExtent / 1.8);
-
-          camera = new ArcRotateCamera(
-            "flow-cam",
-            Math.PI / 4,
-            Math.PI / 3,
-            targetExtent * 3.4,
-            center,
-            scene,
-          );
-          camera.attachControl(canvas, true);
-          disableWheelZoom(camera);
-          cameraRef.current = camera;
-          homeRef.current = {
-            target: center,
-            alpha: camera.alpha,
-            beta: camera.beta,
-            radius: camera.radius,
-          };
-          new HemisphericLight("flow-light", new Vector3(0.3, 1, 0.2), scene);
-
-          // Faint source dome reference — depends only on the frozen framing, so
-          // it is built once as static content (not rebuilt on data sync).
-          const dome = MeshBuilder.CreateSphere(
-            "flow-source-dome",
-            { diameter: sourceRadius * 2, segments: 20 },
-            scene,
-          );
-          dome.position = center;
-          const domeMat = new StandardMaterial("flow-source-dome-mat", scene);
-          domeMat.wireframe = true;
-          domeMat.disableLighting = true;
-          domeMat.emissiveColor = new Color3(0.16, 0.2, 0.28);
-          domeMat.alpha = 0.35;
-          dome.material = domeMat;
-          dome.isPickable = false;
-
-          const sync = () => {
-            clearContent();
-            const visibleNow = visibleRef.current;
-            if (visibleNow.length === 0) return;
-            const meshFocusNow = meshFocusRef.current;
-            const sourceFocusNow = sourceFocusRef.current;
-            const selectedStandpointNow = selectedStandpointRef.current;
-
-            // Rebuild target node positions from the current data (reusing the
-            // frozen center/scale so the world stays put under the fixed camera).
-            const proxyByMesh = new Map<string, [number, number, number]>();
-            for (const m of proxyMeshesRef.current) proxyByMesh.set(m.name, meshCenter(m));
-            const target = new Map<string, [number, number, number]>();
-            const ringNames = meshCountsRef.current
-              .map(([name]) => name)
-              .filter((name) => !proxyByMesh.has(name));
-            for (let i = 0; i < ringNames.length; i++) {
-              const name = ringNames[i]!;
-              const h = meshHash(name);
-              const a =
-                (i / Math.max(1, ringNames.length)) * Math.PI * 2 + ((h % 100) / 100) * 0.35;
-              target.set(name, [
-                Math.cos(a) * ringR,
-                ringY + ((h % 7) - 3) * 0.06,
-                Math.sin(a) * ringR,
-              ]);
-            }
-            for (const [name, pos] of proxyByMesh.entries()) target.set(name, pos);
-
-            const maxCount = visibleNow.reduce((m, l) => Math.max(m, l.count), 1);
-
-            const sourceNodeMat = new StandardMaterial("flow-source-node", scene);
-            sourceNodeMat.disableLighting = true;
-            sourceNodeMat.emissiveColor = new Color3(0.45, 0.75, 1);
-            const targetNodeMat = new StandardMaterial("flow-target-node", scene);
-            targetNodeMat.disableLighting = true;
-            targetNodeMat.emissiveColor = new Color3(1, 0.82, 0.42);
-            content.push(sourceNodeMat, targetNodeMat);
-
-            const sourceSeen = new Set<string>();
-            const targetSeen = new Set<string>();
-
-            const matchesFocus = (link: FlowLink): boolean => {
-              const sourceOk =
-                sourceFocusNow === ALL ||
-                sourceKey(link.azimuth_bin, link.elevation_bin) === sourceFocusNow;
-              const meshOk = meshFocusNow === ALL || link.mesh === meshFocusNow;
-              return sourceOk && meshOk;
-            };
-
-            const activeSource = new Set<string>();
-            const activeMesh = new Set<string>();
-            for (const link of visibleNow) {
-              if (!matchesFocus(link)) continue;
-              activeSource.add(sourceKey(link.azimuth_bin, link.elevation_bin));
-              activeMesh.add(link.mesh);
-            }
-
-            for (const link of visibleNow) {
-              const key = `${link.azimuth_bin}|${link.elevation_bin}`;
-              const targetPos = target.get(link.mesh);
-              if (!targetPos) continue;
-              const isActive = matchesFocus(link);
-
-              const az = ((link.azimuth_bin + 0.5) / gridSize) * Math.PI * 2 - Math.PI;
-              const el = ((link.elevation_bin + 0.5) / gridSize) * Math.PI - Math.PI / 2;
-              const ce = Math.cos(el);
-              const dirX = ce * Math.cos(az);
-              const dirY = Math.sin(el);
-              const dirZ = ce * Math.sin(az);
-              const src = new Vector3(
-                center.x + dirX * sourceRadius,
-                center.y + dirY * sourceRadius,
-                center.z + dirZ * sourceRadius,
-              );
-              const dst = new Vector3(targetPos[0], targetPos[1], targetPos[2]);
-
-              if (!sourceSeen.has(key)) {
-                const s = MeshBuilder.CreateSphere(
-                  `flow-src-${key}`,
-                  { diameter: 0.12 * sizeScale, segments: 6 },
-                  scene,
-                );
-                s.position = src;
-                const sm = sourceNodeMat.clone(`flow-src-mat-${key}`);
-                const srcActive = activeSource.has(key);
-                sm.alpha = srcActive || (meshFocusNow === ALL && sourceFocusNow === ALL) ? 1 : 0.22;
-                s.material = sm;
-                s.isPickable = false;
-                sourceSeen.add(key);
-                content.push(s, sm);
-              }
-              if (!targetSeen.has(link.mesh)) {
-                const t = MeshBuilder.CreateSphere(
-                  `flow-target-${link.mesh}`,
-                  { diameter: 0.2 * sizeScale, segments: 7 },
-                  scene,
-                );
-                t.position = dst;
-                const tm = targetNodeMat.clone(`flow-target-mat-${link.mesh}`);
-                const meshActive = activeMesh.has(link.mesh);
-                tm.alpha =
-                  meshActive || (meshFocusNow === ALL && sourceFocusNow === ALL) ? 1 : 0.22;
-                t.material = tm;
-                t.isPickable = true;
-                t.metadata = { hoverLabel: link.mesh };
-                targetSeen.add(link.mesh);
-                content.push(t, tm);
-              }
-
-              const mid = src.add(dst).scale(0.5);
-              const fromCenter = mid.subtract(center);
-              const centerLen = Math.sqrt(
-                fromCenter.x * fromCenter.x +
-                  fromCenter.y * fromCenter.y +
-                  fromCenter.z * fromCenter.z,
-              );
-              const nx = centerLen > 1e-6 ? fromCenter.x / centerLen : 0;
-              const ny = centerLen > 1e-6 ? fromCenter.y / centerLen : 1;
-              const nz = centerLen > 1e-6 ? fromCenter.z / centerLen : 0;
-              const lift = (0.35 + (link.count / maxCount) * 0.75) * sizeScale;
-              const ctrl = new Vector3(
-                mid.x + nx * lift,
-                mid.y + ny * lift + 0.12 * sizeScale,
-                mid.z + nz * lift,
-              );
-
-              const path: InstanceType<typeof Vector3>[] = [];
-              const seg = 18;
-              for (let i = 0; i <= seg; i++) {
-                const t = i / seg;
-                const omt = 1 - t;
-                path.push(
-                  new Vector3(
-                    omt * omt * src.x + 2 * omt * t * ctrl.x + t * t * dst.x,
-                    omt * omt * src.y + 2 * omt * t * ctrl.y + t * t * dst.y,
-                    omt * omt * src.z + 2 * omt * t * ctrl.z + t * t * dst.z,
-                  ),
-                );
-              }
-
-              const intensity = link.count / maxCount;
-              const [r, g, b] = heatRgb(intensity);
-              const tube = MeshBuilder.CreateTube(
-                `flow-link-${link.mesh}-${key}`,
-                {
-                  path,
-                  radius: (isActive ? 1 : 0.4) * (0.012 + 0.04 * intensity) * sizeScale,
-                  tessellation: 8,
-                  cap: 0,
-                  sideOrientation: 0,
-                },
-                scene,
-              );
-              const m = new StandardMaterial(`flow-link-mat-${link.mesh}-${key}`, scene);
-              m.disableLighting = true;
-              m.emissiveColor = new Color3(r, g, b);
-              m.alpha = isActive ? 0.35 + 0.65 * intensity : 0.08;
-              tube.material = m;
-              tube.isPickable = true;
-              tube.metadata = { hoverLabel: link.mesh };
-              content.push(tube, m);
-            }
-
-            // §7.8 slice 2: mark the selected standpoint's averaged origin with a
-            // pin so the gated flow reads spatially against the proxy meshes.
-            const standpointOrigin = selectedStandpointNow?.origin;
-            if (standpointOrigin) {
-              const pinPos = new Vector3(
-                standpointOrigin[0],
-                standpointOrigin[1],
-                standpointOrigin[2],
-              );
-              const pin = MeshBuilder.CreateSphere(
-                "flow-standpoint",
-                { diameter: 0.26 * sizeScale, segments: 10 },
-                scene,
-              );
-              pin.position = pinPos;
-              const pinMat = new StandardMaterial("flow-standpoint-mat", scene);
-              pinMat.disableLighting = true;
-              pinMat.emissiveColor = new Color3(0.95, 0.45, 0.95);
-              pin.material = pinMat;
-              pin.isPickable = false;
-              const stem = MeshBuilder.CreateLines(
-                "flow-standpoint-stem",
-                { points: [pinPos, new Vector3(pinPos.x, center.y, pinPos.z)] },
-                scene,
-              );
-              stem.color = new Color3(0.95, 0.45, 0.95);
-              stem.isPickable = false;
-              content.push(pin, pinMat, stem);
-            }
-          };
-          syncRef.current = sync;
-          sync();
-        }
-
-        // Render only when something changed (see `renderOnDemand`); a data
-        // repaint through `syncRef` asks for frames itself.
-        const rendering = renderOnDemand(engine, scene, canvas.parentElement ?? canvas);
-        const syncData = syncRef.current;
-        syncRef.current = () => {
-          syncData?.();
-          rendering.invalidate();
-        };
-        const onResize = () => engine.resize();
-        window.addEventListener("resize", onResize);
-        const detachHover = attachMeshHover(scene, canvas, setTip);
-        const detachFocus = attachDoubleClickFocus(scene, canvas, camera);
-
-        setPhase("ready");
-        cleanup = () => {
-          window.removeEventListener("resize", onResize);
-          detachHover();
-          detachFocus();
-          setTip(null);
-          syncRef.current = null;
-          cameraRef.current = null;
-          homeRef.current = null;
-          clearContent();
-          scene.dispose();
-          rendering.dispose();
-          engine.dispose();
-        };
-      } catch (err) {
-        if (disposed) return;
-        setPhase("error");
-        setError(err instanceof Error ? err.message : "Failed to render flow links.");
-      }
-    })();
-
-    return () => {
-      disposed = true;
-      cleanup?.();
-    };
-  }, [isTwoStage, gridSize, hasContent]);
+  // refresh. The camera is framed a single time at build so live data updates
+  // never reset the user's orbit position (design §7.5/§7.8). Each backend is its
+  // own chunk, fetched only when chosen (ADR 0056).
+  const { canvasRef, canvasKey, sceneRef, phase, error } = usePanelScene<
+    FlowSceneInputs,
+    OrbitPanelScene
+  >({
+    enabled: isTwoStage ? twoStage.ribbons.length > 0 : visible.length > 0,
+    deps: [isTwoStage, gridSize],
+    load: async (backend) =>
+      backend === "lite"
+        ? (await import("./flowSankey/sceneLite")).buildFlowScene
+        : (await import("./flowSankey/sceneCore")).buildFlowScene,
+    inputs: (canvas) => ({
+      canvas,
+      inputTarget: canvas.parentElement ?? canvas,
+      twoStage: isTwoStage,
+      gridSize,
+      data: () => ({
+        links: visibleRef.current,
+        twoStage: twoStageRef.current,
+        proxyMeshes: proxyMeshesRef.current,
+        meshCounts: meshCountsRef.current,
+        meshFocus: meshFocusRef.current,
+        sourceFocus: sourceFocusRef.current,
+        standpointFocus: standpointFocusRef.current,
+        selectedStandpoint: selectedStandpointRef.current,
+      }),
+      onHover: setTip,
+    }),
+    errorMessage: "Failed to render flow links.",
+    onTeardown: () => setTip(null),
+  });
 
   // Repaint the data-driven content in place when the links / focus filters
   // change — this never rebuilds the engine or reframes the camera.
@@ -922,7 +397,7 @@ export function FlowSankey3DView({
   const stableVisible = useStableArray(visible);
   const stableProxyMeshes = useStableArray(proxyMeshes);
   useEffect(() => {
-    syncRef.current?.();
+    sceneRef.current?.sync();
   }, [
     stableVisible,
     twoStage,
@@ -936,6 +411,7 @@ export function FlowSankey3DView({
   return (
     <div className="relative">
       <canvas
+        key={canvasKey}
         ref={canvasRef}
         className="aspect-video w-full rounded-lg border border-edge bg-ink"
       />
@@ -1032,10 +508,8 @@ export function FlowSankey3DView({
             </div>
           </div>
           <ZoomButtons
-            onZoom={(f) => cameraRef.current && stepZoom(cameraRef.current, f)}
-            onReset={() =>
-              cameraRef.current && homeRef.current && resetFocus(cameraRef.current, homeRef.current)
-            }
+            onZoom={(f) => sceneRef.current?.zoom(f)}
+            onReset={() => sceneRef.current?.resetView()}
           />
           <HeatLegend
             title="Flow volume"

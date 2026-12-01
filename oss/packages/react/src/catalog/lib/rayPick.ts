@@ -69,6 +69,46 @@ export function rayAabb(ray: PickRay, aabb: readonly number[]): number | null {
 }
 
 /**
+ * Distance along `ray` to where it passes within `radius` of the segment
+ * `a`–`b` (a tube or capsule around it), or `null` when it never comes that
+ * close. The distance is that of the ray's closest approach, which is all a thin
+ * tube needs.
+ */
+export function raySegment(
+  ray: PickRay,
+  a: readonly [number, number, number],
+  b: readonly [number, number, number],
+  radius: number,
+): number | null {
+  const [ox, oy, oz] = ray.origin;
+  const [dx, dy, dz] = ray.direction;
+  const ux = b[0] - a[0];
+  const uy = b[1] - a[1];
+  const uz = b[2] - a[2];
+  const wx = ox - a[0];
+  const wy = oy - a[1];
+  const wz = oz - a[2];
+  const dd = dx * dx + dy * dy + dz * dz;
+  const du = dx * ux + dy * uy + dz * uz;
+  const uu = ux * ux + uy * uy + uz * uz;
+  const dw = dx * wx + dy * wy + dz * wz;
+  const uw = ux * wx + uy * wy + uz * wz;
+  const denom = dd * uu - du * du;
+  // Segment parameter of the closest approach, clamped to the segment; then the
+  // ray parameter closest to that point, clamped to the ray.
+  let s = denom > 1e-12 ? (dd * uw - du * dw) / denom : 0;
+  s = Math.min(1, Math.max(0, uu > 0 ? s : 0));
+  const px = a[0] + ux * s;
+  const py = a[1] + uy * s;
+  const pz = a[2] + uz * s;
+  const t = Math.max(0, (dx * (px - ox) + dy * (py - oy) + dz * (pz - oz)) / dd);
+  const cx = ox + dx * t - px;
+  const cy = oy + dy * t - py;
+  const cz = oz + dz * t - pz;
+  return cx * cx + cy * cy + cz * cz <= radius * radius ? t : null;
+}
+
+/**
  * The nearest labelled hit along one ray. Feed it every candidate's distance
  * (`null` = missed); a candidate with a `null` label still occludes what is
  * behind it.

@@ -186,6 +186,18 @@ test("the world heatmap falls back to Babylon core when Lite can't start", async
   });
   await expect(panel.getByRole("button", { name: "Zoom in" })).toBeVisible();
   expect(warnings.some((w) => w.includes("Babylon Lite failed to start"))).toBe(true);
+
+  // A structural rebuild on core must get a live WebGL context: each core engine
+  // releases its context on dispose, so reusing the old canvas would draw nothing.
+  await panel.getByRole("button", { name: "Cubes" }).click();
+  await expect(panel.getByRole("button", { name: "Zoom in" })).toBeVisible({ timeout: 20_000 });
+  const canvas = panel.locator('canvas[data-renderer="core"]');
+  await expect(canvas).toBeAttached();
+  const lost = await canvas.evaluate((c: HTMLCanvasElement) => {
+    const gl = c.getContext("webgl2") ?? c.getContext("webgl");
+    return gl ? gl.isContextLost() : null;
+  });
+  expect(lost).toBe(false);
 });
 
 test("the click rays and divergence panels render on Babylon Lite", async ({ page }) => {
@@ -228,6 +240,24 @@ test("the view-direction dome renders on Babylon Lite in both modes", async ({ p
   await dome.getByRole("button", { name: "Skydome", exact: true }).click();
   await dome.getByRole("button", { name: "Markers", exact: true }).click();
   await dome.getByRole("button", { name: "Zoom out" }).click();
+  await expect(canvas).toHaveAttribute("data-renderer", "lite");
+
+  expect(problems).toEqual([]);
+});
+
+test("the flow Sankey renders on Babylon Lite", async ({ page }) => {
+  const problems = collectRendererProblems(page);
+  await openDashboard(page);
+
+  const flow = await findPanel(page, "Flow Sankey (3D)");
+  // The 3D view's canvas (the two-stage view adds a 2D minimap canvas).
+  const canvas = flow.locator("canvas.aspect-video");
+  await expect(canvas).toHaveAttribute("data-renderer", "lite", { timeout: 20_000 });
+  await flow.getByRole("button", { name: "Zoom in" }).click();
+  await flow.getByRole("button", { name: "Reset camera focus to center" }).click();
+  // The two-stage view is a structural switch: the scene rebuilds on the same canvas.
+  await flow.getByRole("button", { name: "Two-stage", exact: true }).click();
+  await expect(flow.getByRole("button", { name: "Zoom in" })).toBeVisible({ timeout: 20_000 });
   await expect(canvas).toHaveAttribute("data-renderer", "lite");
 
   expect(problems).toEqual([]);
