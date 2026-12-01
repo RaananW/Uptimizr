@@ -52,6 +52,8 @@ export interface LitePanelOptions {
   clearColor: readonly [number, number, number, number];
   /** Hemispheric light direction (default `[0.4, 1, 0.3]`, as the core panels). */
   lightDirection?: [number, number, number];
+  /** Orbit radius limits `[lower, upper]` (default: none). */
+  radiusLimits?: readonly [number, number];
 }
 
 /** A running Lite panel scene. */
@@ -106,6 +108,10 @@ async function startPanel(
     home.radius,
     vec3(home.target[0], home.target[1], home.target[2]),
   );
+  if (options.radiusLimits) {
+    camera.lowerRadiusLimit = options.radiusLimits[0];
+    camera.upperRadiusLimit = options.radiusLimits[1];
+  }
   scene.camera = camera;
   addToScene(scene, camera);
   addToScene(scene, createHemisphericLight(options.lightDirection ?? [0.4, 1, 0.3], 1));
