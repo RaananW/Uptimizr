@@ -206,10 +206,13 @@ the next major): `confirmDownload`, `cachePolicy`, `onCacheEvicted`, and the `in
   loads `@babylonjs/*` at module-eval time. `@babylonjs/lite`, `@babylonjs/core`,
   `@babylonjs/loaders` and `@mlc-ai/web-llm` are **optional** peers — a static import of any of
   them from the core barrel is a regression (ADR 0047 / 0050).
-- **New 3D rendering targets Babylon Lite; core is only a lazy fallback** (ADR 0056). A ported
-  panel keeps an engine-free `model.ts` shared by `sceneLite.ts` and `sceneCore.ts`, picks its
-  backend at mount with `detectRenderBackend()`, and imports each backend dynamically, so neither
-  engine reaches the initial bundle. Never let two engines share one canvas: chain the builds.
+- **New 3D rendering targets Babylon Lite; core is only a lazy fallback** (ADR 0056, ADR 0057). A ported
+  panel keeps an engine-free `model.ts` shared by `sceneLite.ts` and `sceneCore.ts`, builds them on
+  the shared hosts (`render/litePanel.ts`, `render/corePanel.ts`), and mounts through
+  `usePanelScene`, which picks the backend, imports only that module, chains builds so two engines
+  never share a canvas, and falls back to core on a fresh canvas. Lite panels never call
+  `createEngine`: `createLitePanel` attaches the canvas as a surface of the page's one shared engine
+  (`render/liteEngine.ts`) and renders only that surface, so the page holds one GPU device.
 - **Keep the assistant and the LLM runtime code-split.** Importing `@uptimizr/react` must pull no
   assistant or LLM code; the assistant imports its provider adapter on the first turn, and the
   deprecated local path still loads `@mlc-ai/web-llm` lazily.

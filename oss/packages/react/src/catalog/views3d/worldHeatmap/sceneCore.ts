@@ -3,34 +3,15 @@
 // `detectRenderBackend()` resolves to "core", so it never weighs on a WebGPU
 // browser or on initial load.
 
-import { Engine } from "@babylonjs/core/Engines/engine.js";
-import { Scene } from "@babylonjs/core/scene.js";
-import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera.js";
-import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight.js";
-import { Vector3, Color3, Color4 } from "@babylonjs/core/Maths/math.js";
+import { Color3 } from "@babylonjs/core/Maths/math.js";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
-import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
-// Side-effect: augments Mesh.prototype with thinInstance* methods.
-import "@babylonjs/core/Meshes/thinInstanceMesh.js";
-// Side-effect: registers Babylon's `Ray` so `scene.pick()` (hover overlay)
-// works; deep imports tree-shake it out otherwise.
-import "@babylonjs/core/Culling/ray.js";
 
-import { PANEL_ENGINE_OPTIONS } from "../../lib/engineOptions";
-import {
-  attachDoubleClickFocus,
-  disableWheelZoom,
-  resetFocus,
-  stepZoom,
-} from "../../lib/orbitZoom";
-import { renderOnDemand } from "../../lib/renderOnDemand";
-import { attachMeshHover } from "../../lib/sceneHover";
+import { createCorePanel } from "../../render/corePanel";
+import { createCoreProxyBackdrop } from "../../render/coreProxyBackdrop";
 import {
   applyMarkerZoom,
-  buildProxyMatrices,
   buildVoxelBuffers,
-  CLEAR_RGBA,
   frameHeatmap,
   HOME_ALPHA,
   HOME_BETA,
@@ -38,9 +19,6 @@ import {
   markerBaseSize,
   markerFitScale,
   markerZoom,
-  PROXY_ALPHA,
-  PROXY_RGB,
-  proxySignature,
   type VoxelBuffers,
 } from "./model";
 import type { BuildWorldHeatmapScene } from "./types";
@@ -49,27 +27,16 @@ export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => 
   const { canvas, inputTarget, cellSize, markerShape, data, onHover } = inputs;
   const d0 = data();
   const framing = frameHeatmap(d0.voxels, d0.proxyMeshes, cellSize);
-  const center = new Vector3(...framing.center);
-
-  const engine = new Engine(canvas, true, PANEL_ENGINE_OPTIONS);
-  const scene = new Scene(engine);
-  scene.clearColor = new Color4(...CLEAR_RGBA);
-
-  const camera = new ArcRotateCamera(
-    "world-cam",
-    HOME_ALPHA,
-    HOME_BETA,
-    homeRadius(framing),
-    center,
-    scene,
-  );
-  camera.attachControl(canvas, true);
-  disableWheelZoom(camera);
-  const home = { target: center, alpha: camera.alpha, beta: camera.beta, radius: camera.radius };
-  new HemisphericLight("world-light", new Vector3(0.4, 1, 0.3), scene);
+  const home = {
+    target: framing.center,
+    alpha: HOME_ALPHA,
+    beta: HOME_BETA,
+    radius: homeRadius(framing),
+  };
+  const panel = createCorePanel({ canvas, inputTarget, home, name: "world", onHover });
+  const { scene, camera } = panel;
 
   const fitScale = markerFitScale(framing, cellSize);
-  const baseRadius = camera.radius;
   const size = markerBaseSize(cellSize);
   const marker =
     markerShape === "cube"
@@ -84,7 +51,7 @@ export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => 
   let lastZoom = -1;
   const applyZoomScale = () => {
     if (!buffers || buffers.count === 0) return;
-    const zoom = markerZoom(camera.radius, baseRadius);
+    const zoom = markerZoom(camera.radius, home.radius);
     if (Math.abs(zoom - lastZoom) < 0.01) return;
     lastZoom = zoom;
     applyMarkerZoom(buffers, zoom);
@@ -111,58 +78,18 @@ export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => 
     applyZoomScale();
   };
 
-  // Faint wireframe backdrop: one thin-instanced unit box per proxy AABB,
-  // rebuilt only when the scene geometry itself changes.
-  let proxyBox: Mesh | null = null;
-  let proxySig = "\u0000";
-  const syncProxy = () => {
-    const proxies = data().proxyMeshes;
-    const sig = proxySignature(proxies);
-    if (sig === proxySig) return;
-    proxySig = sig;
-    if (proxyBox) {
-      proxyBox.dispose(false, true);
-      proxyBox = null;
-    }
-    if (proxies.length === 0) return;
-    proxyBox = MeshBuilder.CreateBox("scene-proxy", { size: 1 }, scene);
-    const proxyMat = new StandardMaterial("scene-proxy-mat", scene);
-    proxyMat.wireframe = true;
-    proxyMat.disableLighting = true;
-    proxyMat.emissiveColor = new Color3(...PROXY_RGB);
-    proxyMat.alpha = PROXY_ALPHA;
-    proxyBox.material = proxyMat;
-    proxyBox.isPickable = true;
-    proxyBox.thinInstanceEnablePicking = true;
-    // Per-instance hover labels so hovering a proxy box names the mesh (#123).
-    proxyBox.metadata = { hoverLabels: proxies.map((m) => m.name) };
-    proxyBox.thinInstanceSetBuffer("matrix", buildProxyMatrices(proxies), 16, true);
-  };
-
-  syncProxy();
+  const backdrop = createCoreProxyBackdrop(scene);
+  backdrop.sync(d0.proxyMeshes);
   syncVoxels();
-
-  const rendering = renderOnDemand(engine, scene, inputTarget);
-  const onResize = () => engine.resize();
-  window.addEventListener("resize", onResize);
-  const detachHover = attachMeshHover(scene, canvas, onHover);
-  const detachFocus = attachDoubleClickFocus(scene, canvas, camera);
 
   return {
     sync() {
-      syncProxy();
+      backdrop.sync(data().proxyMeshes);
       syncVoxels();
-      rendering.invalidate();
+      panel.invalidate();
     },
-    zoom: (factor) => stepZoom(camera, factor),
-    resetView: () => resetFocus(camera, home),
-    dispose() {
-      window.removeEventListener("resize", onResize);
-      detachHover();
-      detachFocus();
-      scene.dispose();
-      rendering.dispose();
-      engine.dispose();
-    },
+    zoom: (factor) => panel.zoom(factor),
+    resetView: () => panel.resetView(),
+    dispose: () => panel.dispose(),
   };
 };

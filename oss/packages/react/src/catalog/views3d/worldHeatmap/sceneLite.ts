@@ -3,9 +3,8 @@
 //
 // Differences from the core backend, all invisible to the viewer:
 // - Lite has no wireframe material, so the proxy backdrop is a thin-instanced
-//   wireframe line system (`createWireframe`) of a unit box, at the core
-//   backend's 35% alpha. It draws the box's 12 edges, without the face diagonals
-//   of core's triangle wireframe.
+//   wireframe line system (`createLiteProxyBackdrop`) at the core backend's 35%
+//   alpha. It draws each box's 12 edges, without core's face diagonals.
 // - Hover and double-click focus pick analytically against the panel's own
 //   data (marker spheres, proxy AABBs) instead of through the engine, since
 //   Lite's mesh picker is an async GPU readback.
@@ -13,11 +12,9 @@
 import {
   addToScene,
   createBox,
-  createBoxData,
   createSphere,
   createStandardMaterial,
   flushThinInstances,
-  removeFromScene,
   setMeshVisible,
   setThinInstanceColors,
   setThinInstanceCount,
@@ -25,13 +22,12 @@ import {
 } from "@babylonjs/lite";
 import type { Mesh } from "@babylonjs/lite";
 
-import { pointAt, rayAabb, raySphere, type PickRay } from "../../lib/rayPick";
-import type { HoverTip } from "../../lib/sceneHover";
+import { NearestHit, pickProxies, raySphere, type PickRay } from "../../lib/rayPick";
 import { createLitePanel } from "../../render/litePanel";
-import { createWireframe } from "../../render/liteWireframe";
+import { attachLitePicking } from "../../render/litePicking";
+import { createLiteProxyBackdrop } from "../../render/liteProxyBackdrop";
 import {
   applyMarkerZoom,
-  buildProxyMatrices,
   buildVoxelBuffers,
   CLEAR_RGBA,
   frameHeatmap,
@@ -41,15 +37,9 @@ import {
   markerBaseSize,
   markerFitScale,
   markerZoom,
-  PROXY_ALPHA,
-  PROXY_RGB,
-  proxySignature,
   type VoxelBuffers,
 } from "./model";
 import type { BuildWorldHeatmapScene } from "./types";
-
-/** The proxy wireframe color: core's translucent wireframe, blended the same way. */
-const PROXY_LINE_COLOR = { r: PROXY_RGB[0], g: PROXY_RGB[1], b: PROXY_RGB[2], a: PROXY_ALPHA };
 
 export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => {
   const { canvas, inputTarget, cellSize, markerShape, data, onHover } = inputs;
@@ -110,93 +100,39 @@ export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => 
     setMeshVisible(marker, true);
   };
 
-  let proxyLines: Mesh | null = null;
-  let proxySig = "\u0000";
-  const syncProxy = () => {
-    const proxies = data().proxyMeshes;
-    const sig = proxySignature(proxies);
-    if (sig === proxySig) return;
-    proxySig = sig;
-    if (proxyLines) {
-      removeFromScene(scene, proxyLines);
-      proxyLines = null;
-    }
-    if (proxies.length === 0) return;
-    proxyLines = createWireframe(engine, createBoxData(1), {
-      name: "scene-proxy",
-      color: PROXY_LINE_COLOR,
-      useThinInstances: true,
-    });
-    setThinInstances(proxyLines, buildProxyMatrices(proxies), proxies.length);
-    flushThinInstances(proxyLines);
-    addToScene(scene, proxyLines);
-  };
+  const backdrop = createLiteProxyBackdrop(panel);
+  const syncProxy = () => backdrop.sync(data().proxyMeshes);
 
   syncProxy();
   syncVoxels();
 
   // --- picking ------------------------------------------------------------------
-  type Hit = { label: string | null; point: [number, number, number] };
   /**
    * Nearest marker or proxy box under the ray. Markers count only when
    * `withVoxels` (hover: only when the host supplied per-voxel labels, as on the
    * core backend). A marker hit with no label still occludes what is behind it.
    */
-  const pick = (ray: PickRay, withVoxels: boolean): Hit | null => {
-    let bestT = Infinity;
-    let label: string | null = null;
+  const pick = (ray: PickRay, withVoxels: boolean): NearestHit => {
+    const nearest = new NearestHit();
     const { proxyMeshes, voxelLabels } = data();
     if (withVoxels && buffers) {
       const { centers, matrices, count } = buffers;
       for (let i = 0; i < count; i++) {
         const radius = (matrices[i * 16]! * size) / 2;
-        const t = raySphere(ray, centers[i * 3]!, centers[i * 3 + 1]!, centers[i * 3 + 2]!, radius);
-        if (t !== null && t < bestT) {
-          bestT = t;
-          label = voxelLabels?.[i] ?? null;
-        }
+        nearest.consider(
+          raySphere(ray, centers[i * 3]!, centers[i * 3 + 1]!, centers[i * 3 + 2]!, radius),
+          voxelLabels?.[i] ?? null,
+        );
       }
     }
-    for (const m of proxyMeshes) {
-      const t = rayAabb(ray, m.aabb);
-      if (t !== null && t < bestT) {
-        bestT = t;
-        label = m.name;
-      }
-    }
-    return Number.isFinite(bestT) ? { label, point: pointAt(ray, bestT) } : null;
+    pickProxies(ray, proxyMeshes, nearest);
+    return nearest;
   };
-
-  let hoverFrame = 0;
-  let lastLabel: string | null = null;
-  const onMove = (ev: PointerEvent) => {
-    const x = ev.offsetX;
-    const y = ev.offsetY;
-    if (hoverFrame) return;
-    hoverFrame = requestAnimationFrame(() => {
-      hoverFrame = 0;
-      const ray = panel.rayAt(x, y);
-      const hit = ray ? pick(ray, Boolean(data().voxelLabels)) : null;
-      const label = hit?.label ?? null;
-      if (label) onHover({ label, x, y } satisfies HoverTip);
-      else if (lastLabel !== null) onHover(null);
-      lastLabel = label;
-    });
-  };
-  const onLeave = () => {
-    if (hoverFrame) cancelAnimationFrame(hoverFrame);
-    hoverFrame = 0;
-    if (lastLabel !== null) onHover(null);
-    lastLabel = null;
-  };
-  const onDoubleClick = (ev: MouseEvent) => {
-    const ray = panel.rayAt(ev.offsetX, ev.offsetY);
-    const hit = ray ? pick(ray, true) : null;
-    if (hit) panel.setTarget(hit.point);
-  };
-  canvas.addEventListener("pointermove", onMove);
-  canvas.addEventListener("pointerleave", onLeave);
-  canvas.addEventListener("dblclick", onDoubleClick);
+  const detachPicking = attachLitePicking(panel, canvas, {
+    hover: (ray) => pick(ray, Boolean(data().voxelLabels)),
+    focus: (ray) => pick(ray, true),
+    onHover,
+  });
 
   return {
     sync() {
@@ -207,10 +143,7 @@ export const buildWorldHeatmapScene: BuildWorldHeatmapScene = async (inputs) => 
     zoom: (factor) => panel.zoom(factor),
     resetView: () => panel.resetView(),
     dispose() {
-      canvas.removeEventListener("pointermove", onMove);
-      canvas.removeEventListener("pointerleave", onLeave);
-      canvas.removeEventListener("dblclick", onDoubleClick);
-      if (hoverFrame) cancelAnimationFrame(hoverFrame);
+      detachPicking();
       panel.dispose();
     },
   };

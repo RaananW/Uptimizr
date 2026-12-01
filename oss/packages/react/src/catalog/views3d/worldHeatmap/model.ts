@@ -66,8 +66,6 @@ export function frameHeatmap(
 }
 
 /** Initial orbit pose shared by both backends. */
-export const HOME_ALPHA = Math.PI / 4;
-export const HOME_BETA = Math.PI / 3;
 export const homeRadius = (framing: HeatmapFraming): number => framing.radius * 2.4;
 
 /** World size of the base marker mesh (before per-instance scaling). */
@@ -165,29 +163,13 @@ export function applyMarkerZoom(buffers: VoxelBuffers, zoom: number): void {
   }
 }
 
-/** Cheap identity for the proxy backdrop, so a data refresh doesn't rebuild it. */
-export const proxySignature = (proxies: readonly SceneProxyMesh[]): string =>
-  proxies.map((m) => `${m.name}:${m.aabb.join(",")}`).join("|");
-
-/** One unit-box instance matrix per proxy AABB (scaled to its extent, at its center). */
-export function buildProxyMatrices(proxies: readonly SceneProxyMesh[]): Float32Array {
-  const out = new Float32Array(proxies.length * 16);
-  for (let i = 0; i < proxies.length; i++) {
-    const a = proxies[i]!.aabb;
-    const o = i * 16;
-    out[o] = Math.max(a[3] - a[0], 1e-3);
-    out[o + 5] = Math.max(a[4] - a[1], 1e-3);
-    out[o + 10] = Math.max(a[5] - a[2], 1e-3);
-    out[o + 12] = (a[0] + a[3]) / 2;
-    out[o + 13] = (a[1] + a[4]) / 2;
-    out[o + 14] = (a[2] + a[5]) / 2;
-    out[o + 15] = 1;
-  }
-  return out;
-}
-
-/** Scene clear color (linear RGBA) for both backends. */
-export const CLEAR_RGBA = [0.04, 0.05, 0.07, 1] as const;
-/** Proxy wireframe color (emissive RGB) and its alpha over the clear color. */
-export const PROXY_RGB = [0.32, 0.4, 0.52] as const;
-export const PROXY_ALPHA = 0.35;
+// Shared with the other 3D panels.
+export {
+  buildProxyMatrices,
+  CLEAR_RGBA,
+  HOME_ALPHA,
+  HOME_BETA,
+  PROXY_ALPHA,
+  PROXY_RGB,
+  proxySignature,
+} from "../../lib/panelScene";

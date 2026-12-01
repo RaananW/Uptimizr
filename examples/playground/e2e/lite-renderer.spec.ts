@@ -10,37 +10,63 @@ import {
 /**
  * The 3D panels render on Babylon Lite (WebGPU) and fall back to Babylon core (WebGL)
  * only when Lite can't start (ADR 0056). This spec runs in the `chromium-webgpu`
- * Playwright project, whose Chromium exposes a software (SwiftShader) WebGPU adapter.
+ * Playwright project, which CI runs on Windows (ADR 0057): headless Chromium on Linux
+ * exposes a WebGPU adapter but destroys every device it creates.
  *
- * It drives the world heatmap panel, the first panel on the Lite backend, through the
- * real dashboard against an isolated collector project, so its seeded events never
- * shift the totals other specs assert. It checks which backend drew the panel (the
- * canvas's `data-renderer`) and that the panel stays usable through a rebuild and the
- * zoom controls. It doesn't assert pixels: headless Chromium on Linux exposes the
- * adapter but never composites a WebGPU canvas, so screenshots there come out blank.
+ * It drives the panels on the Lite backend through the real dashboard against an
+ * isolated collector project, so its seeded events never shift the totals other specs
+ * assert. It checks which backend drew each panel (the canvas's `data-renderer`) and
+ * that the panels stay usable through rebuilds, gate changes and the zoom controls. It
+ * doesn't assert pixels: a software adapter's output varies across machines.
  */
 
 const PANEL = "Guardian boundary heatmap (3D)";
 
-/** Seed a few boundary approaches into the renderer project, then wait until they bin. */
+/**
+ * Seed the renderer project in one POST: boundary approaches (the boundary heatmap),
+ * and camera samples each followed by a click on a mesh (the click rays, and the click
+ * layer of the gaze-vs-click divergence panel). Then wait until both have binned.
+ */
 async function seedVoxels(request: APIRequestContext): Promise<void> {
   const now = Date.now();
-  const approach = (ts: number, position: [number, number, number]) => ({
-    type: "xr_boundary_proximity" as const,
+  const base = {
     projectId: RENDERER_PROJECT_ID,
     sdkVersion: "0.0.0-e2e",
     sceneId: "arena",
     sessionId: "lite-renderer",
+  };
+  const approach = (ts: number, position: [number, number, number]) => ({
+    ...base,
+    type: "xr_boundary_proximity" as const,
     ts,
     position,
     durationMs: 900,
   });
+  const look = (ts: number, position: [number, number, number]) => ({
+    ...base,
+    type: "camera_sample" as const,
+    ts,
+    position,
+    direction: [0, 0, 1],
+  });
+  const click = (ts: number, hitPoint: [number, number, number], hitMesh: string) => ({
+    ...base,
+    type: "pointer_click" as const,
+    ts,
+    hitPoint,
+    hitMesh,
+  });
   const res = await request.post(`${COLLECTOR_URL}/api/v1/collect`, {
     data: {
       events: [
-        approach(now - 6_000, [2.3, 0.4, 3.1]),
-        approach(now - 4_000, [2.6, 0.2, 3.4]),
-        approach(now - 2_000, [-4.2, 1.1, 0.5]),
+        approach(now - 9_000, [2.3, 0.4, 3.1]),
+        approach(now - 8_500, [2.6, 0.2, 3.4]),
+        approach(now - 8_000, [-4.2, 1.1, 0.5]),
+        look(now - 7_000, [0, 1.6, -4]),
+        click(now - 6_900, [1.2, 0.8, 2.5], "crate"),
+        click(now - 6_800, [1.4, 0.9, 2.6], "crate"),
+        look(now - 5_000, [3, 1.6, -3]),
+        click(now - 4_900, [-1.5, 1.1, 3.2], "lamp"),
       ],
     },
   });
@@ -59,21 +85,42 @@ async function seedVoxels(request: APIRequestContext): Promise<void> {
       { timeout: 20_000 },
     )
     .toBeGreaterThanOrEqual(3);
+  await expect
+    .poll(
+      async () => {
+        const rays = await request.get(`${COLLECTOR_URL}/api/v1/heatmaps/click-rays?cellSize=1`, {
+          headers: { "x-api-key": RENDERER_API_KEY },
+        });
+        return rays.ok() ? ((await rays.json()) as unknown[]).length : 0;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
 }
 
-/** Open the dashboard on the renderer project and return the world heatmap panel. */
-async function openPanel(page: Page) {
+/** Open the dashboard on the renderer project. */
+async function openDashboard(page: Page): Promise<void> {
   await page.goto(DASHBOARD_URL);
   await page.getByPlaceholder("http://localhost:4318").fill(COLLECTOR_URL);
   await page.getByPlaceholder("utk_…").fill(RENDERER_API_KEY);
   await page.getByRole("button", { name: /load/i }).click();
+}
+
+/** The dashboard panel titled `title`, scrolled into view. */
+async function findPanel(page: Page, title: string) {
   const panel = page
     .locator("section")
-    .filter({ has: page.getByRole("heading", { name: PANEL }) })
+    .filter({ has: page.getByRole("heading", { name: title }) })
     .last();
-  await expect(panel.getByRole("heading", { name: PANEL })).toBeVisible({ timeout: 20_000 });
+  await expect(panel.getByRole("heading", { name: title })).toBeVisible({ timeout: 20_000 });
   await panel.scrollIntoViewIfNeeded();
   return panel;
+}
+
+/** Open the dashboard on the renderer project and return the world heatmap panel. */
+async function openPanel(page: Page) {
+  await openDashboard(page);
+  return findPanel(page, PANEL);
 }
 
 /** Console warnings and page errors that mention the renderer or the GPU. */
@@ -139,4 +186,33 @@ test("the world heatmap falls back to Babylon core when Lite can't start", async
   });
   await expect(panel.getByRole("button", { name: "Zoom in" })).toBeVisible();
   expect(warnings.some((w) => w.includes("Babylon Lite failed to start"))).toBe(true);
+});
+
+test("the click rays and divergence panels render on Babylon Lite", async ({ page }) => {
+  const problems = collectRendererProblems(page);
+  await openDashboard(page);
+
+  const rays = await findPanel(page, "Click rays (3D)");
+  await expect(rays.locator("canvas")).toHaveAttribute("data-renderer", "lite", {
+    timeout: 20_000,
+  });
+  // Gate to one viewpoint, then draw a mesh rose: each repaints the Lite scene in place.
+  const viewpoint = rays.getByLabel("Viewpoint");
+  await viewpoint.selectOption({ index: 1 });
+  const rose = rays.getByLabel("Mesh rose");
+  await rose.selectOption({ index: 1 });
+  await rays.getByRole("button", { name: "Zoom in" }).click();
+  await rays.getByRole("button", { name: "Reset camera focus to center" }).click();
+  await expect(rays.locator("canvas")).toHaveAttribute("data-renderer", "lite");
+
+  const divergence = await findPanel(page, "Gaze vs. click divergence");
+  await expect(divergence.locator("canvas")).toHaveAttribute("data-renderer", "lite", {
+    timeout: 20_000,
+  });
+  for (const mode of ["Clicks", "Divergence", "Overlay"]) {
+    await divergence.getByRole("button", { name: mode, exact: true }).click();
+  }
+  await expect(divergence.locator("canvas")).toHaveAttribute("data-renderer", "lite");
+
+  expect(problems).toEqual([]);
 });
