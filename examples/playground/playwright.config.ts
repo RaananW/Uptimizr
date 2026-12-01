@@ -30,6 +30,8 @@ import {
  */
 export default defineConfig({
   testDir: "./e2e",
+  // Compile the dashboard under `next dev` once, before any spec (see the file).
+  globalSetup: "./e2e/global-setup.ts",
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

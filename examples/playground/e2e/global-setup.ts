@@ -1,0 +1,45 @@
+import { chromium } from "@playwright/test";
+
+import { API_KEY, COLLECTOR_URL, DASHBOARD_URL } from "./constants.js";
+
+/**
+ * Warm the dashboard up once, before any spec runs.
+ *
+ * The harness serves the dashboard with `next dev`, which compiles a route and
+ * each lazily imported chunk (every 3D panel's engine module, the assistant) the
+ * first time a browser asks for it. On a CI runner that takes a large part of a
+ * 45 s test budget, and it was charged to whichever spec in a shard opened the
+ * dashboard first, so that spec timed out at random steps. Loading the overview
+ * here, scrolling every panel into view and opening the assistant compiles all of
+ * it up front.
+ *
+ * A failed warm-up only warns: the specs still run, just against a cold server.
+ */
+export default async function globalSetup(): Promise<void> {
+  const started = Date.now();
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    await page.goto(DASHBOARD_URL, { timeout: 120_000 });
+    await page.getByPlaceholder("http://localhost:4318").fill(COLLECTOR_URL);
+    await page.getByPlaceholder("utk_…").fill(API_KEY);
+    await page.getByRole("button", { name: /load/i }).click();
+    await page.getByText("Top meshes").waitFor({ timeout: 90_000 });
+
+    // Panels mount their 3D views when scrolled into view; walk the page so each
+    // one requests (and the dev server compiles) its chunks.
+    const height = await page.evaluate(() => document.body.scrollHeight);
+    for (let y = 0; y <= height; y += 600) {
+      await page.evaluate((top) => window.scrollTo(0, top), y);
+      await page.waitForTimeout(150);
+    }
+    await page.getByRole("button", { name: "Ask the assistant" }).click();
+    await page.getByRole("region", { name: "Analytics assistant" }).waitFor({ timeout: 60_000 });
+    await page.waitForLoadState("networkidle", { timeout: 60_000 });
+    console.log(`[e2e] Dashboard warmed up in ${Math.round((Date.now() - started) / 1000)} s.`);
+  } catch (err) {
+    console.warn("[e2e] Dashboard warm-up failed; specs will hit a cold dev server.", err);
+  } finally {
+    await browser.close();
+  }
+}
