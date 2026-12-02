@@ -1,7 +1,7 @@
 ---
 title: Babylon.js analytics
-description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon.js scene with the @uptimizr/babylon connector.
-lastUpdated: 2026-11-27
+description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon.js scene on WebGL or WebGPU with the @uptimizr/babylon connector.
+lastUpdated: 2026-12-02
 ---
 
 The Babylon.js connector. `@babylonjs/core` is a peer dependency — the connector reads your
@@ -129,6 +129,31 @@ const proxy = scanSceneProxy(scene, { sceneId: "lobby" });
 ```
 
 For a custom transport or a `beforeSend` hook, see [sdk-core (advanced)](/docs/connectors/sdk-core/).
+
+## WebGPU
+
+`trackScene` takes the scene, not the engine, so a `WebGPUEngine` needs no change:
+
+```ts
+import { WebGPUEngine, Scene } from "@babylonjs/core";
+import { trackScene } from "@uptimizr/babylon";
+
+const engine = new WebGPUEngine(canvas);
+await engine.initAsync();
+const scene = new Scene(engine);
+
+const tracker = trackScene(scene, { projectId, endpoint });
+```
+
+The session reports `webgpu` as its graphics API and `wgsl` as its shading language, which the
+**Rendering technology** panel and `GET /api/v1/perf/by-device` split on. Babylon's public API
+doesn't expose the native backend under WebGPU, so `graphics.backend` is left unset; on WebGL it's
+inferred from the ANGLE renderer string. With `captureGraphicsDiagnostics` on, the connector also
+reports WebGPU device loss and uncaptured errors; see
+[Engine diagnostics](/docs/guides/events/#engine-diagnostics-opt-in-gpu-health). If your app falls
+back to WebGL when WebGPU init fails, report it with
+[`reportCapabilityChange`](/docs/guides/events/#capability-changes-fallbacks--recovery). For the
+wider picture, see [Analytics for WebGPU apps](/docs/learn/webgpu-analytics/).
 
 ## WebXR
 

@@ -10,7 +10,7 @@ import sitemap from "@astrojs/sitemap";
  * shallow clone's boundary commit, would claim changes that didn't happen, and search engines stop
  * trusting `lastmod` on sites where it doesn't match the content.
  */
-const LAST_UPDATED_BY_PATH = new Map([["/", "2026-11-30"]]);
+const LAST_UPDATED_BY_PATH = new Map([["/", "2026-12-02"]]);
 
 // Marketing site served at the uptimizr.com apex. It presents the OSS project; the only hosted
 // mention is a link to the Uptimizr Cloud waitlist (ADR 0055), with no pricing or feature claims.

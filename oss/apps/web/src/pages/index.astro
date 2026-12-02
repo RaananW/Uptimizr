@@ -2,6 +2,7 @@
 import Base from "../layouts/Base.astro";
 import Nav from "../components/Nav.astro";
 import Hero from "../components/Hero.astro";
+import Why from "../components/Why.astro";
 import Capabilities from "../components/Capabilities.astro";
 import Screenshots from "../components/Screenshots.astro";
 import Agents from "../components/Agents.astro";
@@ -9,13 +10,16 @@ import Connectors from "../components/Connectors.astro";
 import Quickstart from "../components/Quickstart.astro";
 import Guides from "../components/Guides.astro";
 import Privacy from "../components/Privacy.astro";
+import Faq from "../components/Faq.astro";
 import Footer from "../components/Footer.astro";
+import { FAQ } from "../faq";
 ---
 
-<Base>
+<Base faq={FAQ}>
   <Nav />
   <main id="main">
     <Hero />
+    <Why />
     <Capabilities />
     <Screenshots />
     <Agents />
@@ -23,6 +27,7 @@ import Footer from "../components/Footer.astro";
     <Quickstart />
     <Guides />
     <Privacy />
+    <Faq />
   </main>
   <Footer />
 </Base>

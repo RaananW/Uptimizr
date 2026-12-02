@@ -87,7 +87,7 @@ ESM bundle with an import map; see the Babylon Lite tab below.
 
 These sandboxes let you add `<script>` tags directly, so you can load the engine and the Uptimizr
 bundle side by side, then call `trackScene` once the scene/camera/renderer exist. The bundle stays
-engine-free and [looks your engine up on a global](/docs/connectors/cdn/#how-the-bundle-finds-your-engine)
+engine-free and [looks your engine up on a global](/docs/connectors/cdn/#how-the-global-bundle-finds-your-engine)
 when it first needs it, so script order doesn't matter as long as the global is set before
 `trackScene`. Only A-Frame's bundle has to load after the engine.
 

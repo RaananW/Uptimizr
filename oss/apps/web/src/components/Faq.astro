@@ -1,0 +1,96 @@
+---
+import { FAQ } from "../faq";
+---
+
+<section id="faq" class="section section--alt">
+  <div class="container faq">
+    <div class="faq__copy reveal">
+      <p class="eyebrow">FAQ</p>
+      <h2>Questions about 3D analytics</h2>
+      <p class="lead">
+        The short answers. The <a href="/docs/learn/">guides</a> go deeper.
+      </p>
+    </div>
+    <div class="faq__list">
+      {
+        FAQ.map((item, i) => (
+          <details class="card faq__item reveal" open={i === 0}>
+            <summary>
+              <h3>{item.question}</h3>
+            </summary>
+            <p>
+              {item.answer}
+              {item.link && (
+                <>
+                  {" "}
+                  <a href={item.link.href}>{item.link.label} →</a>
+                </>
+              )}
+            </p>
+          </details>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq {
+    display: grid;
+    grid-template-columns: 0.8fr 1.2fr;
+    gap: 2.4rem;
+    align-items: start;
+  }
+  .faq__list {
+    display: grid;
+    gap: 0.8rem;
+  }
+  .faq__item {
+    padding: 0;
+  }
+  .faq__item:hover {
+    transform: none;
+  }
+  .faq__item summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 1.1rem 3rem 1.1rem 1.4rem;
+    position: relative;
+  }
+  .faq__item summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq__item summary::after {
+    content: "+";
+    position: absolute;
+    right: 1.4rem;
+    top: 50%;
+    transform: translateY(-50%);
+    font-family: var(--font-mono);
+    font-size: 1.2rem;
+    color: var(--ember);
+  }
+  .faq__item[open] summary::after {
+    content: "−";
+  }
+  .faq__item summary:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: -2px;
+    border-radius: var(--radius);
+  }
+  .faq__item h3 {
+    margin: 0;
+    font-size: 1.02rem;
+  }
+  .faq__item p {
+    margin: 0;
+    padding: 0 1.4rem 1.2rem;
+    color: var(--fg-muted);
+    font-size: 0.94rem;
+  }
+  @media (max-width: 880px) {
+    .faq {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

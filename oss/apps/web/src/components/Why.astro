@@ -1,0 +1,135 @@
+---
+// "What is 3D analytics and why you need it" — the category explainer, high on the page so both
+// visitors and search engines meet the definition before the feature list. The long version lives
+// at /docs/learn/.
+const pageSees = [
+  "A pageview, a time on page and a click on one <canvas>",
+  "The browser and device, but not the frame rate",
+  "That someone left, but not what happened before",
+];
+const sceneSees = [
+  "Which meshes were clicked, hovered and ignored",
+  "Where the camera pointed and where visitors walked",
+  "Real-user FPS by device, GPU and WebGPU or WebGL",
+  "Each session, replayed inside your own scene",
+];
+const reasons = [
+  {
+    title: "See what gets attention",
+    body: "You placed the hotspots and chose the default view. Find out whether visitors see the parts you designed for, or orbit straight past them.",
+  },
+  {
+    title: "Find what nobody finds",
+    body: "Objects that look clickable but aren't, and features no one notices, never show up in a pageview count. Dead clicks and blind spots do.",
+  },
+  {
+    title: "Fix performance where it hurts",
+    body: "A scene that runs at 60 FPS on your workstation can crawl on a mid-range phone. Field data shows which devices, GPUs and camera positions suffer.",
+  },
+  {
+    title: "Prove the 3D is working",
+    body: "Tie configurator steps, levels and add-to-cart to what happened in the scene, so the 3D experience is judged on outcomes, not guesses.",
+  },
+];
+---
+
+<section id="why" class="section section--alt">
+  <div class="container">
+    <p class="eyebrow reveal">What is 3D analytics?</p>
+    <h2 class="reveal">Web analytics can't see inside your canvas</h2>
+    <p class="lead reveal">
+      3D analytics measures how people behave inside a 3D scene: where they look, which objects they
+      touch, where they go, what they never notice, and how well the scene runs on their device.
+      Scenes built with three.js, Babylon.js, PlayCanvas or any other WebGL or WebGPU engine render
+      into a single <code>&lt;canvas&gt;</code>, so page analytics records a pageview and little
+      else.
+    </p>
+
+    <div class="grid grid--2 why__compare">
+      <article class="card why__col reveal">
+        <h3>What page analytics sees</h3>
+        <ul>{pageSees.map((s) => <li>{s}</li>)}</ul>
+      </article>
+      <article class="card why__col why__col--hot reveal" style="transition-delay:60ms">
+        <h3>What 3D analytics sees</h3>
+        <ul>{sceneSees.map((s) => <li>{s}</li>)}</ul>
+      </article>
+    </div>
+
+    <h3 class="why__sub reveal">Why you need it</h3>
+    <div class="grid why__reasons">
+      {
+        reasons.map((r, i) => (
+          <article class="card reveal" style={`transition-delay:${(i % 4) * 60}ms`}>
+            <h4>{r.title}</h4>
+            <p>{r.body}</p>
+          </article>
+        ))
+      }
+    </div>
+
+    <p class="why__more reveal">
+      Keep your page analytics for acquisition and conversions, and add 3D analytics for what
+      happens in the scene. <a href="/docs/learn/">Read the full explainer →</a>
+    </p>
+  </div>
+</section>
+
+<style>
+  .why__compare {
+    margin-top: 2.4rem;
+  }
+  .why__col h3 {
+    margin: 0 0 0.8rem;
+    font-size: 1.1rem;
+  }
+  .why__col ul {
+    margin: 0;
+    padding-left: 1.1rem;
+    color: var(--fg-muted);
+    font-size: 0.94rem;
+    display: grid;
+    gap: 0.45rem;
+  }
+  .why__col--hot {
+    border-color: rgba(224, 123, 57, 0.45);
+  }
+  .why__col--hot ul {
+    color: var(--fg);
+  }
+  .why__col--hot li::marker {
+    color: var(--ember);
+  }
+  .why__sub {
+    margin: 3rem 0 0;
+    font-size: 1.25rem;
+  }
+  .why__reasons {
+    margin-top: 1.2rem;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .why__reasons h4 {
+    margin: 0 0 0.5rem;
+    font-size: 1.02rem;
+  }
+  .why__reasons p {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+  }
+  .why__more {
+    margin-top: 1.8rem;
+    color: var(--fg-muted);
+    font-size: 0.95rem;
+  }
+  @media (max-width: 1000px) {
+    .why__reasons {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+  @media (max-width: 640px) {
+    .why__reasons {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
