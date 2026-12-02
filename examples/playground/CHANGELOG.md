@@ -1,5 +1,14 @@
 # @uptimizr/example-playground
 
+## 0.0.14
+
+### Patch Changes
+
+- Updated dependencies [f3878df]
+- Updated dependencies [c442cd3]
+  - @uptimizr/babylon@1.1.5
+  - @uptimizr/babylon-lite@1.0.12
+
 ## 0.0.13
 
 ### Patch Changes
