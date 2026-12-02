@@ -72,6 +72,26 @@ function isPointerLocked(getCanvas: () => unknown): boolean {
 }
 
 /**
+ * The canvas size in CSS pixels (#414). Babylon's `scene.pointerX/Y` are CSS
+ * pixels and `scene.pick` takes CSS pixels, while `getRenderWidth/Height` are the
+ * drawing buffer in render pixels: render = CSS / hardware scaling level. With
+ * `adaptToDeviceRatio` on a 2× display the level is 0.5, so the two differ by 2×.
+ * Multiplying back by the level gives the CSS size Babylon itself picks against.
+ */
+function cssCanvasSize(engine: {
+  getRenderWidth(): number;
+  getRenderHeight(): number;
+}): [number, number] {
+  const read = (engine as { getHardwareScalingLevel?: () => number }).getHardwareScalingLevel;
+  const raw = typeof read === "function" ? read.call(engine) : 1;
+  const level = Number.isFinite(raw) && raw > 0 ? raw : 1;
+  return [
+    Math.max(1, engine.getRenderWidth() * level),
+    Math.max(1, engine.getRenderHeight() * level),
+  ];
+}
+
+/**
  * Babylon's `PointerEventTypes` bit flags, mirrored locally so this connector has
  * no runtime dependency on `@babylonjs/core` (it stays a peer dependency).
  * Values match Babylon's `Events/pointerEvents.ts`.
@@ -1448,9 +1468,12 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           if (reuse && typeof frame === "number" && centrePick?.frame === frame) {
             return centrePick.pick;
           }
+          // `scene.pick` takes CSS pixels and scales them to render pixels itself
+          // (#414), so the centre is half the canvas size in CSS pixels.
+          const [cssWidth, cssHeight] = cssCanvasSize(engine);
           const pick =
             typeof pickScene.pick === "function"
-              ? pickScene.pick(engine.getRenderWidth() / 2, engine.getRenderHeight() / 2)
+              ? pickScene.pick(cssWidth / 2, cssHeight / 2)
               : null;
           if (typeof frame === "number") centrePick = { frame, pick };
           return pick;
@@ -1541,12 +1564,13 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           // the viewport centre, so report centre and pick there instead of at
           // Babylon's cursor position.
           const locked = isPointerLocked(() => engine.getRenderingCanvas());
-          const screen: [number, number] = locked
-            ? [0.5, 0.5]
-            : [
-                clamp01(scene.pointerX / engine.getRenderWidth()),
-                clamp01(scene.pointerY / engine.getRenderHeight()),
-              ];
+          // `scene.pointerX/Y` are CSS pixels relative to the canvas, so they are
+          // normalised by the canvas size in CSS pixels, not render pixels (#414).
+          let screen: [number, number] = [0.5, 0.5];
+          if (!locked) {
+            const [cssWidth, cssHeight] = cssCanvasSize(engine);
+            screen = [clamp01(scene.pointerX / cssWidth), clamp01(scene.pointerY / cssHeight)];
+          }
           const source = pointerSource(info);
 
           if (isMove) {

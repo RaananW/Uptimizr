@@ -180,7 +180,15 @@ function buildDemoScene(engine: Engine, ctx: EngineMountContext): BabylonSceneSe
  */
 export function createBabylonEngineModule(options: BabylonEngineOptions): EngineModule {
   async function mount(ctx: EngineMountContext): Promise<EngineInstance> {
-    const engine = new Engine(ctx.canvas, true, { preserveDrawingBuffer: true, stencil: true });
+    // `adaptToDeviceRatio` renders at the display's pixel density, as most apps do.
+    // On a high-DPI display the render size then differs from the CSS size, which
+    // the connector must normalise against (#414, e2e/hidpi-pointer.spec.ts).
+    const engine = new Engine(
+      ctx.canvas,
+      true,
+      { preserveDrawingBuffer: true, stencil: true },
+      true,
+    );
     const setup = await options.build(engine, ctx);
     const { scene, camera } = setup;
     engine.runRenderLoop(() => scene.render());
