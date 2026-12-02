@@ -1,7 +1,8 @@
 # Uptimizr
 
-> Open-source (Apache-2.0), privacy-first, self-hosted analytics for 3D scenes. Captures what
-> visitors look at, click, walk past and miss inside a WebGL/WebGPU/WebXR scene — view-direction and
+> Open-source (Apache-2.0), privacy-first, self-hosted 3D analytics: web analytics for 3D scenes
+> built with three.js, Babylon.js, PlayCanvas and other WebGL/WebGPU engines. Captures what
+> visitors look at, click, walk past and miss inside the scene, WebXR included — view-direction and
 > click heatmaps, mesh interaction, navigation, performance and session replay — and exposes all of
 > it to AI agents through a generated, semantically described read API.
 
@@ -27,6 +28,10 @@ This is the marketing site. The documentation, and the machine-readable versions
   task-focused guides for three.js clicks, WebGL session replay, real-user FPS and configurators.
 - [The complete guide to analytics for three.js apps](https://www.uptimizr.com/docs/learn/threejs-analytics/):
   what to measure in a three.js scene and how, with React Three Fiber and heatmap companions.
+- [The complete guide to analytics for Babylon.js apps](https://www.uptimizr.com/docs/learn/babylonjs-analytics/):
+  mesh clicks, gaze, frame-time percentiles, shader stalls, WebGPU and session replay in Babylon.js.
+- [Analytics for WebGPU apps](https://www.uptimizr.com/docs/learn/webgpu-analytics/): WebGPU
+  adoption, the WebGL2 fallback, device loss and real-user FPS by graphics API.
 - [Uptimizr vs PostHog and Mixpanel](https://www.uptimizr.com/docs/learn/posthog-mixpanel-3d-analytics/):
   what product analytics sees inside a WebGL canvas, and how to use both.
 - [Ask an AI agent about your 3D analytics](https://www.uptimizr.com/docs/learn/ai-agent-3d-analytics/):

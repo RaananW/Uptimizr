@@ -28,7 +28,26 @@ export default defineConfig({
     starlight({
       title: "Uptimizr Docs",
       description:
-        "Documentation for Uptimizr — open-source, privacy-first analytics for 3D scenes.",
+        "Documentation for Uptimizr — open-source, privacy-first 3D analytics for three.js, " +
+        "Babylon.js, PlayCanvas and other WebGL and WebGPU scenes.",
+      // Starlight sets the Open Graph title, description and URL per page but no image, so shared
+      // docs links would get no preview card. Reuse the marketing site's card, served at the root.
+      head: [
+        {
+          tag: "meta",
+          attrs: { property: "og:image", content: "https://www.uptimizr.com/og.png" },
+        },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        {
+          tag: "meta",
+          attrs: { property: "og:image:alt", content: "Uptimizr — 3D analytics for the web" },
+        },
+        {
+          tag: "meta",
+          attrs: { name: "twitter:image", content: "https://www.uptimizr.com/og.png" },
+        },
+      ],
       // Emit /docs/llms.txt (an index) and /docs/llms-full.txt (every page, inlined)
       // at build time, so an agent can read the docs without crawling the HTML —
       // the site-level companion to the packaged `llms.txt` files (ADR 0017).
@@ -159,16 +178,21 @@ export default defineConfig({
             { label: "What is 3D analytics?", slug: "learn" },
             { label: "Ask an AI agent", slug: "learn/ai-agent-3d-analytics" },
             { label: "Analytics for three.js", slug: "learn/threejs-analytics" },
+            { label: "Analytics for Babylon.js", slug: "learn/babylonjs-analytics" },
             { label: "React Three Fiber analytics", slug: "learn/react-three-fiber-analytics" },
             { label: "Heatmaps for three.js", slug: "learn/threejs-heatmaps" },
             { label: "Track object clicks in three.js", slug: "learn/track-object-clicks-threejs" },
             { label: "Google Analytics and 3D scenes", slug: "learn/google-analytics-3d-scenes" },
             { label: "Session replay for WebGL", slug: "learn/webgl-session-replay" },
             { label: "Measure real-user FPS", slug: "learn/webgl-real-user-performance" },
+            { label: "Analytics for WebGPU apps", slug: "learn/webgpu-analytics" },
             { label: "Product configurators", slug: "learn/3d-product-configurator-analytics" },
             { label: "Unity, Godot and Unreal", slug: "learn/unity-godot-unreal-web-analytics" },
             { label: "Uptimizr vs Cognitive3D", slug: "learn/cognitive3d-alternative" },
-            { label: "Uptimizr vs PostHog and Mixpanel", slug: "learn/posthog-mixpanel-3d-analytics" },
+            {
+              label: "Uptimizr vs PostHog and Mixpanel",
+              slug: "learn/posthog-mixpanel-3d-analytics",
+            },
           ],
         },
         {

@@ -1,34 +1,87 @@
 ---
 import Analytics from "@vercel/analytics/astro";
+import type { FaqItem } from "../faq";
 import "../styles/global.css";
 
 interface Props {
   title?: string;
   description?: string;
+  /** Questions shown on the page, mirrored into `FAQPage` structured data. */
+  faq?: readonly FaqItem[];
 }
 
+// Keep the title near 60 characters and the description near 155, the lengths search results show
+// before truncating. Both lead with the category ("3D analytics") and the engines people search for.
 const {
-  title = "Uptimizr — Open-source analytics for 3D scenes on the web",
-  description = "Open-source, privacy-first analytics for 3D scenes. View-direction & click heatmaps, mesh interactions, performance, and session replay — self-hosted, multi-engine.",
+  title = "3D analytics for three.js, Babylon.js & WebGPU | Uptimizr",
+  description = "Open-source web analytics for 3D scenes. See what users look at and click in three.js, Babylon.js, WebGL and WebGPU apps, with heatmaps, FPS and session replay.",
+  faq,
 } = Astro.props;
 
+const repo = "https://github.com/RaananW/Uptimizr";
 const site = Astro.site ?? new URL("https://www.uptimizr.com");
 const canonical = new URL(Astro.url.pathname, site).href;
 const ogImage = new URL("/og.png", site).href;
+const orgId = new URL("/#organization", site).href;
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "Uptimizr",
-  description,
-  url: site.href,
-  applicationCategory: "DeveloperApplication",
-  operatingSystem: "Web",
-  license: "https://www.apache.org/licenses/LICENSE-2.0",
-  isAccessibleForFree: true,
-  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-  sameAs: ["https://github.com/RaananW/Uptimizr"],
-};
+const graph: Record<string, unknown>[] = [
+  {
+    "@type": "Organization",
+    "@id": orgId,
+    name: "Uptimizr",
+    url: site.href,
+    logo: new URL("/logo-icon.svg", site).href,
+    sameAs: [repo],
+  },
+  {
+    "@type": "WebSite",
+    "@id": new URL("/#website", site).href,
+    name: "Uptimizr",
+    url: site.href,
+    inLanguage: "en",
+    publisher: { "@id": orgId },
+  },
+  {
+    "@type": "SoftwareApplication",
+    "@id": new URL("/#software", site).href,
+    name: "Uptimizr",
+    description,
+    url: site.href,
+    image: ogImage,
+    applicationCategory: "DeveloperApplication",
+    applicationSubCategory: "3D analytics",
+    operatingSystem: "Web",
+    featureList: [
+      "View-direction and gaze heatmaps",
+      "Pointer and click heatmaps in 3D",
+      "Mesh interaction rankings and blind spots",
+      "Real-user FPS and frame time by device and graphics API",
+      "Session replay inside your own scene",
+      "Connectors for Babylon.js, Babylon Lite, three.js, react-three-fiber, PlayCanvas and A-Frame",
+      "WebGL, WebGPU and WebXR support",
+      "Cookieless, self-hosted collector",
+      "MCP server for AI agents",
+    ],
+    softwareHelp: { "@type": "CreativeWork", url: new URL("/docs/", site).href },
+    license: "https://www.apache.org/licenses/LICENSE-2.0",
+    isAccessibleForFree: true,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    publisher: { "@id": orgId },
+    sameAs: [repo],
+  },
+];
+if (faq?.length) {
+  graph.push({
+    "@type": "FAQPage",
+    "@id": `${canonical}#faq`,
+    mainEntity: faq.map((item) => ({
+      "@type": "Question",
+      name: item.question,
+      acceptedAnswer: { "@type": "Answer", text: item.answer },
+    })),
+  });
+}
+const jsonLd = { "@context": "https://schema.org", "@graph": graph };
 ---
 
 <!doctype html>
@@ -42,8 +95,11 @@ const jsonLd = {
     <link rel="canonical" href={canonical} />
     <link rel="sitemap" href="/sitemap-index.xml" />
 
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
+
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Uptimizr" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
@@ -51,13 +107,13 @@ const jsonLd = {
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uptimizr — analytics for 3D scenes on the web" />
+    <meta property="og:image:alt" content="Uptimizr — 3D analytics for the web" />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <meta name="twitter:image:alt" content="Uptimizr — analytics for 3D scenes on the web" />
+    <meta name="twitter:image:alt" content="Uptimizr — 3D analytics for the web" />
 
     <meta name="theme-color" content="#161210" />
     <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
