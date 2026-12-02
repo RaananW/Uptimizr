@@ -357,6 +357,52 @@ describe("babylonCollector", () => {
     handle.stop();
   });
 
+  // #414: `scene.pointerX/Y` and `scene.pick` are CSS pixels; the render size is
+  // CSS / hardware scaling level. Level 0.5 is `adaptToDeviceRatio` on a 2×
+  // display; level 2 is an app rendering at half resolution. The canvas is
+  // 800×600 CSS pixels in both cases.
+  it.each([
+    { level: 0.5, renderW: 1600, renderH: 1200 },
+    { level: 2, renderW: 400, renderH: 300 },
+  ])(
+    "normalises screen and centres the locked pick in CSS pixels at scaling level $level (#414)",
+    ({ level, renderW, renderH }) => {
+      const { scene, onPointerObservable, engine } = makeScene();
+      Object.assign(engine, {
+        getRenderWidth: () => renderW,
+        getRenderHeight: () => renderH,
+        getHardwareScalingLevel: () => level,
+      });
+      // Near the bottom-right corner of the 800×600 CSS canvas.
+      Object.assign(scene, { pointerX: 760, pointerY: 570 });
+      const { ctx, events } = makeCtx();
+      const handle = babylonCollector({ scene, capture: { perf: false } }).start(ctx)!;
+      const { state, move } = pointerHarness(scene, onPointerObservable);
+      state.under = { hit: true, pickedPoint: { x: 0, y: 0, z: 0 }, pickedMesh: { name: "Box" } };
+
+      move();
+      onPointerObservable.trigger({ type: POINTER_TAP, event: { button: 0 }, pickInfo: null });
+      expect(events.find((e) => e.type === "pointer_move")).toMatchObject({
+        screen: [0.95, 0.95],
+      });
+      expect(events.find((e) => e.type === "pointer_click")).toMatchObject({
+        screen: [0.95, 0.95],
+      });
+
+      // Pointer-locked: the crosshair pick goes to the CSS centre, which
+      // `scene.pick` scales to the render centre itself.
+      const canvas = { id: "render-canvas" };
+      Object.assign(engine, { getRenderingCanvas: () => canvas });
+      const pick = vi.fn(() => state.under);
+      (scene as unknown as { pick: unknown }).pick = pick;
+      withPointerLock(canvas, () => {
+        onPointerObservable.trigger({ type: POINTER_TAP, event: { button: 0 }, pickInfo: null });
+      });
+      expect(pick).toHaveBeenCalledWith(400, 300);
+      handle.stop();
+    },
+  );
+
   it("picks only the moves that emit, never Babylon's lazy move pick (#404)", () => {
     const { scene, onPointerObservable } = makeScene();
     const now = { value: 1000 };

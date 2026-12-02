@@ -54,13 +54,20 @@ They let the click-ray heatmap reconstruct a flat pointer's ray origin on the ne
 collapsing it to the camera point (ADR 0043); they're optional, so a camera that doesn't expose
 them simply falls back to the camera position.
 
+## Pointer coordinates
+
+A pointer event's `screen` is its position as a fraction of the canvas, `[0, 0]` at the top left and
+`[1, 1]` at the bottom right. It is measured in CSS pixels, so it does not depend on the render
+resolution: `adaptToDeviceRatio` on a high-DPI display, or a hardware scaling level other than 1,
+leaves it unchanged.
+
 ## First-person scenes (pointer lock)
 
 When the rendering canvas holds the browser [Pointer Lock](https://developer.mozilla.org/docs/Web/API/Pointer_Lock_API)
 (`engine.enterPointerlock()`, first-person/FPS navigation), the OS cursor is hidden and the aim point
 is the fixed crosshair at the viewport centre. The connector detects pointer lock and reports
 `pointer_move` / `pointer_down` / `pointer_up` / `pointer_click` from screen centre
-(`screen = [0.5, 0.5]`), re-picking at the render-target centre — the crosshair the visitor actually
+(`screen = [0.5, 0.5]`), re-picking at the canvas centre — the crosshair the visitor actually
 aims with. The 2D pointer heatmap therefore clusters at the centre for locked scenes; read the
 cursor-independent gaze / floor-plan heatmaps instead. Cursor (orbit/viewer) scenes are unaffected.
 See [Concepts → pointer lock](/docs/concepts/) (ADR 0034).
