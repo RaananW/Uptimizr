@@ -1,7 +1,7 @@
 ---
 title: Babylon Lite analytics
 description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon Lite scene with the @uptimizr/babylon-lite connector.
-lastUpdated: 2026-11-26
+lastUpdated: 2026-12-02
 ---
 
 The **Babylon Lite** connector. Babylon Lite is a functional / data-oriented, WebGPU-only Babylon
@@ -74,6 +74,10 @@ FPS without percentiles or long-frame counts, and there is no `keyBindings` or `
 A press and release within 10 CSS px is a click; a release further away ends an orbit or pan
 drag, so it records no `pointer_click` or mesh pick. The drag is still captured as a
 `camera_gesture`. This matches Babylon's `Scene.DragMovementThreshold`.
+
+Hover dwell is tracked from pointer-move picks, which follow the pointer-move throttle. A move
+the throttle drops is picked once at the end of the throttle window, so a pointer that comes to rest
+on a mesh, or leaves one, is always resolved. Each episode is timed from the move itself.
 
 ## Lite-specific options
 

@@ -875,6 +875,137 @@ describe("liteCollector — hover_dwell (#48)", () => {
     handle.stop();
   });
 
+  describe("trailing pick when the throttle drops a move (#415)", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    /** Start a hover-only collector with the default 250 ms move throttle. */
+    function startThrottled(picker: LitePickProbe) {
+      const canvas = makeCanvas();
+      const now = { value: 1000 };
+      const { ctx, events } = makeCtx(now);
+      const handle = liteCollector({
+        scene: emptyScene,
+        camera: makeCamera(),
+        canvas: canvas as unknown as HTMLCanvasElement,
+        picker,
+        pointerMoveThrottleMs: 250,
+        capture: { ...offCapture, hoverDwell: true },
+        hoverDwell: { minDwellMs: 500 },
+      }).start(ctx);
+      const move = () =>
+        canvas.dispatch("pointermove", { clientX: 400, clientY: 300, pointerType: "mouse" });
+      /** Advance the collector clock and the timers together. */
+      const advance = async (ms: number) => {
+        now.value += ms;
+        await vi.advanceTimersByTimeAsync(ms);
+        await flush();
+      };
+      return { handle, events, move, advance };
+    }
+
+    it("starts an episode when the move onto a mesh is throttled and the pointer rests", async () => {
+      const picker = mutablePicker(undefined);
+      const { handle, events, move, advance } = startThrottled(picker);
+
+      move(); // t=1000, over empty space: picked, no hover
+      await flush();
+      await advance(100);
+      picker.set("Cube");
+      move(); // t=1100, onto the cube: inside the throttle window, dropped
+      await advance(1000); // the pointer rests; the trailing pick resolves it
+
+      // Leave the cube with a move that passes the throttle.
+      picker.set(undefined);
+      move(); // t=2100
+      await flush();
+
+      const hovers = events.filter((e) => e.type === "hover_dwell");
+      expect(hovers).toHaveLength(1);
+      // Timed from the dropped move that reached the cube, not from the pick.
+      expect(hovers[0]).toMatchObject({ mesh: "Cube", dwellMs: 1000, source: "mouse" });
+      handle.stop();
+    });
+
+    it("ends an episode on time when the move off a mesh is throttled", async () => {
+      const picker = mutablePicker("Cube");
+      const { handle, events, move, advance } = startThrottled(picker);
+
+      move(); // t=1000, on the cube
+      await flush();
+      await advance(700);
+      move(); // t=1700, still on the cube
+      await flush();
+      await advance(100);
+      picker.set(undefined);
+      move(); // t=1800, off the cube: dropped, then resolved by the trailing pick
+      await advance(500);
+
+      const hovers = events.filter((e) => e.type === "hover_dwell");
+      expect(hovers).toHaveLength(1);
+      expect(hovers[0]).toMatchObject({ mesh: "Cube", dwellMs: 800 });
+      handle.stop();
+    });
+
+    it("keeps at most one trailing pick pending per throttle window", async () => {
+      const picker = mutablePicker("Cube");
+      const { handle, move, advance } = startThrottled(picker);
+
+      move(); // picked
+      await flush();
+      for (let i = 0; i < 5; i++) {
+        await advance(20);
+        move(); // all inside the window
+      }
+      await advance(300);
+
+      // One pick for the leading move and one trailing pick for the five dropped.
+      expect(picker.pick).toHaveBeenCalledTimes(2);
+      handle.stop();
+    });
+
+    it("drops a trailing pick that resolves after stop()", async () => {
+      let resolvePick: ((hit: { mesh: string }) => void) | undefined;
+      let calls = 0;
+      const picker: LitePickProbe = {
+        pick: vi.fn(() => {
+          calls++;
+          // The leading pick misses; the trailing pick hangs until released.
+          if (calls === 1) return Promise.resolve(undefined);
+          return new Promise<{ mesh: string }>((r) => (resolvePick = r));
+        }),
+        dispose: vi.fn(),
+      };
+      const { handle, events, move, advance } = startThrottled(picker);
+
+      move();
+      await flush();
+      await advance(50);
+      move(); // dropped → trailing pick scheduled
+      await advance(250); // the trailing pick starts and hangs
+      expect(picker.pick).toHaveBeenCalledTimes(2);
+      handle.stop();
+      resolvePick?.({ mesh: "Cube" });
+      await advance(2000);
+
+      expect(events.some((e) => e.type === "hover_dwell")).toBe(false);
+    });
+
+    it("cancels a trailing pick still waiting for its timer on stop()", async () => {
+      const picker = mutablePicker("Cube");
+      const { handle, move, advance } = startThrottled(picker);
+
+      move();
+      await flush();
+      await advance(50);
+      move(); // dropped → trailing pick scheduled
+      handle.stop();
+      await advance(1000);
+
+      expect(picker.pick).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("does not capture hover_dwell unless explicitly enabled (#48, ADR 0003)", async () => {
     const canvas = makeCanvas();
     const now = { value: 1000 };

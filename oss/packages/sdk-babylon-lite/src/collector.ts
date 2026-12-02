@@ -1114,11 +1114,17 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         hoverSource = undefined;
       };
 
+      // Picks resolve asynchronously, so an older pick can land after a newer one.
+      // Hover only moves forward in time: a result older than the last applied one
+      // is stale and ignored.
+      let hoverAppliedAt = -Infinity;
       const trackHover = (
         now: number,
         mesh: string | undefined,
         source: InputSource | undefined,
       ) => {
+        if (now < hoverAppliedAt) return;
+        hoverAppliedAt = now;
         // Only track allowlisted meshes (or all, when no allowlist is given).
         const target =
           mesh !== undefined && (!hoverMeshAllowlist || hoverMeshAllowlist.has(mesh))
@@ -1134,10 +1140,46 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         }
       };
 
+      // Trailing hover pick (#415). A move dropped by the throttle is not picked,
+      // so if the move that lands on (or leaves) a mesh is dropped and the pointer
+      // then rests, no later move would ever resolve it. The latest dropped move is
+      // kept and picked once at the end of the throttle window instead, timestamped
+      // when it happened. At most one is pending; a move that passes the throttle
+      // supersedes it, and `stop()` cancels it.
+      let trailingHover: { ev: PointerEventView; at: number } | undefined;
+      let trailingHoverTimer: ReturnType<typeof setTimeout> | undefined;
+      const cancelTrailingHover = () => {
+        if (trailingHoverTimer !== undefined) clearTimeout(trailingHoverTimer);
+        trailingHoverTimer = undefined;
+        trailingHover = undefined;
+      };
+      const runTrailingHover = () => {
+        trailingHoverTimer = undefined;
+        const pending = trailingHover;
+        trailingHover = undefined;
+        if (!pending || disposed) return;
+        const source = pointerSource(pending.ev);
+        void resolveHit(pending.ev).then(({ hitMesh }) => {
+          if (disposed) return;
+          trackHover(pending.at, hitMesh, source);
+        });
+      };
+      if (want.hoverDwell) stopCallbacks.push(cancelTrailingHover);
+
       const onPointerMove = (raw: unknown) => {
         if (!want.pointerMove && !want.hoverDwell) return;
         const now = ctx.now();
-        if (now - lastPointerMove < pointerThrottleMs) return;
+        if (now - lastPointerMove < pointerThrottleMs) {
+          if (want.hoverDwell) {
+            trailingHover = { ev: raw as PointerEventView, at: now };
+            trailingHoverTimer ??= setTimeout(
+              runTrailingHover,
+              Math.max(0, lastPointerMove + pointerThrottleMs - now),
+            );
+          }
+          return;
+        }
+        cancelTrailingHover();
         lastPointerMove = now;
         const ev = raw as PointerEventView;
         const screen = screenOf(ev);
