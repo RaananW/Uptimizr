@@ -4,6 +4,8 @@ name: Nightly
 # matrix (every engine in every scene it builds, `E2E_MATRIX=full`) across the
 # whole Playwright suite, and the demo smoke test, against `main` once a night.
 # A pull request runs the matrix subset (see `e2e/interaction-matrix.spec.ts`).
+# The WebGPU (Babylon Lite) project is not run here: it needs Windows (ADR 0057) and
+# the `e2e-webgpu` job in `pr.yml` and `main.yml` already runs it on every PR and merge.
 
 on:
   workflow_dispatch:
@@ -51,8 +53,10 @@ jobs:
       - name: Install Playwright browser
         run: pnpm --filter @uptimizr/example-playground test:e2e:install
 
+      # Headless Chromium on Linux loses the WebGPU device on the first frame presented
+      # to a canvas, so the `chromium-webgpu` project would only ever see the WebGL fallback.
       - name: Run E2E tests (full matrix)
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/2
+        run: pnpm test:e2e --project=chromium --shard=${{ matrix.shard }}/2
 
       - name: Upload Playwright artifacts
         if: ${{ !cancelled() }}
