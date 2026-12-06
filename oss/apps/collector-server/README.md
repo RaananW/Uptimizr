@@ -269,7 +269,8 @@ Live endpoints:
 - `GET /api/v1/live/presence`, `/live/stream`, `/live/sessions/:id` — SSE streams
   authenticated with `?token=...`; the per-session follow is gated by
   `ENABLE_RAW_SESSION_RETENTION` **and** `query:raw`, exactly like the replay
-  timeline.
+  timeline. Without both, `/live/stream` still works but sends only each event's
+  `type`, `sessionId`, `ts` and `sceneId`.
 
 Common query params include `since`, `until` (epoch ms), `bins`, `limit`, `scene`,
 `session`, `cameraMode`, `source`, and spatial `cellSize` / `region` where supported.

@@ -227,7 +227,9 @@ a spatial query into one named place from the scene registry — declare regions
 `POST /api/v1/live/token` exchanges a query key for a short-lived SSE token; the key's capability
 set is carried **inside the signed token**, so `GET /api/v1/live/sessions/:id` can enforce
 `query:raw` even though `EventSource` cannot send headers. `GET /api/v1/live/presence` and
-`/live/stream` use the same `?token=...`.
+`/live/stream` use the same `?token=...`. `/live/stream` sends full events only when
+`ENABLE_RAW_SESSION_RETENTION` is on and the key holds `query:raw`; otherwise each event is reduced
+to `type`, `sessionId`, `ts` and `sceneId`.
 
 ### Hosted MCP (`/mcp`, ADR 0051 §7)
 

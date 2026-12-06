@@ -1,7 +1,7 @@
 ---
 title: Privacy & configuration
 description: Uptimizr's privacy model and the configuration that controls raw session access, event retention, CORS, and opt-in capture.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-06
 ---
 
 Uptimizr is privacy-first by architecture: the responsible default is the easy default.
@@ -49,6 +49,15 @@ per-session follow `/api/v1/live/sessions/:id` — also requires an API key hold
 [capability](/docs/deploy/collector/#api-keys-and-capabilities). A plain `query` key reads
 aggregates only, whatever the flag is set to, so "who may see raw sessions" is a deliberate,
 per-key decision rather than a collector-wide switch.
+
+The live project stream, `/api/v1/live/stream`, follows the same rule. Without both gates it still
+works, but each event is reduced to its `type`, `sessionId`, `ts` and `sceneId`, which is what the
+dashboard's live feed shows.
+
+:::caution[Upgrade if you rely on this]
+Collectors up to `@uptimizr/collector-server` 2.4.2 sent full events on `/api/v1/live/stream` to any
+key with the `query` capability, even with the flag off.
+:::
 
 :::caution[Breaking change]
 This is a tightening: previously `ENABLE_RAW_SESSION_RETENTION` alone was enough and any `query`

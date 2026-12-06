@@ -1,7 +1,7 @@
 ---
 title: Custom dashboard panels
 description: Write your own dashboard panels with the @uptimizr/react panel contract and register them in the dashboard.
-lastUpdated: 2026-12-01
+lastUpdated: 2026-12-06
 ---
 
 The dashboard is built from **panels** — self-contained widgets like the pointer heatmap, the
@@ -86,8 +86,8 @@ Panels stay current under realtime traffic (ADR 0032) in two ways.
 a host revision, so any panel with a `load()` re-runs and the body repaints. The built-in heatmaps
 and lists rely on this — you get live-updating aggregates for free.
 
-**Push subscription (opt-in).** For incremental updates — or to drive a panel from the raw event
-firehose — use `ctx.live.subscribe(handler)`. It returns an unsubscribe function, so wire it up
+**Push subscription (opt-in).** For incremental updates, or to drive a panel from the live event
+stream, use `ctx.live.subscribe(handler)`. It returns an unsubscribe function, so wire it up
 inside an effect in your view component:
 
 ```tsx
@@ -97,6 +97,10 @@ function PresenceTicker({ ctx }: { ctx: PanelContext }) {
   return <span>{count} live events</span>;
 }
 ```
+
+Every event has `type`, `sessionId`, `ts` and, when set, `sceneId`. Other fields arrive only when the
+collector runs with `ENABLE_RAW_SESSION_RETENTION` and the dashboard's key holds `query:raw`
+([why](/docs/deploy/privacy/#raw-session-access-is-opt-in)), so treat them as optional.
 
 `ctx.live` also exposes `presence` (the current roster snapshot, or `null` when the live layer is
 off) and `enabled` (whether a key is set and the layer is connected).
