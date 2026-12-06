@@ -115,6 +115,11 @@ feature/option/event/endpoint is reflected in the public docs site (`oss/apps/do
 integration/API reference (`docs/integration.md`), and that a new **ADR** captures any significant
 decision. Update packaged `AGENTS.md`/`llms.txt` if a publishable package's API changed (ADR 0017).
 
+**Add a blog note** for any user-visible change: one `.blog-notes/<slug>.md` with its `kind`, the
+`packages` it ships in, the `docs` page(s) you just updated, and one or two sentences for blog
+readers (ADR 0059). `.blog-notes/README.md` has the format and says when to skip it. CI doesn't check
+for a missing note, so check it here. Like changesets, notes are covered by `format:check`.
+
 ## 7. Self-review, commit, push
 
 - Self-review the diff against the `work-on-issue` step-5 checklist (correctness, scope, security
@@ -139,8 +144,8 @@ In the body:
 - **Linked issue** — `Closes #<n>` (so the merge closes it).
 - **Type of change** — tick the right box.
 - **Checklist** — only tick boxes that are actually true: `lint typecheck build test` pass locally;
-  docs updated; changeset added; E2E added/updated for user-visible features; ADR added where
-  significant.
+  docs updated; changeset added; blog note added; E2E added/updated for user-visible
+  features; ADR added where significant.
 - **AI-assisted contribution** — if an agent authored the change with little human review, tick
   "This PR was generated primarily by an AI agent" (CONTRIBUTING.md transparency rule).
 
@@ -159,6 +164,7 @@ the table above, reproduce it locally, fix it, and push again — don't leave a 
 - [ ] `lint`, `typecheck`, `build`, `gen:docs:check`, `test` all pass
 - [ ] Playwright E2E added/updated for user-visible features
 - [ ] Docs / `docs/integration.md` / ADR / packaged `AGENTS.md`+`llms.txt` updated where applicable
+- [ ] Blog note added (`.blog-notes/`) linking the docs page, or the change isn't user-visible
 - [ ] Conventional-commit messages referencing the issue; no `--no-verify`
 - [ ] PR template fully filled (summary, linked issue, type, checklist, AI-assisted box)
 - [ ] `gh pr checks` green

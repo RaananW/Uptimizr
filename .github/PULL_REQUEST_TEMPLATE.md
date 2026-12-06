@@ -28,6 +28,7 @@ Closes #
       integration/API reference (`docs/integration.md`) for any new feature, option, event, or
       endpoint
 - [ ] **Changeset added** (`pnpm changeset`, or `pnpm changeset --empty` if nothing is released)
+- [ ] **Blog note added** (`.blog-notes/`) linking the docs page, or the change isn't user-visible
 - [ ] **Playwright E2E** added/updated under `examples/playground/e2e/` for user-visible features
 - [ ] New decisions captured as an ADR (`docs/adr`) where significant
 

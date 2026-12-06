@@ -29,3 +29,4 @@ choices so they can evolve without churning an immutable record.
 | [Scene-metrics expansion](./scene-metrics-expansion-design.md)          | New 3D metrics (dwell, coverage, jank, dead clicks) + input abstraction             |
 | [AI-first analytics layer](./ai-first-analytics-layer-design.md)        | Metric registry, query DSL, insight primitives, agent autonomy (ADR 0051)           |
 | [Session replay improvement plan](./session-replay-improvement-plan.md) | In-scene live follow, 2D overlay, playback controls, browser-safe tokens (ADR 0058) |
+| [Blog plan](./blog-plan.md)                                             | Blog on the marketing site, blog notes, digest script (ADR 0059)                    |

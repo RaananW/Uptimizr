@@ -31,7 +31,8 @@ embedded DuckDB store.
 8. **Every feature reaches the docs:** any new feature, option, event, endpoint, or user-visible
    improvement must be documented in the same change — update the public docs site
    (`oss/apps/docs`) and the SDK/API reference (`docs/integration.md`) where applicable. A feature
-   isn't done until it's documented.
+   isn't done until it's documented. The same change also adds a **blog note** (`.blog-notes/`) that
+   links its docs page. (ADR 0059)
 
 ## When you change things
 
@@ -43,6 +44,8 @@ embedded DuckDB store.
   package, `pnpm changeset --empty` when nothing is released. Also
   add/extend a **Playwright E2E** under `examples/playground/e2e/` for any user-visible or
   full-stack change (capture → collector → dashboard/replay), per the `work-on-issue` skill.
+- Every user-visible change also needs a **blog note**: one `.blog-notes/<slug>.md` linking the docs
+  page that explains it. See `.blog-notes/README.md` for the format and when to skip it.
 - When opening a pull request, populate every section of `.github/PULL_REQUEST_TEMPLATE.md`
   (Summary, Linked issue, Type of change, Checklist, AI-assisted contribution) and tick each
   checklist item honestly — call out anything intentionally skipped. The `create-pr` skill walks
