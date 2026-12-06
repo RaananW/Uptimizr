@@ -1,0 +1,18 @@
+# @uptimizr/overlay
+
+> A transparent 2D canvas over a 3D scene, with dots, ripples, labels and heat that stay on their
+> world position. Engine-free core with Babylon.js and three.js projectors. Not published to npm yet.
+
+## Docs
+
+- [Package reference](./README.md): usage, point formats, layers, redraw behavior, limits.
+- [Agent guide](./AGENTS.md): rules and canonical usage for AI agents.
+- [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): in-scene live replay (0058), coordinate frames (0018).
+
+## Key exports
+
+- `createScreenOverlay(projector)` — the canvas and its layer stack.
+- `createDotLayer` / `createRippleLayer` / `createLabelLayer` / `createHeatLayer` — ready-made layers.
+- `createBabylonProjector({ scene, camera? })` (subpath `./babylon`) — projector for Babylon.js.
+- `createThreeProjector({ scene, camera, renderer })` (subpath `./three`) — projector for three.js.
+- `defaultColorRamp` — the cold-to-hot color ramp used for heat.

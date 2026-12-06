@@ -623,6 +623,24 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(happy-dom@21.0.4)(jsdom@31.0.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
 
+  oss/packages/overlay:
+    devDependencies:
+      '@babylonjs/core':
+        specifier: ^9.38.0
+        version: 9.38.0
+      '@uptimizr/sdk-core':
+        specifier: workspace:*
+        version: link:../sdk-core
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.11)(happy-dom@21.0.4)(jsdom@31.0.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+
   oss/packages/react:
     dependencies:
       '@mlc-ai/web-llm':
