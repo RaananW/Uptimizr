@@ -215,6 +215,8 @@ function follow(from: ReturnType<typeof source>, onBatch?: () => void) {
   return { batches, log, errors, stop, seen };
 }
 
+const MINUTE = 60_000;
+
 const numbers = (from: number, to: number): number[] => range(from, to).map((e) => e.ts);
 
 describe("backfill", () => {
@@ -657,6 +659,78 @@ describe("gaps", () => {
   });
 });
 
+describe("a stream that ends when its token expires", () => {
+  /** Follow with numbered tokens until the first one runs out. */
+  async function untilExpiry() {
+    let tokens = 0;
+    collector.ingest(range(1, 100));
+    const from = source({ getToken: async () => `s1.${++tokens}` });
+    await collect(from.backfill());
+    const followed = follow(from);
+    const heartbeat = setInterval(() => collector.sendRaw(": ping\n\n"), 15_000);
+    await tick(15 * MINUTE);
+    expect(followed.log).toEqual(["connecting", "open"]);
+    const stop = (): void => {
+      clearInterval(heartbeat);
+      followed.stop();
+    };
+    return { ...followed, stop, tokens: () => tokens };
+  }
+
+  const tailTokens = (): (string | undefined)[] =>
+    collector.requests.filter((r) => r.path === TAIL).map((r) => r.headers.authorization);
+
+  it.each(["close", "error"] as const)(
+    "reconnects within a second with a fresh token and fills the gap (%s)",
+    async (how) => {
+      const { batches, log, errors, stop } = await untilExpiry();
+      batches.length = 0;
+      collector.drop(how);
+      await tick();
+      expect(log.at(-1)).toBe("reconnecting");
+      collector.ingest(range(101, 500));
+      await tick(1_000);
+      expect(tailTokens()).toEqual(["Bearer s1.2", "Bearer s1.3"]);
+      expect(log).toEqual(["connecting", "open", "reconnecting", "open"]);
+      expect(batches).toEqual([numbers(1, 500), numbers(301, 500)]);
+      expect(errors).toEqual([]);
+      stop();
+    },
+  );
+
+  it("does not take it for the end of a session whose tab is in the background", async () => {
+    const { seen, log, errors, stop } = await untilExpiry();
+    // No events for a while, so the collector has forgotten the session.
+    collector.ring = [];
+    collector.live = false;
+    collector.drop();
+    await tick(15 * MINUTE);
+    collector.drop();
+    await tick(10 * MINUTE);
+    expect(log).not.toContain("ended");
+    collector.ingest(range(101, 110)); // The visitor is back.
+    await tick();
+    expect(seen()).toEqual(numbers(1, 110));
+    expect(log.at(-1)).toBe("open");
+    expect(errors).toEqual([]);
+    stop();
+  });
+
+  it("retries while the session has too many streams open", async () => {
+    const { log, errors, tokens, stop } = await untilExpiry();
+    const full = (): Response => Response.json({ error: "too many streams" }, { status: 503 });
+    const answers = [full(), full()];
+    collector.answer[TAIL] = () => answers.shift();
+    const before = tokens();
+    collector.drop();
+    await tick(1_000 + 2_000 + 4_000);
+    expect(tokens()).toBe(before + 3);
+    expect(log).toEqual(["connecting", "open", "reconnecting", "open"]);
+    expect(errors).toEqual([]);
+    stop();
+  });
+});
+
 describe("the end of a session", () => {
   it("reports ended shortly after session_end, with the batches that follow it", async () => {
     collector.ingest(range(1, 3));
@@ -716,11 +790,11 @@ describe("the end of a session", () => {
     collector.kill();
     collector.down = false;
     const heartbeat = setInterval(() => collector.sendRaw(": ping\n\n"), 15_000);
-    await tick(80_000);
+    await tick(29 * MINUTE);
     collector.drop(); // The silence counts across connections.
-    await tick(5_000);
+    await tick(30_000);
     expect(log).toEqual(["connecting", "open", "reconnecting", "open", "reconnecting", "open"]);
-    await tick(10_000);
+    await tick(MINUTE);
     expect(log.at(-1)).toBe("ended");
     expect(seen()).toEqual([1, 2, 3]);
     expect(collector.openTails).toBe(0);
@@ -736,9 +810,9 @@ describe("the end of a session", () => {
     collector.kill();
     collector.down = false;
     const heartbeat = setInterval(() => collector.sendRaw(": ping\n\n"), 15_000);
-    await tick(80_000);
+    await tick(29 * MINUTE);
     collector.answer[EVENTS] = () => Response.json({}, { status: 500 });
-    await tick(11_500); // Not live: the last reload fails and waits.
+    await tick(MINUTE + 1_500); // Not live: the last reload fails and waits.
     collector.ingest(range(4, 6));
     collector.answer[EVENTS] = undefined;
     await tick(30_000);
@@ -751,7 +825,7 @@ describe("the end of a session", () => {
   it("keeps waiting for a session that has not started, or that presence still lists", async () => {
     const heartbeat = setInterval(() => collector.sendRaw(": ping\n\n"), 15_000);
     const pending = follow(source());
-    await tick(200_000);
+    await tick(70 * MINUTE);
     expect(pending.log).toEqual(["connecting", "open"]);
     collector.ingest(range(1, 3));
     await tick();
@@ -760,7 +834,7 @@ describe("the end of a session", () => {
 
     collector.ring = [];
     const quiet = follow(source());
-    await tick(200_000);
+    await tick(70 * MINUTE);
     expect(quiet.log).toEqual(["connecting", "open"]);
     quiet.stop();
     clearInterval(heartbeat);
@@ -858,7 +932,7 @@ describe("teardown", () => {
         collector.answer[PRESENCE] = () => later(5_000).then(() => undefined);
         const heartbeat = setInterval(() => collector.sendRaw(": ping\n\n"), 15_000);
         const followed = follow(source());
-        await tick(91_000);
+        await tick(30 * MINUTE + 1_000);
         clearInterval(heartbeat);
         expect(collector.count(PRESENCE)).toBe(1);
         return followed;
@@ -886,7 +960,7 @@ describe("teardown", () => {
     collector.down = false;
     await tick(10_000); // Anything that was pending settles.
     collector.ingest([event(50)]);
-    await tick(300_000);
+    await tick(40 * MINUTE);
     expect([collector.requests.length, batches.length, log.length]).toEqual(before);
     expect(collector.openTails).toBe(0);
     expect(vi.getTimerCount()).toBe(0);

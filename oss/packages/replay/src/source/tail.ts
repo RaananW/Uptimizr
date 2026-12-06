@@ -71,6 +71,8 @@ export function collectorTail(client: CollectorClient): OpenTail {
         if (isFinalRefusal(err)) return listener.error(err);
       }
       if (signal.aborted) return;
+      // However the connection ended, the session may go on: the collector also
+      // closes a stream cleanly when its token expires.
       if (openedAt !== undefined && Date.now() - openedAt >= STABLE_MS) failures = 0;
       listener.status("reconnecting");
       await sleep(retryDelay(failures++), signal);

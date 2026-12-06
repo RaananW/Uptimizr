@@ -98,9 +98,9 @@ you hold. Without a backfill, `follow()` loads the session itself.
 | `idle`         | The collector refused access, so the source stopped. `onError` follows with the reason.  |
 
 `ended` comes about 2 seconds after the visitor's `session_end`. A session can also stop without one,
-for example when a browser crashes. The source notices that only after it has connected or reconnected:
-if no event arrives for 90 seconds and the collector no longer lists the session as live, it reports
-`ended`.
+for example when a browser crashes. The source can't tell that from a tab in the background, so it
+reports `ended` only if no event arrives for 30 minutes after it has connected or reconnected, and the
+collector no longer lists the session as live.
 
 ## Authentication
 

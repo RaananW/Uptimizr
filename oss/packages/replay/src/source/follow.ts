@@ -26,11 +26,12 @@ export interface FollowOptions {
  */
 const QUIET_MS = 1_500;
 /**
- * How long a connection may stay without a single event before a session that
- * isn't live counts as over. After a collector restart no session is live until
- * its next batch, and the SDK waits up to 60 s before it retries one.
+ * How long connections may stay without a single event before a session that
+ * isn't live counts as over. Not being live proves little: a tab in the
+ * background sends nothing, and after a collector restart no session is live
+ * until its next batch. Connections also end routinely, when their token expires.
  */
-const SILENCE_MS = 90_000;
+const SILENCE_MS = 30 * 60_000;
 /** A page that closes sends its last batches in parallel, so some can follow `session_end`. */
 const END_SETTLE_MS = 2_000;
 /** Waits for an event that arrived live but isn't stored yet. The collector publishes it first. */
