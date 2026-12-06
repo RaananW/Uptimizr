@@ -45,7 +45,7 @@ ingestion/query collector, the dashboard, and an embedded DuckDB store.
 oss/apps/collector-server   Fastify ingestion + query API, OpenAPI, audit, CLI
 oss/apps/dashboard          Next.js + Tailwind dashboard
 oss/apps/docs               Astro Starlight documentation site (uptimizr.com/docs)
-oss/apps/web                Astro marketing site (uptimizr.com)
+oss/apps/web                Astro marketing site (uptimizr.com) and blog (uptimizr.com/blog)
 oss/apps/demo               In-browser test drive (playground + dashboard, no server)
 
 oss/packages/schema         @uptimizr/schema     (Zod contracts + types) — build first
@@ -118,8 +118,8 @@ complete.
   frontmatter date, which drives the visible date and the sitemap's `lastmod`. Bump it when you
   change what a page says, not for formatting or typo fixes. `git log` isn't used because shallow
   clones would report the wrong date. The same rule covers the other sitemaps: the marketing site's
-  dates live in `LAST_UPDATED_BY_PATH` in `oss/apps/web/astro.config.mjs`, and the demo's in the
-  `<lastmod>` of `oss/apps/demo/public/sitemap.xml`.
+  dates live in `LAST_UPDATED_BY_PATH` in `oss/apps/web/astro.config.mjs` (a blog post's come from its
+  own `date` and `updated` frontmatter), and the demo's in the `<lastmod>` of `oss/apps/demo/public/sitemap.xml`.
 - **Generated metric tables:** the endpoint/tool tables in `docs/integration.md`, the docs-site
   `api/query` page and the packaged `README`/`AGENTS.md`/`llms.txt` of `@uptimizr/mcp` and
   `@uptimizr/agent-core` are **generated** from the metric registry (ADR 0051) by

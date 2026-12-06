@@ -1,0 +1,112 @@
+---
+import Base from "../../layouts/Base.astro";
+import Nav from "../../components/Nav.astro";
+import Footer from "../../components/Footer.astro";
+import { BLOG_DESCRIPTION, BLOG_FEED, BLOG_TITLE, formatDate, getPosts, isoDay, postPath } from "../../blog";
+
+const posts = await getPosts();
+const site = Astro.site!;
+const blogNode = {
+  "@type": "Blog",
+  "@id": new URL("/blog/#blog", site).href,
+  name: BLOG_TITLE,
+  description: BLOG_DESCRIPTION,
+  url: new URL("/blog/", site).href,
+  inLanguage: "en",
+  publisher: { "@id": new URL("/#organization", site).href },
+};
+---
+
+<Base
+  title="Blog: progress on open-source 3D analytics | Uptimizr"
+  description={BLOG_DESCRIPTION}
+  feed
+  noindex={posts.length === 0}
+  structuredData={[blogNode]}
+>
+  <Nav />
+  <main id="main" class="blog">
+    <div class="container">
+      <header class="blog__head">
+        <p class="eyebrow">Blog</p>
+        <h1>What's new in Uptimizr</h1>
+        <p class="lead">What shipped, why, and what's being worked on next.</p>
+        <p class="blog__feed">
+          Follow along by <a href={BLOG_FEED} data-track="cta_click" data-track-location="blog" data-track-target="rss">RSS</a>.
+        </p>
+      </header>
+      {
+        posts.length === 0 ? (
+          <p>No posts yet.</p>
+        ) : (
+          <ul class="blog__list">
+            {posts.map((post) => (
+              <li class="card">
+                <p class="blog__meta">
+                  <time datetime={isoDay(post.data.date)}>{formatDate(post.data.date)}</time>
+                  {post.data.draft && <span class="tag">Draft</span>}
+                  {post.data.tags.map((tag) => (
+                    <span class="tag">{tag}</span>
+                  ))}
+                </p>
+                <h2>
+                  <a href={postPath(post)}>{post.data.title}</a>
+                </h2>
+                <p>{post.data.description}</p>
+              </li>
+            ))}
+          </ul>
+        )
+      }
+    </div>
+  </main>
+  <Footer />
+</Base>
+
+<style>
+  .blog {
+    padding: clamp(3rem, 6vw, 5rem) 0;
+  }
+  .blog__head {
+    margin-bottom: 2.4rem;
+  }
+  h1 {
+    font-size: clamp(2.1rem, 1.4rem + 3vw, 3.2rem);
+  }
+  .blog__feed {
+    color: var(--fg-muted);
+    font-size: 0.95rem;
+  }
+  .blog__list {
+    display: grid;
+    gap: 1.1rem;
+    max-width: 820px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .blog__list h2 {
+    font-size: 1.45rem;
+  }
+  /* The whole card is the link's target, with one link for keyboards and screen readers. */
+  .blog__list h2 a {
+    color: inherit;
+  }
+  .blog__list h2 a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .blog__list p:last-child {
+    margin-bottom: 0;
+  }
+  .blog__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.7rem;
+    margin-bottom: 0.7rem;
+    color: var(--fg-muted);
+    font-size: 0.88rem;
+  }
+</style>
