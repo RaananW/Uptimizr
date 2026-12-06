@@ -1,8 +1,14 @@
 import { connect, type Socket } from "node:net";
 import Fastify, { type FastifyInstance } from "fastify";
+import { validatorCompiler } from "fastify-type-provider-zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AnyEvent } from "@uptimizr/schema";
 import { loadConfig } from "../config.js";
+import { createLiveBus } from "../liveBus.js";
+import { mintSessionToken } from "../liveToken.js";
+import { liveRoutes } from "../routes/live.js";
 import { openSse, type SseStream } from "../sse.js";
+import type { CollectorStore } from "../store.js";
 
 const config = loadConfig({ VISITOR_HASH_SECRET: "test-secret" });
 const CHUNK = "x".repeat(64 * 1024);
@@ -76,5 +82,32 @@ describe("openSse, for a client that stopped reading", () => {
     stream.endAt(Date.now() + 200);
     await pump;
     await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe("the live tail of one session", () => {
+  it("ends when the client was too slow to get every event", async () => {
+    const raw = { ...config, enableRawSessionRetention: true };
+    const bus = createLiveBus({ subscriberQueueLimit: 2 });
+    app = Fastify();
+    app.setValidatorCompiler(validatorCompiler);
+    await app.register(liveRoutes, { store: {} as CollectorStore, config: raw, liveBus: bus });
+    const url = await app.listen({ host: "127.0.0.1", port: 0 });
+    const { token } = mintSessionToken("p", "s", raw.liveTokenSecret, 60_000);
+    const follow = () =>
+      fetch(`${url}/api/v1/live/sessions/s`, { headers: { authorization: `Bearer ${token}` } });
+    const publish = (count: number) =>
+      bus.publish(
+        Array.from(
+          { length: count },
+          (_, ts) => ({ type: "session_start", projectId: "p", sessionId: "s", ts }) as AnyEvent,
+        ),
+      );
+
+    const res = await follow();
+    publish(20); // in one go, so the queue of two overflows
+    expect(await res.text()).not.toContain('"ts":19');
+    expect(bus.subscriberCount).toBe(0);
+    bus.stop();
   });
 });

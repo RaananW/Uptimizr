@@ -256,7 +256,12 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
       const heartbeat = setInterval(() => stream.comment("ping"), HEARTBEAT_MS);
       const pump = async (): Promise<void> => {
         for (const event of recent) await stream.send(JSON.stringify(event), "event");
-        for await (const event of sub) await stream.send(JSON.stringify(event), "event");
+        for await (const event of sub) {
+          // The client was too slow and missed events. Replay needs all of them, so
+          // let it connect again and load what it missed.
+          if (sub.dropped > 0) return stream.end();
+          await stream.send(JSON.stringify(event), "event");
+        }
       };
       void pump();
 

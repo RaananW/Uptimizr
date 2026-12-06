@@ -21,6 +21,8 @@ export interface SseStream {
   post(data: string, event: string): void;
   /** A comment line, to keep the connection alive. Dropped like {@link post}. */
   comment(text: string): void;
+  /** End the stream now. */
+  end(): void;
   /** End the stream at `epochMs`. */
   endAt(epochMs: number): void;
   /** Run `cleanup` once, when the stream is over for any reason. */
@@ -64,6 +66,11 @@ export function openSse(
     if (raw.destroyed) cleanup();
     else raw.once("close", cleanup);
   };
+  const end = (): void => {
+    // A client that stopped reading would never receive a regular end.
+    if (raw.writableNeedDrain) raw.destroy();
+    else raw.end();
+  };
   const writeOrDrop = (text: string): void => {
     if (!isOver() && raw.writableLength < MAX_BUFFERED_BYTES) raw.write(text);
   };
@@ -83,15 +90,9 @@ export function openSse(
     },
     post: (data, event) => writeOrDrop(frame(data, event)),
     comment: (text) => writeOrDrop(`: ${text}\n\n`),
+    end,
     endAt(epochMs) {
-      const timer = setTimeout(
-        () => {
-          // A client that stopped reading would never receive a regular end.
-          if (raw.writableNeedDrain) raw.destroy();
-          else raw.end();
-        },
-        Math.min(Math.max(0, epochMs - Date.now()), MAX_TIMEOUT_MS),
-      );
+      const timer = setTimeout(end, Math.min(Math.max(0, epochMs - Date.now()), MAX_TIMEOUT_MS));
       onClose(() => clearTimeout(timer));
     },
     onClose,
