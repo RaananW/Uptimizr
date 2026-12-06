@@ -19,6 +19,19 @@ export interface ReplayOptions {
   onProgress?: (elapsedMs: number, durationMs: number) => void;
   /** Called once when playback reaches the end. */
   onComplete?: () => void;
+  /**
+   * The session can still grow: the player starts in follow mode, and waits at
+   * the newest event until a `session_end` has played. Feed it with
+   * {@link ReplayController.append}. Default false.
+   */
+  live?: boolean;
+  /**
+   * How far follow mode plays behind the newest event, in ms. Events arrive in
+   * batches, so this needs to be a little longer than the SDK's flush interval
+   * for smooth playback. With `0` the playhead runs at the live edge, and
+   * `durationMs` grows with the clock between batches. Default 6000.
+   */
+  liveDelayMs?: number;
 }
 
 /** Controls for driving playback. */
@@ -29,6 +42,45 @@ export interface ReplayHandle {
   seek(elapsedMs: number): void;
   readonly durationMs: number;
   readonly isPlaying: boolean;
+}
+
+/**
+ * How the playhead moves: `follow` stays near the newest event of a live
+ * session, `review` plays from wherever it is.
+ */
+export type ReplayMode = "review" | "follow";
+
+/** The events of {@link ReplayController.on} and their callbacks. */
+export interface ReplayEventMap {
+  /** After each applied step, with the elapsed time and the total duration. */
+  progress: (elapsedMs: number, durationMs: number) => void;
+  /** Playback reached the end. A live session completes after its `session_end`. */
+  complete: () => void;
+  /** The mode changed. */
+  mode: (mode: ReplayMode) => void;
+  /** `append()` added events: only the new ones, in time order. */
+  append: (events: readonly AnyEvent[]) => void;
+}
+
+/** {@link ReplayHandle} plus the controls for speed and for a session that still grows. */
+export interface ReplayController extends ReplayHandle {
+  readonly elapsedMs: number;
+  readonly mode: ReplayMode;
+  /** The speed playback runs at. Always 1 in follow mode. */
+  readonly speed: number;
+  /** Whether the session can still grow, so {@link goLive} works. */
+  readonly canFollow: boolean;
+  /** Set the review speed. In follow mode it takes effect on the return to review. */
+  setSpeed(speed: number): void;
+  /**
+   * Add events, in any order. An event already held is dropped. One that belongs
+   * before an event that has already played is kept for later seeks, not applied.
+   */
+  append(events: readonly AnyEvent[]): void;
+  /** Return to follow mode and play. Does nothing once {@link canFollow} is false. */
+  goLive(): void;
+  /** Listen to a player event. Returns a function that stops listening. */
+  on<K extends keyof ReplayEventMap>(type: K, cb: ReplayEventMap[K]): () => void;
 }
 
 /**
