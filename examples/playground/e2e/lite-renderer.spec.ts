@@ -403,7 +403,10 @@ for (const backend of ["lite", "core"] as const) {
     await expect(canvas).toHaveAttribute("data-renderer", backend, { timeout: 20_000 });
 
     // Seek to the end: both clicks have played, as two separate pulses.
+    // The canvas gets `data-renderer` just before React commits the slider's real `max`, and
+    // until then it is a placeholder. The slider is enabled in or after that commit.
     const slider = panel.getByRole("slider");
+    await expect(slider).toBeEnabled();
     await slider.fill((await slider.getAttribute("max")) ?? "0");
     await expect(canvas).toHaveAttribute("data-click-rays-shown", "2");
     await expect(canvas).toHaveAttribute("data-click-pulses-shown", "2");
