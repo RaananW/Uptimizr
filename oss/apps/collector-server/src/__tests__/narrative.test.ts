@@ -159,13 +159,19 @@ describe("GET /api/v1/sessions/:id/narrative — the gate matrix", () => {
   it("refuses a query:raw key when retention is off", async () => {
     const res = await get(NARRATIVE, "raw-key", false);
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "raw session retention is disabled" });
+    expect(res.json()).toEqual({
+      error: "raw session retention is disabled",
+      code: "retention_off",
+    });
   });
 
   it("refuses a query-only key when retention is on", async () => {
     const res = await get(NARRATIVE, "query-key", true);
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "api key not permitted to read raw session data" });
+    expect(res.json()).toEqual({
+      error: "api key not permitted to read raw session data",
+      code: "missing_capability",
+    });
   });
 
   it("refuses a query-only key when retention is off, naming retention first", async () => {
@@ -173,7 +179,10 @@ describe("GET /api/v1/sessions/:id/narrative — the gate matrix", () => {
     // on `/events`, so the two surfaces cannot be used to probe one another.
     const res = await get(NARRATIVE, "query-key", false);
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "raw session retention is disabled" });
+    expect(res.json()).toEqual({
+      error: "raw session retention is disabled",
+      code: "retention_off",
+    });
   });
 
   it("requires a key at all, and rejects an unknown one", async () => {

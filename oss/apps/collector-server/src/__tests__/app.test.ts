@@ -2090,7 +2090,10 @@ describe("collector app", () => {
       headers: { "x-api-key": "raw-key" },
     });
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: "raw session retention is disabled" });
+    expect(res.json()).toEqual({
+      error: "raw session retention is disabled",
+      code: "retention_off",
+    });
     await app.close();
   });
 

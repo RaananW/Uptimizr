@@ -231,6 +231,12 @@ set is carried **inside the signed token**, so `GET /api/v1/live/sessions/:id` c
 `ENABLE_RAW_SESSION_RETENTION` is on and the key holds `query:raw`; otherwise each event is reduced
 to `type`, `sessionId`, `ts` and `sceneId`.
 
+With `{ "sessionId": "…" }` in the body, `POST /api/v1/live/token` mints a token for that session only
+(ADR 0058 §5). It reads `/sessions/:id/events` (as `Authorization: Bearer`), `/live/sessions/:id` and a
+one-session presence; every other route refuses it. This is the only credential to give a browser.
+A token route uses `requireProjectToken`, which refuses these tokens; only a route meant for them calls
+`requireAnyToken` and checks the session id. 401 and 403 bodies carry a `code` (`REFUSAL_CODES` in `src/auth.ts`).
+
 ### Hosted MCP (`/mcp`, ADR 0051 §7)
 
 `COLLECTOR_MCP_HTTP=1` (off by default) makes the collector serve the **Model Context Protocol**

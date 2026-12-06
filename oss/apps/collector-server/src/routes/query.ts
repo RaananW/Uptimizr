@@ -28,7 +28,13 @@ import {
 import { allMetrics, type MetricDefinition } from "@uptimizr/metrics";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
-import { requireCapability } from "../auth.js";
+import {
+  allowRaw,
+  bearerToken,
+  refuseTokenScope,
+  requireAnyToken,
+  requireCapability,
+} from "../auth.js";
 
 interface Options {
   store: CollectorStore;
@@ -2356,15 +2362,27 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
       // retention enabled on the collector AND `query:raw` on the key. A plain
       // `query` key is authenticated (so an unknown key still gets a 401) but
       // refused the raw stream even when retention is on.
-      const resolved = await requireCapability(req, reply, store, "query");
-      if (!resolved) return reply;
-      if (!config.enableRawSessionRetention) {
-        return reply.code(403).send({ error: "raw session retention is disabled" });
+      //
+      // A session token (ADR 0058 §5) in `Authorization: Bearer` reads its own
+      // session without a key. Never from the URL, and never a project token. A
+      // request that also sends a key is judged by the key.
+      const token = req.headers["x-api-key"] ? undefined : bearerToken(req);
+      let projectId: string;
+      if (token !== undefined) {
+        const claims = requireAnyToken(reply, config, token);
+        if (!claims) return reply;
+        if (claims.kind !== "session" || claims.sessionId !== req.params.id) {
+          refuseTokenScope(reply);
+          return reply;
+        }
+        if (!allowRaw(reply, config, ["query:raw"])) return reply;
+        projectId = claims.projectId;
+      } else {
+        const resolved = await requireCapability(req, reply, store, "query");
+        if (!resolved) return reply;
+        if (!allowRaw(reply, config, resolved.capabilities)) return reply;
+        projectId = resolved.projectId;
       }
-      if (!resolved.capabilities.includes("query:raw")) {
-        return reply.code(403).send({ error: "api key not permitted to read raw session data" });
-      }
-      const projectId = resolved.projectId;
       const accept = req.headers.accept ?? "";
       const wantsNdjson = req.query.format === "ndjson" || accept.includes("application/x-ndjson");
       if (!wantsNdjson) {

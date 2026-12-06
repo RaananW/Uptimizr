@@ -1,12 +1,19 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
-import type { AnyEvent } from "@uptimizr/schema";
+import { LIMITS, type AnyEvent } from "@uptimizr/schema";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
-import type { LiveBus } from "../liveBus.js";
-import { mintLiveToken, verifyLiveToken, type LiveTokenClaims } from "../liveToken.js";
-import { requireCapability } from "../auth.js";
+import type { LiveBus, PresenceSnapshot } from "../liveBus.js";
+import { mintLiveToken, mintSessionToken, type LiveTokenClaims } from "../liveToken.js";
+import {
+  allowRaw,
+  bearerToken,
+  refuseTokenScope,
+  requireAnyToken,
+  requireCapability,
+  requireProjectToken,
+} from "../auth.js";
 import { createConnectionLimiter, type ConnectionLimiter } from "../connectionLimiter.js";
 
 interface Options {
@@ -30,27 +37,28 @@ const streamQuery = tokenQuery.extend({
 });
 
 /**
- * Resolve the claims for a live SSE request from a `?token=` (ADR 0032 §7).
- * Sends a 401 and returns `null` when the token is missing/invalid/expired.
- * The claims carry the minting key's capability set, so the per-session follow
- * can enforce `query:raw` even though `EventSource` cannot send `x-api-key`.
+ * Body of the token exchange. Strict, so a misspelled `sessionId` is a 400 and
+ * never a token for the whole project.
  */
-function authLiveToken(
+const tokenBody = z
+  .strictObject({ sessionId: z.string().min(1).max(LIMITS.maxSessionIdLength).optional() })
+  .nullish();
+
+/**
+ * The token of a live SSE request: `?token=` for an `EventSource`, which cannot
+ * send headers (ADR 0032 §7), else `Authorization: Bearer`. The query parameter
+ * wins because a proxy in front of the collector may set its own `Authorization`.
+ */
+export function sseToken(
   request: FastifyRequest<{ Querystring: { token?: string } }>,
-  reply: FastifyReply,
-  config: CollectorConfig,
-): LiveTokenClaims | null {
-  const token = request.query.token;
-  if (!token) {
-    void reply.code(401).send({ error: "missing live token" });
-    return null;
-  }
-  const claims = verifyLiveToken(token, config.liveTokenSecret);
-  if (!claims) {
-    void reply.code(401).send({ error: "invalid or expired live token" });
-    return null;
-  }
-  return claims;
+): string | undefined {
+  return request.query.token ?? bearerToken(request);
+}
+
+/** A presence snapshot cut down to one session, for a session token (ADR 0058 §5). */
+function onlySession(snapshot: PresenceSnapshot, sessionId: string): PresenceSnapshot {
+  const sessions = snapshot.sessions.filter((s) => s.sessionId === sessionId);
+  return { activeSessions: sessions.length, activeVisitors: sessions.length, sessions };
 }
 
 /**
@@ -137,9 +145,27 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   // The live feed is a read surface, so a `query`-capable key is required; the
   // key's full capability set rides along in the token so the per-session follow
   // below can enforce `query:raw` without the header `EventSource` cannot send.
-  r.post("/api/v1/live/token", async (req, reply) => {
+  //
+  // With a `sessionId`, the token reads that one session instead (ADR 0058 §5),
+  // and the key must be allowed to read it itself. The response repeats the id,
+  // so a backend can tell this answer from an older collector's, which ignores
+  // the body and returns a token for the whole project.
+  r.post("/api/v1/live/token", { schema: { body: tokenBody } }, async (req, reply) => {
     const resolved = await requireCapability(req, reply, store, "query");
     if (!resolved) return reply;
+    const sessionId = req.body?.sessionId;
+    if (sessionId !== undefined) {
+      // Reads made with the token carry no key, so the mint is what is audited.
+      req.auditParams = { sessionId };
+      if (!allowRaw(reply, config, resolved.capabilities)) return reply;
+      const minted = mintSessionToken(
+        resolved.projectId,
+        sessionId,
+        config.liveTokenSecret,
+        config.liveTokenTtlMs,
+      );
+      return reply.send({ ...minted, sessionId });
+    }
     const { token, expiresAt } = mintLiveToken(
       resolved.projectId,
       resolved.capabilities,
@@ -152,13 +178,18 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   // Aggregate presence: pushes a snapshot immediately, then on an interval that
   // doubles as the heartbeat. Privacy-safe → not gated by raw retention (ADR §3a).
   r.get("/api/v1/live/presence", { schema: { querystring: tokenQuery } }, (req, reply) => {
-    const claims = authLiveToken(req, reply, config);
+    const claims = requireAnyToken(reply, config, sseToken(req));
     if (!claims) return;
     const projectId = claims.projectId;
     if (!acquireSlot(reply)) return;
 
     const { send } = openSse(req, reply, config);
-    const push = (): void => send(JSON.stringify(liveBus.presence(projectId)), "presence");
+    const push = (): void => {
+      const snapshot = liveBus.presence(projectId);
+      const visible =
+        claims.kind === "session" ? onlySession(snapshot, claims.sessionId) : snapshot;
+      send(JSON.stringify(visible), "presence");
+    };
     push();
     const timer = setInterval(push, config.livePresenceIntervalMs);
 
@@ -172,7 +203,7 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   // the dashboard's in-place panel/feed updates (ADR §3). Full payloads need the
   // same two gates as one session's raw stream; other readers get a signal.
   r.get("/api/v1/live/stream", { schema: { querystring: streamQuery } }, (req, reply) => {
-    const claims = authLiveToken(req, reply, config);
+    const claims = requireProjectToken(reply, config, sseToken(req));
     if (!claims) return;
     const projectId = claims.projectId;
     if (!acquireSlot(reply)) return;
@@ -213,20 +244,22 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
     "/api/v1/live/sessions/:id",
     { schema: { params: z.object({ id: z.string().min(1).max(128) }), querystring: tokenQuery } },
     (req, reply) => {
-      const claims = authLiveToken(req, reply, config);
+      const claims = requireAnyToken(reply, config, sseToken(req));
       if (!claims) return;
       const projectId = claims.projectId;
-      if (!config.enableRawSessionRetention) {
-        void reply.code(403).send({ error: "raw session retention is disabled" });
+      const sessionId = req.params.id;
+      if (claims.kind === "session" && claims.sessionId !== sessionId) {
+        refuseTokenScope(reply);
         return;
       }
-      if (!claims.capabilities.includes("query:raw")) {
-        void reply.code(403).send({ error: "api key not permitted to read raw session data" });
+      // Only a `query:raw` key can mint a session token, so it stands for one.
+      if (
+        !allowRaw(reply, config, claims.kind === "session" ? ["query:raw"] : claims.capabilities)
+      ) {
         return;
       }
       if (!acquireSlot(reply)) return;
 
-      const sessionId = req.params.id;
       const { send, comment } = openSse(req, reply, config);
       const sub = liveBus.subscribe({ projectId, sessionId });
 

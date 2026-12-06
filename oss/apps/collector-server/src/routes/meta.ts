@@ -54,6 +54,7 @@ import {
   sceneProxySchema,
   sceneRegionsSchema,
 } from "@uptimizr/schema";
+import { REFUSAL_CODES } from "../auth.js";
 import { projectContextSchema } from "./context.js";
 import {
   FILTER_TARGETS,
@@ -934,7 +935,6 @@ function capturedParameters(
   fastifyPath: string,
   route: RouteSchemaEntry | undefined,
   descriptions: Readonly<Record<string, string>> = {},
-  required: readonly string[] = [],
 ): unknown[] {
   const parameters: unknown[] = [];
   const paramsJson = route?.params ? toJsonSchema(route.params, "input") : undefined;
@@ -951,7 +951,7 @@ function capturedParameters(
   if (route?.querystring) {
     const json = toJsonSchema(route.querystring, "input");
     const properties = (json.properties ?? {}) as Record<string, JsonSchema>;
-    const declared = new Set([...((json.required as string[] | undefined) ?? []), ...required]);
+    const declared = new Set((json.required as string[] | undefined) ?? []);
     for (const [name, schema] of Object.entries(properties)) {
       parameters.push({
         name,
@@ -1162,8 +1162,10 @@ function rawPaths(route: RouteLookup): Record<string, unknown> {
         description:
           "The ordered events of one session, for replay. The default is one JSON array. Ask for `application/x-ndjson` — with an `Accept` header or `?format=ndjson` — to stream one event per line with bounded server memory.\n\n" +
           RAW_GATE +
-          " A plain `query` key is still authenticated, so an unknown key answers 401, but it is refused the events.",
+          " A plain `query` key is still authenticated, so an unknown key answers 401, but it is refused the events.\n\n" +
+          "A browser can read the session without a key: send a token minted for it with `POST /api/v1/live/token` as `Authorization: Bearer`.",
         tags: ["raw"],
+        security: [{ apiKey: [] }, { liveToken: [] }],
         parameters: capturedParameters(
           "/api/v1/sessions/:id/events",
           route("/api/v1/sessions/:id/events"),
@@ -1188,7 +1190,7 @@ function rawPaths(route: RouteLookup): Record<string, unknown> {
           ...AUTHENTICATED_ERRORS,
           "403": {
             description:
-              "Refused: the key lacks `query` (`api key not permitted to read`), the collector was started without `ENABLE_RAW_SESSION_RETENTION` (`raw session retention is disabled`), or the key lacks `query:raw` (`api key not permitted to read raw session data`).",
+              "Refused: the key lacks `query` (`api key not permitted to read`), the collector was started without `ENABLE_RAW_SESSION_RETENTION` (`raw session retention is disabled`), the key lacks `query:raw` (`api key not permitted to read raw session data`), or the token was not minted for this session (`token_scope`).",
             content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
           },
         },
@@ -1206,7 +1208,7 @@ function rawPaths(route: RouteLookup): Record<string, unknown> {
  */
 function livePaths(route: RouteLookup): Record<string, unknown> {
   const tokenDescription =
-    "Short-lived live token from `POST /api/v1/live/token`. Required: a missing, invalid or expired token answers 401.";
+    "Short-lived live token from `POST /api/v1/live/token`, for an `EventSource`, which cannot send headers. Other clients can send it as `Authorization: Bearer`. One of the two is required: a missing, invalid or expired token answers 401.";
   const sseResponse = (description: string): unknown => ({
     description,
     content: {
@@ -1232,7 +1234,14 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
     },
   };
   const tokenAuth =
-    "Authenticated by the `token` query parameter, not by `x-api-key`: mint one with `POST /api/v1/live/token`.";
+    "Authenticated by a live token, not by `x-api-key`: mint one with `POST /api/v1/live/token`, then send it in the `token` query parameter or as `Authorization: Bearer`.";
+  const tokenScope = {
+    "403": {
+      description:
+        "Refused: the token was minted for one session, and this stream covers the whole project (`token_scope`).",
+      content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+    },
+  };
 
   return {
     "/api/v1/live/token": {
@@ -1240,8 +1249,30 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
         operationId: "live_token",
         summary: "Exchange an API key for a live token",
         description:
-          "Server-to-server: mints a short-lived token for the live streams, because a browser `EventSource` cannot send `x-api-key`. The token carries the key's project and its whole capability set, so the per-session follow can still enforce `query:raw`. Requires the `query` capability.",
+          "Server-to-server: mints a short-lived token for the live streams, because a browser `EventSource` cannot send `x-api-key`. The token carries the key's project and its whole capability set, so the per-session follow can still enforce `query:raw`. Requires the `query` capability.\n\n" +
+          "With a `sessionId` in the body, the token reads that session only: its events, its live tail, and its own entry in presence. Give that one to a browser. " +
+          RAW_GATE +
+          " Check that the response repeats `sessionId`: an older collector ignores the body and answers with a token for the whole project.",
         tags: ["live"],
+        requestBody: {
+          required: false,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  sessionId: {
+                    type: "string",
+                    minLength: 1,
+                    maxLength: LIMITS.maxSessionIdLength,
+                    description: "Limit the token to this session.",
+                  },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
         responses: {
           "200": {
             description: "The token and when it expires.",
@@ -1250,7 +1281,15 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
                 schema: {
                   type: "object",
                   properties: {
-                    token: { type: "string", description: "Pass as `?token=` to a live stream." },
+                    token: {
+                      type: "string",
+                      description:
+                        "Pass as `?token=` to a live stream, or as `Authorization: Bearer`.",
+                    },
+                    sessionId: {
+                      type: "string",
+                      description: "The one session the token reads. Absent on a project token.",
+                    },
                     expiresAt: {
                       type: "integer",
                       description: "When the token expires, epoch milliseconds.",
@@ -1274,13 +1313,10 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
           "An aggregate snapshot of who is in the project right now, sent at once and then on an interval that doubles as the heartbeat, as `presence` events. Aggregate, so it is not gated by raw-session retention. " +
           tokenAuth,
         tags: ["live"],
-        security: [],
-        parameters: capturedParameters(
-          "/api/v1/live/presence",
-          route("/api/v1/live/presence"),
-          { token: tokenDescription },
-          ["token"],
-        ),
+        security: [{}, { liveToken: [] }],
+        parameters: capturedParameters("/api/v1/live/presence", route("/api/v1/live/presence"), {
+          token: tokenDescription,
+        }),
         responses: {
           "200": sseResponse("A stream of `presence` events."),
           ...tokenErrors,
@@ -1296,19 +1332,15 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
           "Every event arriving for the project, as `event` events, optionally narrowed to a list of event types. Drives the dashboard's in-place updates. Each carries only `type`, `sessionId`, `ts` and `sceneId`, unless the collector runs with `ENABLE_RAW_SESSION_RETENTION` and the key that minted the token holds `query:raw`; then it is the full event. " +
           tokenAuth,
         tags: ["live"],
-        security: [],
-        parameters: capturedParameters(
-          "/api/v1/live/stream",
-          route("/api/v1/live/stream"),
-          {
-            token: tokenDescription,
-            types: "Comma-separated event types to keep; all types when omitted.",
-          },
-          ["token"],
-        ),
+        security: [{}, { liveToken: [] }],
+        parameters: capturedParameters("/api/v1/live/stream", route("/api/v1/live/stream"), {
+          token: tokenDescription,
+          types: "Comma-separated event types to keep; all types when omitted.",
+        }),
         responses: {
           "200": sseResponse("A stream of `event` events."),
           ...tokenErrors,
+          ...tokenScope,
         },
         "x-uptimizr-capability": "query",
       },
@@ -1323,19 +1355,18 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
           " Here `query:raw` is read from the capabilities of the key that minted the token. " +
           tokenAuth,
         tags: ["live"],
-        security: [],
+        security: [{}, { liveToken: [] }],
         parameters: capturedParameters(
           "/api/v1/live/sessions/:id",
           route("/api/v1/live/sessions/:id"),
           { id: "Session id.", token: tokenDescription },
-          ["token"],
         ),
         responses: {
           "200": sseResponse("A stream of `event` events for the session."),
           ...tokenErrors,
           "403": {
             description:
-              "Refused: the collector was started without `ENABLE_RAW_SESSION_RETENTION` (`raw session retention is disabled`), or the key that minted the token lacks `query:raw` (`api key not permitted to read raw session data`).",
+              "Refused: the collector was started without `ENABLE_RAW_SESSION_RETENTION` (`raw session retention is disabled`), the key that minted the token lacks `query:raw` (`api key not permitted to read raw session data`), or the token was minted for another session (`token_scope`).",
             content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
           },
         },
@@ -1579,7 +1610,14 @@ function componentsFor(metrics: readonly MetricDefinition[]): Record<string, unk
     Error: {
       type: "object",
       title: "Error",
-      properties: { error: { type: "string", description: "Human-readable failure reason." } },
+      properties: {
+        error: { type: "string", description: "Human-readable failure reason." },
+        code: {
+          type: "string",
+          enum: [...REFUSAL_CODES],
+          description: "Machine-readable reason, on 401 and 403 answers.",
+        },
+      },
       required: ["error"],
     },
     ProjectContext: contextSchema(),
@@ -1669,6 +1707,12 @@ function componentsFor(metrics: readonly MetricDefinition[]): Record<string, unk
         name: "x-api-key",
         description:
           "A project API key with the `query` capability. Reads are always scoped to the project the key resolves to; a client-supplied project id is ignored. An operation whose `x-uptimizr-capability` is `query:raw` needs a key holding that capability as well, on a collector started with `ENABLE_RAW_SESSION_RETENTION` (ADR 0003 / ADR 0051 §7).",
+      },
+      liveToken: {
+        type: "http",
+        scheme: "bearer",
+        description:
+          "A short-lived token from `POST /api/v1/live/token`. One minted with a `sessionId` reads that session only (ADR 0058 §5).",
       },
     },
     responses: {

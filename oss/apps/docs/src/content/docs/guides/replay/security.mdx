@@ -1,0 +1,88 @@
+---
+title: Replay in a browser, safely
+description: Give a browser a short-lived token that reads one session, instead of an API key that reads every session.
+lastUpdated: 2026-12-07
+---
+
+Replay needs an API key with `query:raw`, and that key reads **every** session in your project. Don't
+put it in a page. Keep it on your server, and give the page a token that reads one session and expires
+after 15 minutes.
+
+## 1. Mint a token on your server
+
+```ts
+// Your backend, for example GET /replay-token/:sessionId
+export async function replayToken(sessionId: string): Promise<string> {
+  const res = await fetch("https://collect.example.com/api/v1/live/token", {
+    method: "POST",
+    headers: {
+      "x-api-key": process.env.UPTIMIZR_RAW_KEY!, // holds query and query:raw
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ sessionId }),
+  });
+  if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+  const body = (await res.json()) as { token: string; expiresAt: number; sessionId?: string };
+  if (body.sessionId !== sessionId) throw new Error("the collector is too old for session tokens");
+  return body.token;
+}
+```
+
+:::caution[Two checks are yours]
+- **Who is asking.** Your route decides who may watch which session. Check the signed-in user before
+  you mint. The collector only knows your key.
+- **`sessionId` in the answer.** Collectors before this feature ignore the request body and return a
+  token for the whole project. Never pass on a token whose answer doesn't repeat your `sessionId`.
+:::
+
+The collector must run with `ENABLE_RAW_SESSION_RETENTION=true`, as for any replay.
+
+## 2. Use it in the page
+
+Send the token as a bearer header:
+
+```ts
+import { ReplayPlayer } from "@uptimizr/replay";
+
+const token = await fetch(`/replay-token/${sessionId}`).then((res) => res.text());
+
+const res = await fetch(`https://collect.example.com/api/v1/sessions/${sessionId}/events`, {
+  headers: { authorization: `Bearer ${token}` },
+});
+if (!res.ok) throw new Error((await res.json()).code); // for example "token_expired"
+
+new ReplayPlayer(await res.json(), driver).play();
+```
+
+`driver` is the engine driver from the [replay guide](/docs/guides/replay/). Add your page's origin to
+`COLLECTOR_CORS_ORIGINS` on the collector.
+
+## What the token can read
+
+| Route                                | A token for one session                     | A project token                             |
+| ------------------------------------ | ------------------------------------------- | ------------------------------------------- |
+| `GET /api/v1/sessions/:id/events`    | Its own session, as a bearer header         | No                                          |
+| `GET /api/v1/live/sessions/:id`      | Its own session                             | Any session, if its key holds `query:raw`   |
+| `GET /api/v1/live/presence`          | Whether its own session is live             | All live sessions                           |
+| `GET /api/v1/live/stream`            | No                                          | Yes                                         |
+| `GET /api/v1/subscriptions/stream`   | No                                          | Yes                                         |
+| Everything else                      | No                                          | No                                          |
+
+A project token is what `POST /api/v1/live/token` returns without a `sessionId`. It is meant for your
+own dashboard, not for visitors.
+
+The live routes also accept the token as `?token=`, for `EventSource`, which can't send headers. URLs
+end up in access logs, so prefer the header where you can.
+
+## When access is refused
+
+A `401` or `403` body has a `code`. On `token_expired`, get a new token and try again. The
+[full list](/docs/api/overview/#refusal-codes) covers the rest.
+
+## Good to know
+
+- A token works until it expires, even if you revoke the key that minted it. Shorten its life with
+  `LIVE_TOKEN_TTL_MS`, which applies to every live token.
+- Changing `LIVE_TOKEN_SECRET` invalidates all tokens at once.
+- The [audit trail](/docs/deploy/privacy/#agent-activity-is-audited) records each mint with its session
+  id, not each read.

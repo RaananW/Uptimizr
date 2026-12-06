@@ -12,8 +12,8 @@ import { LIMITS, subscriptionPatchSchema, subscriptionSchema } from "@uptimizr/s
 import { getMetric } from "@uptimizr/metrics";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
-import { requireCapability } from "../auth.js";
-import { verifyLiveToken } from "../liveToken.js";
+import { requireCapability, requireProjectToken } from "../auth.js";
+import { sseToken } from "./live.js";
 import { createConnectionLimiter, type ConnectionLimiter } from "../connectionLimiter.js";
 import { thresholdColumnFor } from "../subscriptions/evaluate.js";
 import { checkWebhookUrl, webhookTargetOf } from "../subscriptions/delivery.js";
@@ -234,16 +234,8 @@ export const subscriptionRoutes: FastifyPluginAsync<Options> = async (app, optio
   // --- SSE stream ----------------------------------------------------------
   // Registered before `/:id` so `stream` is never read as a subscription id.
   r.get("/api/v1/subscriptions/stream", { schema: { querystring: streamQuery } }, (req, reply) => {
-    const token = req.query.token;
-    if (!token) {
-      void reply.code(401).send({ error: "missing live token" });
-      return;
-    }
-    const claims = verifyLiveToken(token, config.liveTokenSecret);
-    if (!claims) {
-      void reply.code(401).send({ error: "invalid or expired live token" });
-      return;
-    }
+    const claims = requireProjectToken(reply, config, sseToken(req));
+    if (!claims) return;
     // Shares the live budget: an open subscription stream is the same held-open
     // socket, and one pool is the only way the cap means anything.
     if (!connections.acquire()) {
