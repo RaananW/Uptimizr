@@ -1,0 +1,80 @@
+{
+  "name": "@uptimizr/overlay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Transparent 2D canvas over a 3D scene: dots, ripples, labels and heat at world positions. Engine-free core with Babylon.js and three.js projectors.",
+  "keywords": [
+    "uptimizr",
+    "analytics",
+    "3d",
+    "overlay",
+    "heatmap",
+    "session-replay",
+    "babylonjs",
+    "threejs"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RaananW/Uptimizr.git",
+    "directory": "oss/packages/overlay"
+  },
+  "bugs": {
+    "url": "https://github.com/RaananW/Uptimizr/issues"
+  },
+  "homepage": "https://github.com/RaananW/Uptimizr/tree/main/oss/packages/overlay",
+  "author": "Raanan Weber (https://github.com/RaananW)",
+  "publishConfig": {
+    "access": "public"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./babylon": {
+      "types": "./dist/projectors/babylon.d.ts",
+      "import": "./dist/projectors/babylon.js"
+    },
+    "./three": {
+      "types": "./dist/projectors/three.d.ts",
+      "import": "./dist/projectors/three.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "AGENTS.md",
+    "llms.txt"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "lint": "eslint .",
+    "clean": "rimraf dist"
+  },
+  "peerDependencies": {
+    "@babylonjs/core": "^7.0.0 || ^8.0.0 || ^9.0.0",
+    "three": ">=0.150.0"
+  },
+  "peerDependenciesMeta": {
+    "@babylonjs/core": {
+      "optional": true
+    },
+    "three": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@babylonjs/core": "^9.38.0",
+    "@uptimizr/sdk-core": "workspace:*",
+    "jsdom": "^31.0.1",
+    "three": "^0.187.0",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,6 +1,6 @@
 ---
 description: Conventions for the SDK packages (sdk-core, the connectors, replay) — browser runtime.
-applyTo: "oss/packages/{sdk-core,sdk-babylon,sdk-babylon-lite,sdk-three,sdk-r3f,sdk-playcanvas,sdk-aframe,replay}/**"
+applyTo: "oss/packages/{sdk-core,sdk-babylon,sdk-babylon-lite,sdk-three,sdk-r3f,sdk-playcanvas,sdk-aframe,replay,overlay}/**"
 ---
 
 # SDK conventions (client runtime)
