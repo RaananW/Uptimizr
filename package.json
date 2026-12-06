@@ -55,6 +55,9 @@
     "license-check": "node scripts/license-check.mjs",
     "changeset": "changeset",
     "changeset:check": "node scripts/check-changesets.mjs",
+    "blog:notes:check": "node scripts/blog-notes-check.mjs",
+    "blog:digest": "node scripts/blog-digest.mjs",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "version:packages": "changeset version && pnpm gen:version",
     "release": "changeset publish"
   },

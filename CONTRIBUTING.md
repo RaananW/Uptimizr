@@ -149,7 +149,8 @@ redistribution-compatible.
    the generated `.changeset/*.md` file — see [Releases & changelog](#releases--changelog).
 6. A user-visible change also needs a **blog note**: a small file in `.blog-notes/` that links the docs
    page and says in one or two sentences what users can do now. See
-   [`.blog-notes/README.md`](./.blog-notes/README.md) for the format and when to skip it.
+   [`.blog-notes/README.md`](./.blog-notes/README.md) for the format and when to skip it, and run
+   `pnpm blog:notes:check`.
 7. Keep PRs focused; describe the change and link related issues.
 
 ### AI-assisted contributions

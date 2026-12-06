@@ -26,6 +26,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # On a PR, HEAD is the merge commit. Its first parent is the base the blog
+          # note check below compares with.
+          fetch-depth: 2
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
@@ -68,6 +72,14 @@ jobs:
       # and the Release workflow skips every release while one is pending.
       - name: Changesets are consumable
         run: pnpm changeset:check
+
+      # Fails on a malformed note (ADR 0059). On a PR it also warns, without failing,
+      # when the change looks user-visible and adds no note.
+      - name: Blog notes are valid
+        run: pnpm blog:notes:check ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '' }}
+
+      - name: Test the repo scripts
+        run: pnpm test:scripts
 
   build:
     name: Lint, typecheck, build, test
