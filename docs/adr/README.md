@@ -60,6 +60,7 @@ than editing history.
 | [0055](./0055-marketing-site-links-cloud-waitlist.md)              | The marketing site links to the Uptimizr Cloud waitlist                           | Accepted   |
 | [0056](./0056-babylon-lite-panel-renderer.md)                      | Babylon Lite renders the 3D panels, with a lazy Babylon core fallback             | Accepted   |
 | [0057](./0057-shared-lite-engine-and-windows-webgpu-e2e.md)        | One shared Babylon Lite engine per page, and WebGPU E2E on Windows                | Accepted   |
+| [0058](./0058-in-scene-live-replay.md)                             | In-scene live replay: one player, live source, session-scoped tokens              | Proposed   |
 
 ## Template
 
