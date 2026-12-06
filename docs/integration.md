@@ -1338,6 +1338,43 @@ cause is an **API-key / project mismatch**: reads are scoped to the key's projec
 so a valid session id looked up with another project's key returns nothing. Copy
 the session id and the API key from the **same** dashboard project.
 
+### Following a live session (`createCollectorSource`)
+
+`createCollectorSource` loads a session and then delivers new events while it is live. It
+needs no engine and no player, and the same access as replay (`ENABLE_RAW_SESSION_RETENTION`
+and `query:raw`).
+
+```ts
+import { createCollectorSource } from "@uptimizr/replay";
+
+const source = createCollectorSource({ endpoint, sessionId, apiKey });
+
+for await (const event of source.backfill()) show(event); // what is stored so far
+if (await source.isLive()) {
+  const stop = source.follow((events) => events.forEach(show), {
+    onStatus: (status) => {}, // connecting | open | reconnecting | ended | idle
+    onError: (error) => {}, // a ReplayAccessError, and the source has stopped
+  });
+}
+```
+
+- **Repeats:** `follow()` reconnects by itself. When events could have been missed it loads
+  the whole session again and delivers all of it, so the callback must accept events it
+  already has.
+- **Authentication:** pass exactly one option. `apiKey` is for development only, because a
+  `query:raw` key in a page opens every session of the project. `getHeaders` returns the
+  headers for a proxy on your own backend and is called for every request. `getToken` sends a
+  session-scoped token as `Authorization: Bearer`; the collector doesn't accept those yet.
+- **`transport`** replaces the live connection, for example with your own WebSocket.
+  **`fetchImpl`** replaces `fetch`.
+- **Errors:** `backfill()`, `isLive()`, `fetchSessionEvents` and `fetchSessionEventsStream`
+  throw a `ReplayAccessError` with a `reason` (`retention_off`, `missing_capability`,
+  `unauthorized`, `token_expired`, `token_scope` or `network`), a `hint` that says how to fix
+  it, and the HTTP `status` if there was a response.
+
+The [live session guide](https://www.uptimizr.com/docs/guides/replay/live/) has a complete
+example and lists what a proxy must forward.
+
 ### In-scene heatmap & gaze overlays (`@uptimizr/heatmap`)
 
 Beyond the dashboard viewers, you can paint analytics **into your own running

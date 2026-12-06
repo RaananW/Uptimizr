@@ -42,6 +42,37 @@ const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {}
 player.play(); // play / pause / seek(ms) / stop
 ```
 
+### Follow a live session
+
+`createCollectorSource` loads a session and then delivers new events while it is live. It
+reconnects by itself and loads the session again when events could have been missed, so the
+callback must accept events it already has.
+
+```ts
+import { createCollectorSource } from "@uptimizr/replay";
+
+const source = createCollectorSource({ endpoint, sessionId, apiKey });
+
+for await (const event of source.backfill()) {
+  /* what is stored so far */
+}
+if (await source.isLive()) {
+  const stop = source.follow((events) => {
+    /* new events */
+  });
+}
+```
+
+`apiKey` is for development only: a `query:raw` key in a page opens every session of the
+project. Use `getHeaders` with a proxy on your own backend elsewhere. The
+[live session guide](https://www.uptimizr.com/docs/guides/replay/live/) covers both.
+
+### Errors
+
+Reading a session throws a `ReplayAccessError` when the collector refuses or can't be reached.
+`error.reason` is one of `retention_off`, `missing_capability`, `unauthorized`, `token_expired`,
+`token_scope` and `network`, and `error.hint` says how to fix it.
+
 ### Scene backdrop (load a `.glb` to re-drive over)
 
 Replay normally re-drives into your **existing** scene. When you only have the

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
+import { ReplayAccessError, type ReplayAccessReason } from "../errors.js";
 import { fetchSessionEvents, fetchSessionEventsStream } from "../fetchSession.js";
 
 function camera(ts: number): AnyEvent {
@@ -184,5 +185,132 @@ describe("fetchSessionEventsStream", () => {
         }),
       ),
     ).rejects.toThrow(/403/);
+  });
+});
+
+describe("access errors", () => {
+  const SECRET = "utk_secret";
+
+  /** Run both readers against `fetchImpl` and return what each threw. */
+  async function failures(fetchImpl: () => Promise<Response>): Promise<ReplayAccessError[]> {
+    const options = {
+      endpoint: "https://c",
+      apiKey: SECRET,
+      sessionId: "s",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    };
+    const thrown = await Promise.all([
+      fetchSessionEvents(options).catch((err: unknown) => err),
+      collect(fetchSessionEventsStream(options)).catch((err: unknown) => err),
+    ]);
+    for (const err of thrown) {
+      expect(err).toBeInstanceOf(ReplayAccessError);
+      expect(err).toBeInstanceOf(Error);
+      expect(String(err) + String((err as Error).cause)).not.toContain(SECRET);
+    }
+    return thrown as ReplayAccessError[];
+  }
+
+  const retentionText = { error: "raw session retention is disabled" };
+  const rawText = { error: "api key not permitted to read raw session data" };
+  const refusals: [string, number, unknown, ReplayAccessReason][] = [
+    ["code unauthorized", 401, { code: "unauthorized", error: "x" }, "unauthorized"],
+    ["code token_invalid", 401, { code: "token_invalid", error: "x" }, "unauthorized"],
+    ["code token_expired", 401, { code: "token_expired", error: "x" }, "token_expired"],
+    ["code token_scope", 403, { code: "token_scope", error: "x" }, "token_scope"],
+    ["code missing_capability", 403, { code: "missing_capability" }, "missing_capability"],
+    ["code retention_off", 403, { code: "retention_off" }, "retention_off"],
+    ["an unknown code by its text", 403, { code: "new", ...retentionText }, "retention_off"],
+    ["missing key text", 401, { error: "missing api key" }, "unauthorized"],
+    ["invalid key text", 401, { error: "invalid api key" }, "unauthorized"],
+    ["retention text", 403, retentionText, "retention_off"],
+    ["raw capability text", 403, rawText, "missing_capability"],
+    [
+      "query capability text",
+      403,
+      { error: "api key not permitted to read" },
+      "missing_capability",
+    ],
+    ["a null body", 403, null, "unauthorized"],
+    ["a server error", 500, { code: "unauthorized" }, "network"],
+    ["a rate limit", 429, { error: "Too Many Requests" }, "network"],
+  ];
+  it.each(refusals)("maps %s", async (_name, status, body, reason) => {
+    const errors = await failures(async () => Response.json(body, { status }));
+    for (const err of errors) {
+      expect(err).toMatchObject({ name: "ReplayAccessError", reason, status });
+      expect(err.hint.length).toBeGreaterThan(0);
+      expect(err.message).toContain(String(status));
+      expect(err.message).toContain(err.hint);
+    }
+  });
+
+  it("maps a refusal without a JSON body", async () => {
+    const errors = await failures(async () => new Response("<h1>No</h1>", { status: 401 }));
+    for (const err of errors) expect(err.reason).toBe("unauthorized");
+  });
+
+  it("reports an unreachable collector without the runtime's message", async () => {
+    const errors = await failures(async () => {
+      throw new TypeError(`Headers.append: "${SECRET}" is an invalid header value.`);
+    });
+    for (const err of errors) {
+      expect(err.reason).toBe("network");
+      expect(err.status).toBeUndefined();
+    }
+  });
+
+  it.each(["application/x-ndjson", "application/json"])(
+    "reports a %s download that breaks off",
+    async (type) => {
+      const errors = await failures(async () => {
+        let sent = false;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent) controller.error(new TypeError("terminated"));
+            else controller.enqueue(new TextEncoder().encode(`${JSON.stringify(camera(100))}\n`));
+            sent = true;
+          },
+        });
+        return new Response(body, { headers: { "content-type": type } });
+      });
+      for (const err of errors) expect(err.reason).toBe("network");
+    },
+  );
+
+  it("stops the download when the reader leaves the loop", async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start: (c) => c.enqueue(new TextEncoder().encode(`${JSON.stringify(camera(100))}\n`)),
+      cancel,
+    });
+    const fetchImpl = async (): Promise<Response> =>
+      new Response(body, { headers: { "content-type": "application/x-ndjson" } });
+    for await (const event of fetchSessionEventsStream({
+      endpoint: "https://c",
+      apiKey: "k",
+      sessionId: "s",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    })) {
+      expect(event.ts).toBe(100);
+      break;
+    }
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("accepts an endpoint with a path or a trailing slash", async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse([]));
+    for (const endpoint of ["https://c/analytics", "https://c/analytics/"]) {
+      await fetchSessionEvents({
+        endpoint,
+        apiKey: "k",
+        sessionId: "s",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      expect(fetchImpl).toHaveBeenLastCalledWith(
+        "https://c/analytics/api/v1/sessions/s/events",
+        expect.anything(),
+      );
+    }
   });
 });

@@ -43,6 +43,22 @@ player.play(); // play / pause / seek(ms) / stop
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
 
+## Live source
+
+`createCollectorSource({ endpoint, sessionId, ...auth })` returns a `ReplaySource`: `backfill()`
+yields the stored events, `isLive()` reads one presence snapshot, and
+`follow(onEvents, { onStatus, onError })` delivers new events and returns a stop function. It
+needs no engine and no player (ADR 0058). `auth` is one of:
+
+- `apiKey`: development only. It exposes a `query:raw` key, which opens every session of the project.
+- `getHeaders`: the headers for a proxy on the host's backend, sent unchanged on every request.
+- `getToken`: a session-scoped token, sent as `Authorization: Bearer`. The collector doesn't accept
+  these yet.
+
+`follow()` delivers the whole session again whenever a connection could have skipped events, so
+`onEvents` must accept repeats. Access failures are `ReplayAccessError`s with a `reason` and a
+`hint`; `onError` is called only when the source has stopped retrying.
+
 ## Scene backdrop
 
 `loadSceneBackdrop(scene, source, options?)` from `@uptimizr/replay/babylon` loads an arbitrary
@@ -69,6 +85,7 @@ animations, so a backdrop can't take over the host's view.
   replays from the start, so playback stays deterministic — preserve this contract.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
+- Never put a key or token in an error message, or a session-scoped token in a URL.
 - Treat `@babylonjs/core` as an optional peer dependency.
 
 ## More

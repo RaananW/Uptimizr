@@ -1,0 +1,194 @@
+---
+title: Follow a live session
+description: Load a session and follow it while it is live with createCollectorSource from @uptimizr/replay, with reconnects, gap handling and typed errors.
+lastUpdated: 2026-12-07
+---
+
+`createCollectorSource` loads a session's events and then keeps delivering new ones while the visitor
+is still in your app. It handles the connection, reconnects and missed events. It needs no 3D engine,
+so you can feed a [replay driver](/docs/guides/replay/), a log or your own UI.
+
+:::caution
+Following a session needs the same access as replaying it: `ENABLE_RAW_SESSION_RETENTION=true` on the
+collector and an API key holding `query:raw`.
+:::
+
+## Example
+
+```bash
+npm install @uptimizr/replay @uptimizr/schema
+```
+
+This moves a three.js camera to where the visitor is, and keeps it there:
+
+```ts
+import type { AnyEvent } from "@uptimizr/schema";
+import { createCollectorSource, ReplayAccessError } from "@uptimizr/replay";
+import { createThreeReplayDriver } from "@uptimizr/replay/three";
+
+const driver = createThreeReplayDriver({ scene, camera });
+const source = createCollectorSource({
+  endpoint: "https://collect.example.com",
+  sessionId,
+  apiKey, // development only, see below
+});
+
+// Events can be delivered more than once, so apply only what is newer.
+let newest = -Infinity;
+function applyNew(events: readonly AnyEvent[]) {
+  const before = newest;
+  for (const event of events) {
+    if (event.ts <= before) continue;
+    driver.apply(event);
+    newest = Math.max(newest, event.ts);
+  }
+}
+
+try {
+  const recorded: AnyEvent[] = [];
+  for await (const event of source.backfill()) recorded.push(event);
+  applyNew(recorded);
+
+  if (await source.isLive()) {
+    const stop = source.follow(applyNew, {
+      onStatus: (status) => console.log("live:", status),
+      onError: (error) => console.error(error.reason, error.hint),
+    });
+    window.addEventListener("pagehide", stop);
+  }
+} catch (error) {
+  if (error instanceof ReplayAccessError) console.error(error.reason, error.hint);
+  else throw error;
+}
+```
+
+The SDK sends events every 5 seconds by default, so they arrive in bursts. Applying a burst at once, as
+above, jumps to the newest position. To show the movement in between, apply each event after a delay
+based on its `ts`.
+
+## What the source does
+
+| Method                     | What it does                                                                                                          |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `backfill()`               | Yields the events stored so far, oldest first.                                                                        |
+| `isLive()`                 | Resolves to whether the session sent an event recently (within the collector's `LIVE_WINDOW_MS`, 30 s by default).    |
+| `follow(onEvents, hooks?)` | Calls `onEvents` with each group of new events that arrives. Returns a function that stops it; nothing is delivered after that. |
+
+`follow()` checks every event against the event schema and skips those it doesn't know.
+
+### Missed events and repeats
+
+When a connection starts, the collector sends only the session's last 200 events, and none after a
+restart. Whenever events could be missing, `follow()` loads the whole session again and passes it to
+`onEvents`. Your callback must therefore accept events it already has.
+
+Read `backfill()` to the end before you call `follow()` on the same source. The source then knows what
+you hold. Without a backfill, `follow()` loads the session itself.
+
+### Status
+
+`onStatus` reports these values:
+
+| Status         | Meaning                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------- |
+| `connecting`   | Opening the first connection.                                                            |
+| `open`         | Connected.                                                                               |
+| `reconnecting` | The connection was lost. The source retries after 1 s, then 2 s, and so on up to 15 s.   |
+| `ended`        | The session is over, and all of its events have been delivered.                          |
+| `idle`         | The collector refused access, so the source stopped. `onError` follows with the reason.  |
+
+`ended` comes about 2 seconds after the visitor's `session_end`. A session can also stop without one,
+for example when a browser crashes. The source notices that only after it has connected or reconnected:
+if no event arrives for 90 seconds and the collector no longer lists the session as live, it reports
+`ended`.
+
+## Authentication
+
+### `apiKey`: development only
+
+`apiKey` is the quickest way to try this on your own machine. Don't ship it. Everyone who can open the
+page can read the key, and a `query:raw` key opens every session of the project, not only the one on
+screen.
+
+### `getHeaders`: through your own backend
+
+Outside development, keep the key on your server and point `endpoint` at a proxy there:
+
+```ts
+const source = createCollectorSource({
+  endpoint: "/replay-proxy",
+  sessionId,
+  getHeaders: async () => ({ "x-csrf-token": csrfToken }),
+});
+```
+
+The source sends exactly the headers you return and asks for them again before every request. Return
+`{}` if your cookies are enough. They are sent to your own origin automatically; for another origin,
+pass a `fetchImpl` that adds `credentials: "include"`:
+
+```ts
+fetchImpl: (url, init) => fetch(url, { ...init, credentials: "include" }),
+```
+
+Your proxy checks that this user may see this session, then forwards three `GET` routes to the collector:
+
+| Route                                      | Add on the server                               |
+| ------------------------------------------ | ----------------------------------------------- |
+| `/api/v1/sessions/:id/events?format=ndjson` | The header `x-api-key`                          |
+| `/api/v1/live/sessions/:id`                | `?token=` with a live token                     |
+| `/api/v1/live/presence`                    | `?token=` with a live token                     |
+
+- Get a live token from `POST /api/v1/live/token`, sent with `x-api-key`. It is valid for 15 minutes by
+  default and covers the whole project, so keep it on the server too.
+- The two live routes are event streams. Pass each chunk on as it arrives, without buffering, and close
+  the collector's stream when the browser disconnects.
+- Presence lists every live session of the project. Remove the others before you pass it on.
+- Pass the collector's status and JSON body on when it refuses, so that the source can tell you why.
+
+A third option, `getToken`, is meant for tokens limited to one session. The collector doesn't issue or
+accept those yet.
+
+## Errors
+
+`backfill()` and `isLive()` throw a `ReplayAccessError`, as do `fetchSessionEvents` and
+`fetchSessionEventsStream`. `follow()` passes it to `onError`, and only when retrying can't help.
+
+| `reason`             | Cause                                                          | `follow()` |
+| -------------------- | -------------------------------------------------------------- | ---------- |
+| `retention_off`      | `ENABLE_RAW_SESSION_RETENTION` is off on the collector.        | Stops      |
+| `missing_capability` | The key doesn't hold `query:raw`.                              | Stops      |
+| `unauthorized`       | The key or other credentials weren't accepted.                 | Stops      |
+| `token_scope`        | The token is for something else.                               | Stops      |
+| `token_expired`      | The token has expired.                                         | Retries with new credentials |
+| `network`            | No connection, or any other error status such as `500` or `503`. | Retries    |
+
+`error.hint` says how to fix it and `error.status` is the HTTP status, if there was a response. Neither
+they nor `error.message` contain a key or token.
+
+If your `getHeaders` fails, `follow()` tries again later. To make it stop instead, for example because
+the user signed out, throw `new ReplayAccessError("unauthorized")` from it.
+
+## Your own connection
+
+If your app already receives live events another way, such as over a WebSocket, pass a `transport`. The
+source uses it in place of its own live connection, and still validates the events and loads the session
+again after a gap:
+
+```ts
+import { createCollectorSource, type LiveTransport } from "@uptimizr/replay";
+
+const transport: LiveTransport = {
+  subscribe(sessionId, onEvent, hooks) {
+    const socket = new WebSocket(`wss://app.example.com/sessions/${encodeURIComponent(sessionId)}`);
+    socket.onopen = () => hooks?.onStatus?.("open");
+    socket.onmessage = (message) => onEvent(JSON.parse(message.data));
+    return () => socket.close();
+  },
+};
+
+const source = createCollectorSource({ endpoint, sessionId, getHeaders, transport });
+```
+
+Reconnecting is then up to the transport. Report `open` after every connection, including a
+reconnection, because that is when the source checks for missed events. Report `ended` if you know that
+the session is over. `backfill()` and `isLive()` still use `endpoint`.
