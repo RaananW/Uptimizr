@@ -44,7 +44,29 @@ plays back inside the scene it was recorded in.
 - **Body**: one or two sentences for someone who uses Uptimizr: what they can do now, and why it
   matters. Leave out implementation detail, and don't paste the commit message.
 
+## Check it
+
+```bash
+pnpm blog:notes:check                     # the format, the package names and the docs pages
+pnpm blog:notes:check --base origin/main  # also warns if your branch looks like it needs a note
+```
+
+CI runs both on every pull request. A malformed note fails; a missing one is only a warning, because
+whether a change is worth announcing is your call.
+
 ## What happens to the notes
+
+The maintainer drafts the "Shipped since last time" section with:
+
+```bash
+git fetch --tags
+pnpm blog:digest --since 2026-12-01 --out draft.md   # the date of the last post
+```
+
+The draft has every released note, grouped by `kind`, and the package versions released since that
+date. The command also prints changelog entries that have no note, and notes whose packages aren't
+released yet. `create-uptimizr` is published by hand, so a note that lists it waits until someone
+pushes its release tag (`create-uptimizr@<version>`).
 
 The pull request that publishes a blog post deletes the notes it used. Notes for changes that aren't
 released yet stay here for a later post.

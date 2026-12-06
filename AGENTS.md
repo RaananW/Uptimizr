@@ -142,7 +142,8 @@ complete.
   could have noticed, breaking change, deprecation) adds one `.blog-notes/<slug>.md`: its `kind`, the
   `packages` it ships in, the `docs` page(s) that explain it, and one or two sentences for blog
   readers. Refactors, CI, tests and docs-only changes need none. A note doesn't replace the changeset.
-  Format and example: [`.blog-notes/README.md`](./.blog-notes/README.md).
+  Format and example: [`.blog-notes/README.md`](./.blog-notes/README.md). `pnpm blog:notes:check` is the CI
+  gate for malformed notes; a missing one only warns. `pnpm blog:digest` drafts a post from the notes.
 - **Pull requests:** fill out every section of `.github/PULL_REQUEST_TEMPLATE.md` (Summary, Linked
   issue, Type of change, Checklist, AI-assisted contribution) and tick each checklist item
   honestly, flagging anything intentionally skipped. The `create-pr` skill reproduces the full gate

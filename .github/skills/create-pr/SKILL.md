@@ -18,17 +18,17 @@ record significant decisions as ADRs.
 The PR workflow (`.github/workflows/pr.yml`) has ten jobs; CodeQL runs separately
 (`.github/workflows/codeql.yml`). All must pass:
 
-| Gate (CI job)        | What it runs                                                                                               | Reproduce locally                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **checks**           | `pnpm format:check`, `pnpm gen:skills:check`, `pnpm audit --prod --audit-level=high`, `pnpm license-check` | same commands                                                                            |
-| **build**            | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm gen:docs:check`, `pnpm test`                            | same commands                                                                            |
-| **store-parity-\***  | parity suites against Postgres, SQL Server and ClickHouse service containers (three jobs)                  | `pnpm stack:up`, then `pnpm test:parity:postgres` / `:mssql` / `:clickhouse`             |
-| **e2e**              | `pnpm test:e2e` (Playwright)                                                                               | `pnpm --filter @uptimizr/example-playground test:e2e:install` once, then `pnpm test:e2e` |
-| **godot-export-e2e** | headless Godot Web export, then its Playwright spec                                                        | `pnpm godot:fetch && pnpm godot:export && pnpm test:e2e:godot`                           |
-| **changeset**        | requires a new `.changeset/*.md` (not README) added vs `main`                                              | `pnpm changeset` (or `--empty`)                                                          |
-| **scrub-gate**       | `bash scripts/scrub-gate.sh` — no reserved non-OSS tokens leak in                                          | `pnpm scrub-gate`                                                                        |
-| **secret-scan**      | `gitleaks detect` over the commits the PR adds (`base..HEAD`) — no secrets committed                       | `gitleaks detect --source . --log-opts="--all" --redact -v` (if installed)               |
-| **CodeQL**           | static security analysis of JS/TS                                                                          | covered by lint + a clean self-review                                                    |
+| Gate (CI job)        | What it runs                                                                                                                                             | Reproduce locally                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **checks**           | `pnpm format:check`, `pnpm gen:skills:check`, `pnpm audit --prod --audit-level=high`, `pnpm license-check`, `pnpm blog:notes:check`, `pnpm test:scripts` | same commands                                                                            |
+| **build**            | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm gen:docs:check`, `pnpm test`                                                                          | same commands                                                                            |
+| **store-parity-\***  | parity suites against Postgres, SQL Server and ClickHouse service containers (three jobs)                                                                | `pnpm stack:up`, then `pnpm test:parity:postgres` / `:mssql` / `:clickhouse`             |
+| **e2e**              | `pnpm test:e2e` (Playwright)                                                                                                                             | `pnpm --filter @uptimizr/example-playground test:e2e:install` once, then `pnpm test:e2e` |
+| **godot-export-e2e** | headless Godot Web export, then its Playwright spec                                                                                                      | `pnpm godot:fetch && pnpm godot:export && pnpm test:e2e:godot`                           |
+| **changeset**        | requires a new `.changeset/*.md` (not README) added vs `main`                                                                                            | `pnpm changeset` (or `--empty`)                                                          |
+| **scrub-gate**       | `bash scripts/scrub-gate.sh` — no reserved non-OSS tokens leak in                                                                                        | `pnpm scrub-gate`                                                                        |
+| **secret-scan**      | `gitleaks detect` over the commits the PR adds (`base..HEAD`) — no secrets committed                                                                     | `gitleaks detect --source . --log-opts="--all" --redact -v` (if installed)               |
+| **CodeQL**           | static security analysis of JS/TS                                                                                                                        | covered by lint + a clean self-review                                                    |
 
 ## 1. Confirm the branch and scope
 
@@ -87,6 +87,8 @@ pnpm format:check
 pnpm gen:skills:check
 pnpm audit --prod --audit-level=high
 pnpm license-check
+pnpm blog:notes:check
+pnpm test:scripts
 pnpm exec turbo run lint --ui=stream
 pnpm exec turbo run typecheck --ui=stream
 pnpm exec turbo run build --ui=stream
@@ -117,8 +119,9 @@ decision. Update packaged `AGENTS.md`/`llms.txt` if a publishable package's API 
 
 **Add a blog note** for any user-visible change: one `.blog-notes/<slug>.md` with its `kind`, the
 `packages` it ships in, the `docs` page(s) you just updated, and one or two sentences for blog
-readers (ADR 0059). `.blog-notes/README.md` has the format and says when to skip it. CI doesn't check
-for a missing note, so check it here. Like changesets, notes are covered by `format:check`.
+readers (ADR 0059). `.blog-notes/README.md` has the format and says when to skip it.
+`pnpm blog:notes:check --base origin/main` fails on a malformed note. It only warns about a missing
+one, so decide that here. Like changesets, notes are covered by `format:check`.
 
 ## 7. Self-review, commit, push
 
