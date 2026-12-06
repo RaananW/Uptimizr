@@ -147,7 +147,10 @@ redistribution-compatible.
 5. Every PR needs a changeset; CI fails without one. Run `pnpm changeset` if your change touches a
    publishable `@uptimizr/*` package, or `pnpm changeset --empty` if nothing is released, and commit
    the generated `.changeset/*.md` file — see [Releases & changelog](#releases--changelog).
-6. Keep PRs focused; describe the change and link related issues.
+6. A user-visible change also needs a **blog note**: a small file in `.blog-notes/` that links the docs
+   page and says in one or two sentences what users can do now. See
+   [`.blog-notes/README.md`](./.blog-notes/README.md) for the format and when to skip it.
+7. Keep PRs focused; describe the change and link related issues.
 
 ### AI-assisted contributions
 

@@ -36,7 +36,8 @@ ingestion/query collector, the dashboard, and an embedded DuckDB store.
 8. **Every feature reaches the docs.** Any new feature, option, event, endpoint, or user-visible
    improvement MUST be documented in the same change: update the public docs site
    (`oss/apps/docs`) and the SDK/API reference (`docs/integration.md`) where applicable. A feature
-   isn't done until it's documented.
+   isn't done until it's documented. The same change also adds a **blog note** (`.blog-notes/`) that
+   links its docs page. (ADR 0059)
 
 ## Repository map
 
@@ -137,6 +138,11 @@ complete.
 - **Changesets:** every PR needs a changeset (CI fails without one). Use `pnpm changeset` for a
   change to a publishable `@uptimizr/*` package — it drives the release/version bump — and
   `pnpm changeset --empty` when nothing is released.
+- **Blog notes:** every user-visible change (feature, option, event, endpoint, improvement, a fix users
+  could have noticed, breaking change, deprecation) adds one `.blog-notes/<slug>.md`: its `kind`, the
+  `packages` it ships in, the `docs` page(s) that explain it, and one or two sentences for blog
+  readers. Refactors, CI, tests and docs-only changes need none. A note doesn't replace the changeset.
+  Format and example: [`.blog-notes/README.md`](./.blog-notes/README.md).
 - **Pull requests:** fill out every section of `.github/PULL_REQUEST_TEMPLATE.md` (Summary, Linked
   issue, Type of change, Checklist, AI-assisted contribution) and tick each checklist item
   honestly, flagging anything intentionally skipped. The `create-pr` skill reproduces the full gate

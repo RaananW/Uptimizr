@@ -121,6 +121,8 @@ An issue is **done** only when all of the following hold — and the trail is re
 - Every acceptance-criteria checkbox in the issue is satisfied (tick them off).
 - Tests for the new behavior exist and the full validation gate is green.
 - Docs/ADRs updated where behavior or decisions changed.
+- A user-visible change has a blog note in `.blog-notes/` that links its docs page
+  (`.blog-notes/README.md`).
 - Change is committed with a Conventional-Commit message referencing the issue and pushed.
 - Post a closing comment on the issue summarizing **what** changed, the **commit/PR** that did it,
   **how it was tested** (which suites + gate result), and any **follow-ups** (as new issues, not
@@ -140,4 +142,5 @@ An issue is **done** only when all of the following hold — and the trail is re
 - [ ] `pnpm format:check` and `pnpm lint typecheck build test` all green
 - [ ] Conventional commit referencing the issue; pushed; PR opened; no `--no-verify`
 - [ ] Docs/ADRs and packaged `AGENTS.md`/`llms.txt` updated where needed
+- [ ] Blog note added (`.blog-notes/`) linking the docs page, or the change isn't user-visible
 - [ ] Closing comment posted (what / commit / how tested / follow-ups); issue closed
