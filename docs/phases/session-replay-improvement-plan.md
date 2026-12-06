@@ -293,6 +293,17 @@ as `CONTRIBUTING.md` describes.
 
 Fix any contract that fails for one of the two engines here, before step 4 copies it.
 
+Found while building the overlay (R5):
+
+- **Heat on long sessions (R6).** A rebuild costs about 5 ms for 5,000 points and 18 ms for 20,000, so
+  "heat so far" caps or merges its points.
+- **Right-handed Babylon scenes (R7).** With `useRightHandedSystem`, `@uptimizr/babylon` records
+  coordinates without the conversion ADR 0018 asks for, and the replay driver applies them without it.
+  The two cancel out, but the overlay converts as the ADR says and would mirror its marks. R7 fixes the
+  connector and the driver together, and decides what to do with sessions recorded before.
+- **Several Babylon cameras (R7).** The overlay follows `activeCameras[0]`, the driver `activeCamera`.
+  R7 passes the same camera to both.
+
 ### Step 4: the rest (four parallel PRs)
 
 | ID      | Stream            | Depends on | Done when                                                                                                                                                                                                                                                                    |
