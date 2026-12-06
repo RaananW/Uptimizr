@@ -58,7 +58,8 @@ player.on("complete", () => {}); // also "progress", "mode" and "append"
 ```
 
 Follow mode plays `liveDelayMs` (default 6000) behind the newest event, so the camera moves smoothly
-between the SDK's 5-second batches. The session completes once its `session_end` has played. See the
+between the SDK's 5-second batches. The session completes once its `session_end` has played. If it
+ended without one, after a crash for example, call `player.end()`. See the
 [replay guide](https://www.uptimizr.com/docs/guides/replay/) for the rules.
 
 ### Scene backdrop (load a `.glb` to re-drive over)

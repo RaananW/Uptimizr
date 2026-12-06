@@ -14,7 +14,7 @@
 
 - `ReplayPlayer` — `play` / `pause` / `seek(ms)` / `stop` / `setSpeed(n)` / `on(type, cb)`, driven by a
   pure `update(elapsedMs)`. With `{ live: true }` it follows a growing session: `append(events)`,
-  `goLive()`, `mode`, `canFollow`, and the `liveDelayMs` option (default 6000).
+  `goLive()`, `end()`, `mode`, `canFollow`, and the `liveDelayMs` option (default 6000).
 - `fetchSessionEvents(options)` — load an ordered session stream from the collector.
 - `createBabylonReplayDriver(options)` (subpath `./babylon`) — the Babylon engine driver.
 - `loadSceneBackdrop(scene, source, options?)` (subpaths `./babylon` and `./babylon-lite`) — load a

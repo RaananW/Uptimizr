@@ -43,6 +43,17 @@ describe("eventKey", () => {
     expect(distinct(inputs)).toBe(inputs.length);
   });
 
+  it("tells apart two hands and two touches on the same mesh", () => {
+    const ts = 3_500;
+    const moves = [
+      { type: "pointer_move", ts, source: "xr-controller", handedness: "left", hitMesh: "wall" },
+      { type: "pointer_move", ts, source: "xr-controller", handedness: "right", hitMesh: "wall" },
+      { type: "pointer_move", ts, source: "touch", sourceId: "1", hitMesh: "wall" },
+      { type: "pointer_move", ts, source: "touch", sourceId: "2", hitMesh: "wall" },
+    ];
+    expect(distinct(moves)).toBe(moves.length);
+  });
+
   it("matches the same event delivered twice", () => {
     const streamed = { type: "pointer_click", ts: 4_000, hitMesh: "box", screen: [0.5, 0.5] };
     const loaded = { ...streamed, visitorId: "v" };

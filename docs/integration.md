@@ -1184,7 +1184,8 @@ player.goLive(); // back to "follow"
 
 Follow mode plays `liveDelayMs` (default `6000`) behind the newest event, which hides the gaps between
 the SDK's 5-second batches. `player.mode` is `"follow"` or `"review"`. `player.canFollow` turns false, and
-`complete` fires, once the session's `session_end` has played. The
+`complete` fires, once the session's `session_end` has played. If you know the session is over but no
+`session_end` arrived, call `player.end()`. The
 [replay guide](../oss/apps/docs/src/content/docs/guides/replay.mdx) has the details.
 
 To replay **scene actors** (`node_transform`, ADR 0027), pass a `nodes` map from

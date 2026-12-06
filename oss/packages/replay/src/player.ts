@@ -40,7 +40,7 @@ export class ReplayPlayer implements ReplayController {
   private cursor = 0;
   /** Time zero: the first loaded event. Fixed from then on. */
   private baseTs = 0;
-  /** `ts` of the `session_end`, once it has arrived. */
+  /** `ts` at which a live session ends: its `session_end`, or the newest event at {@link end}. */
   private endTs = Infinity;
   /** How far the clock alone has grown the session (`liveDelayMs: 0`). */
   private grownMs = 0;
@@ -186,6 +186,15 @@ export class ReplayPlayer implements ReplayController {
     this.lastWall = this.env.now();
     // Never backward: a playhead already closer to the edge stays there.
     this.update(Math.max(this.elapsed, this.livePosition()));
+  }
+
+  end(): void {
+    if (!this.growing) return;
+    if (this.playing) this.advance();
+    const newest = this.events[this.events.length - 1];
+    this.endTs = Math.min(this.endTs, newest?.ts ?? this.baseTs);
+    // Nothing left to play, so no later frame or seek has to reach the end.
+    if (this.elapsed >= this.endTs - this.baseTs) this.update(this.elapsed);
   }
 
   append(events: readonly AnyEvent[]): void {

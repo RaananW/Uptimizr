@@ -79,6 +79,11 @@ export interface ReplayController extends ReplayHandle {
   append(events: readonly AnyEvent[]): void;
   /** Return to follow mode and play. Does nothing once {@link canFollow} is false. */
   goLive(): void;
+  /**
+   * Declare that the session is over although no `session_end` arrived, after a
+   * browser crash for example. Playback finishes the events it holds, then completes.
+   */
+  end(): void;
   /** Listen to a player event. Returns a function that stops listening. */
   on<K extends keyof ReplayEventMap>(type: K, cb: ReplayEventMap[K]): () => void;
 }

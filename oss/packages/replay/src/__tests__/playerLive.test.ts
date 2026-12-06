@@ -432,6 +432,57 @@ describe("the end of a live session", () => {
     expect(t.player.isPlaying).toBe(false);
     expect(t.applied()).toEqual([0, 1_000, 2_000, 2_500]);
   });
+
+  it("plays what it holds after end(), then completes once without a session_end", () => {
+    const t = setup(seconds(0, 10_000), { live: true });
+    t.player.play();
+    t.frame();
+    t.player.end();
+    expect(t.player.canFollow).toBe(true);
+    t.frame(5_999);
+    expect(t.complete).not.toHaveBeenCalled();
+
+    t.frame(1);
+    expect(t.applied().at(-1)).toBe(10_000);
+    expect(t.player.canFollow).toBe(false);
+    expect(t.modes).toEqual(["review"]);
+    t.player.end();
+    t.frame(1_000);
+    expect(t.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("completes at once when end() finds nothing left to play", () => {
+    const waiting = setup(seconds(0, 10_000), { live: true });
+    waiting.player.seek(10_000);
+    expect(waiting.complete).not.toHaveBeenCalled();
+    waiting.player.end();
+    expect(waiting.player.canFollow).toBe(false);
+    expect(waiting.complete).toHaveBeenCalledTimes(1);
+
+    const atEdge = setup(seconds(0, 10_000), { live: true, liveDelayMs: 0 });
+    atEdge.player.play();
+    atEdge.frame(3_000);
+    atEdge.player.end();
+    expect(atEdge.player.durationMs).toBe(10_000);
+    expect(atEdge.player.elapsedMs).toBe(10_000);
+    expect(atEdge.complete).toHaveBeenCalledTimes(1);
+
+    const empty = setup([], { live: true });
+    empty.player.play();
+    empty.player.end();
+    expect(empty.player.isPlaying).toBe(false);
+    expect(empty.player.canFollow).toBe(false);
+    expect(empty.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores end() on a recorded session", () => {
+    const t = setup(seconds(0, 2_000));
+    t.player.end();
+    expect(t.complete).not.toHaveBeenCalled();
+    t.player.play();
+    t.frame(2_000);
+    expect(t.complete).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("append", () => {

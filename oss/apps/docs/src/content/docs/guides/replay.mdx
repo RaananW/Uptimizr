@@ -144,7 +144,7 @@ player.on("mode", (mode) => {
   switches back and plays. Review also waits at the newest event instead of completing.
 - **The session ends** once its `session_end` event has played: `canFollow` turns false, the mode becomes
   `"review"` and `complete` fires. Without a `session_end`, after a browser crash for example, the player
-  keeps waiting.
+  keeps waiting. Call `end()` when you know the session is over: it plays the events it has, then completes.
 - **`append()`** accepts events in any order and drops the ones it already has, so you can pass
   overlapping batches. An event that arrives after playback has passed it is kept for later seeks, but
   not played out of order. The `append` listener receives only the new events.

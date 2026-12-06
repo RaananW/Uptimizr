@@ -42,7 +42,8 @@ player.play(); // play / pause / seek(ms) / stop / setSpeed(n) / on(type, cb)
 
 To follow a session that is still being recorded, pass `{ live: true }` and hand new events to
 `player.append(events)`. The playhead stays `liveDelayMs` (default 6000) behind the newest event;
-`pause()` and `seek()` switch to review, `goLive()` switches back.
+`pause()` and `seek()` switch to review, `goLive()` switches back. If the session is over but no
+`session_end` arrived, call `player.end()`; otherwise the player keeps waiting.
 
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
