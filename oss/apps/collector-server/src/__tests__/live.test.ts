@@ -260,6 +260,50 @@ describe("live SSE streams", () => {
     expect(ev.sessionId).toBe("s9");
   });
 
+  // The project stream spans every session, so full payloads need the same two
+  // gates as a single session's raw stream (ADR 0032 §3, ADR 0003, ADR 0051 §7).
+  it.each([
+    { retention: false, key: "valid-key", full: false },
+    { retention: false, key: "raw-key", full: false },
+    { retention: true, key: "valid-key", full: false },
+    { retention: true, key: "raw-key", full: true },
+  ])(
+    "project stream: retention $retention with $key sends full events: $full",
+    async ({ retention, key, full }) => {
+      const { base } = await listen({ ...baseConfig, enableRawSessionRetention: retention });
+      const minted = await fetch(`${base}/api/v1/live/token`, {
+        method: "POST",
+        headers: { "x-api-key": key },
+      });
+      const { token } = (await minted.json()) as { token: string };
+
+      const streamPromise = readSse(`${base}/api/v1/live/stream?token=${token}`, 1);
+      await new Promise((r) => setTimeout(r, 100));
+      const sent = {
+        ...sessionStart("s9"),
+        sceneId: "lobby",
+        url: "https://example.com/private",
+        pageMeta: { title: "Private page" },
+        user: { id: "user-1" },
+      };
+      await fetch(`${base}/api/v1/collect`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ schemaVersion: "1.0", events: [sent] }),
+      });
+
+      const { frames } = await streamPromise;
+      const received = JSON.parse(frames[0].data) as Record<string, unknown>;
+      const signal = { type: "session_start", sessionId: "s9", ts: sent.ts, sceneId: "lobby" };
+      if (full) {
+        expect(received).toMatchObject({ ...signal, url: sent.url, user: sent.user });
+        expect(received.visitorId).toEqual(expect.any(String));
+      } else {
+        expect(received).toEqual(signal);
+      }
+    },
+  );
+
   it("backfills and tails a session when retention is enabled", async () => {
     const { base } = await listen({ ...baseConfig, enableRawSessionRetention: true });
     const { token } = mintLiveToken(

@@ -1,7 +1,7 @@
 ---
 title: Query endpoints
 description: The collector's read API — sessions, heatmaps, mesh and performance aggregates, and replay.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-06
 ---
 
 All read endpoints take `x-api-key` and the [shared parameters](/docs/api/overview/). Reads are
@@ -790,6 +790,10 @@ for a token with `POST /api/v1/live/token`, which answers `{ token, expiresAt }`
 | ------ | ----------------------- | ------------------------------------------------------------------------------------------------------- | ---------------- |
 | `GET`  | `/api/v1/live/presence` | `event: presence` snapshots, on connect and on an interval. Not gated by `ENABLE_RAW_SESSION_RETENTION`.                 | `token`          |
 | `GET`  | `/api/v1/live/stream`   | `event: event` frames for every arriving event in the project. `types` is a comma-separated allow-list. | `token`, `types` |
+
+Without `ENABLE_RAW_SESSION_RETENTION` and a token minted by a `query:raw` key, each frame of
+`/api/v1/live/stream` carries only `type`, `sessionId`, `ts` and `sceneId`. With both, it carries the
+full event.
 
 A presence snapshot is `{ activeSessions, activeVisitors, sessions }`, where each roster row is
 `{ sessionId, sceneId, startedAt, lastSeen, activity }`.

@@ -1293,7 +1293,7 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
         operationId: "live_stream",
         summary: "Live project event stream (SSE)",
         description:
-          "Every event arriving for the project, as `event` events, optionally narrowed to a list of event types. Drives the dashboard's in-place updates. " +
+          "Every event arriving for the project, as `event` events, optionally narrowed to a list of event types. Drives the dashboard's in-place updates. Each carries only `type`, `sessionId`, `ts` and `sceneId`, unless the collector runs with `ENABLE_RAW_SESSION_RETENTION` and the key that minted the token holds `query:raw`; then it is the full event. " +
           tokenAuth,
         tags: ["live"],
         security: [],

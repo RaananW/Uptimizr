@@ -1963,6 +1963,10 @@ token is `401`, and a stream past `LIVE_MAX_CONNECTIONS` (default `200`) is `503
 | `GET`  | `/api/v1/live/stream`       | `event: event` frames for every arriving event in the project. `types` is a comma-separated allow-list.                     |
 | `GET`  | `/api/v1/live/sessions/:id` | The per-session tail. Needs `ENABLE_RAW_SESSION_RETENTION` and a token minted by a `query:raw` key.                         |
 
+Without `ENABLE_RAW_SESSION_RETENTION` and a token minted by a `query:raw` key, each frame of
+`/api/v1/live/stream` carries only `type`, `sessionId`, `ts` and `sceneId`. With both, it carries the
+full event.
+
 Their other settings are `LIVE_WINDOW_MS` (`30000`), `LIVE_TOKEN_SECRET` (defaults to
 `VISITOR_HASH_SECRET`; set a value of its own in production), `LIVE_TOKEN_TTL_MS` (`900000`) and
 `LIVE_PRESENCE_INTERVAL_MS` (`2000`).

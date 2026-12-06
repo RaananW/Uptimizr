@@ -1,6 +1,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
+import type { AnyEvent } from "@uptimizr/schema";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
 import type { LiveBus } from "../liveBus.js";
@@ -96,6 +97,22 @@ function openSse(
   return { send, comment };
 }
 
+/** Whether this token may read raw events: both halves of the gate (ADR 0003 / ADR 0051 §7). */
+function mayReadRaw(claims: LiveTokenClaims, config: CollectorConfig): boolean {
+  return config.enableRawSessionRetention && claims.capabilities.includes("query:raw");
+}
+
+/**
+ * What the project stream sends to a reader without raw access: that something
+ * happened, when, and in which session and scene. Enough for the dashboard's
+ * feed and refreshes. An allow-list, so a new event field can't widen it.
+ */
+function toActivitySignal(
+  event: AnyEvent,
+): Pick<AnyEvent, "type" | "sessionId" | "ts" | "sceneId"> {
+  return { type: event.type, sessionId: event.sessionId, ts: event.ts, sceneId: event.sceneId };
+}
+
 /**
  * Live SSE endpoints (ADR 0032 §3): presence (aggregate, always on), the
  * project firehose (drives live dashboard updates), and the per-session
@@ -152,8 +169,8 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   });
 
   // Project firehose: every arriving event (optionally filtered by type). Drives
-  // the dashboard's in-place panel/feed updates (ADR §3). Payloads carry no more
-  // than the aggregate read API already exposes unless raw retention is on.
+  // the dashboard's in-place panel/feed updates (ADR §3). Full payloads need the
+  // same two gates as one session's raw stream; other readers get a signal.
   r.get("/api/v1/live/stream", { schema: { querystring: streamQuery } }, (req, reply) => {
     const claims = authLiveToken(req, reply, config);
     if (!claims) return;
@@ -170,11 +187,14 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
       : undefined;
 
     const { send, comment } = openSse(req, reply, config);
+    const raw = mayReadRaw(claims, config);
     const sub = liveBus.subscribe({ projectId, types });
     const heartbeat = setInterval(() => comment("ping"), HEARTBEAT_MS);
 
     const pump = async (): Promise<void> => {
-      for await (const event of sub) send(JSON.stringify(event), "event");
+      for await (const event of sub) {
+        send(JSON.stringify(raw ? event : toActivitySignal(event)), "event");
+      }
     };
     void pump();
 
