@@ -58,6 +58,11 @@ Engine adapters are just collectors that translate engine events into `@uptimizr
 - Respect privacy: never set or persist a client identifier; honor `disabled` / Do-Not-Track.
 - Use `beforeSend` for filtering/redaction; use a custom `transport` for delivery changes.
 - New instrumentation = a new collector, not a core modification.
+- When the app itself drives the camera (a session replay, a cutscene), call `client.pause()` before and
+  `client.resume()` after, so it isn't recorded as the visitor. Don't `stop()` for that: it ends the
+  session.
+- `resume()` calls a collector's `start(ctx)` again (`ctx.resumed` is `true`). Keep per-run state inside
+  `start`; return `pause()` next to `stop()` only if something it created must outlive a pause.
 - `registerRegions(sceneId, regions, { endpoint, apiKey })` declares a scene's named regions
   (the scene registry, not capture). It **replaces** the scene's set and is an authenticated
   write needing an **`annotate`**-capable key (a `query`-only key gets `403`) — never emit the

@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppBase, Entity } from "playcanvas";
-import type { AggregatorConfig, CollectorContext, EventInput, Snapshot } from "@uptimizr/sdk-core";
-import { createAggregator } from "@uptimizr/sdk-core";
+import type { AnyEvent } from "@uptimizr/schema";
+import type {
+  AggregatorConfig,
+  Collector,
+  CollectorContext,
+  EventInput,
+  Snapshot,
+} from "@uptimizr/sdk-core";
+import { createAggregator, UptimizrClient } from "@uptimizr/sdk-core";
 import { playcanvasCollector } from "../collector.js";
 import type { RaycastProbe } from "../raycast.js";
 
@@ -1507,5 +1514,71 @@ describe("playcanvasCollector — skeleton bones / node_transform (ADR 0027 Tier
       if (prevWin === undefined) delete (globalThis as { window?: unknown }).window;
       else (globalThis as { window?: unknown }).window = prevWin;
     }
+  });
+});
+
+/** A real client around the collector, so `pause()` goes through sdk-core. */
+function pausableClient(collector: Collector) {
+  const sent: AnyEvent[] = [];
+  const client = new UptimizrClient({
+    projectId: "p1",
+    endpoint: "https://collect.example.com",
+    flushIntervalMs: 0,
+    transport: {
+      send: async (batch) => {
+        sent.push(...batch.events);
+        return true;
+      },
+    },
+  }).use(collector);
+  return { client, ofType: (type: string) => sent.filter((e) => e.type === type) };
+}
+
+describe("playcanvasCollector across client.pause() and resume()", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("drops open measurements, asset loads included, and detaches while paused", async () => {
+    const canvas = makeCanvas();
+    const app = makeApp(canvas, { nodes: [makeMesh("hero", [-1, -1, -11], [1, 1, -9])] });
+    const pos: [number, number, number] = [0, 0, 0];
+    let under: string | undefined = "hero";
+    const { client, ofType } = pausableClient(
+      playcanvasCollector({
+        app,
+        camera: makeCamera({ pos }),
+        capture: { hoverDwell: true, meshVisibility: true },
+        meshVisibility: { windowMs: 5000 },
+        raycast: () => (under ? { point: [0, 0, 0], name: under } : undefined),
+      }),
+    );
+    client.start();
+    const at = { clientX: 400, clientY: 300, pointerType: "mouse" };
+    canvas.dispatch("pointermove", at);
+    under = undefined; // a press on the hovered mesh would end the hover as an action
+    canvas.dispatch("pointerdown", at);
+    app.assets.fire("load:start", { id: 1, name: "slow.glb" });
+    vi.advanceTimersByTime(900);
+    app.frame();
+
+    client.pause();
+    expect(app.frameendCount()).toBe(0);
+    expect(canvas.count("pointermove")).toBe(0);
+    pos[0] = 1; // far enough for the drag to count as a gesture
+    vi.advanceTimersByTime(60_000);
+    client.resume();
+    expect(app.frameendCount()).toBe(1);
+
+    app.assets.fire("load", { id: 1, name: "slow.glb" });
+    canvas.dispatch("pointerup", at);
+    canvas.dispatch("pointermove", at);
+    vi.advanceTimersByTime(16);
+    app.frame();
+    await client.stop();
+
+    expect(ofType("hover_dwell")).toEqual([]);
+    expect(ofType("camera_gesture")).toEqual([]);
+    expect(ofType("asset_load")).toEqual([]);
+    expect(ofType("mesh_visibility")).toMatchObject([{ mesh: "hero", visibleMs: 16 }]);
   });
 });

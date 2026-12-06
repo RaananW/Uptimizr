@@ -606,8 +606,8 @@ export interface LiteCollectorOptions {
  * ## Babylon Lite adaptations (vs. the `@babylonjs/core` connector)
  * - **Functional/data-oriented:** Lite has no `Scene` class with observables.
  *   The per-frame hook is the free function `onBeforeRender(scene, cb)` — which
- *   returns `void` (no unsubscribe handle), so the callback body is guarded by a
- *   `disposed` flag instead of being removed.
+ *   returns `void` (no unsubscribe handle), so the collector installs one hook and
+ *   gives it no listener after `stop()` instead of removing it.
  * - **Pointer/picking:** Lite surfaces no pointer observable and picking is
  *   **async, GPU-based** (`createGpuPicker` + `await pickAsync`). DOM listeners
  *   are attached to the host canvas and hits are resolved asynchronously; late
@@ -710,6 +710,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
 
   // The per-frame hook registration (Lite's `onBeforeRender` by default).
   const installFrameHook = options.frameHook ?? onBeforeRender;
+  // Lite cannot remove a frame hook, so install one for the collector's lifetime:
+  // `start()` runs again after every `client.pause()`.
+  const frameListeners = new Set<(deltaMs: number) => void>();
+  let frameHookInstalled = false;
 
   return {
     name: "babylon-lite",
@@ -731,7 +735,6 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       // Run-once-on-stop hooks (trailing flushes for windowed/episodic captures).
       const stopCallbacks: Array<() => void> = [];
       let disposed = false;
-      let frameHookInstalled = false;
 
       let lastPointerMove = 0;
       let lastPose: CameraPose | undefined;
@@ -747,20 +750,22 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       // Smoothed instantaneous FPS, fed from Lite's per-frame `deltaMs`.
       let smoothedFps: number | undefined;
 
+      const onFrame = (deltaMs: number) => {
+        // Exponential moving average of FPS (deltaMs is ms/frame).
+        if (deltaMs > 0) {
+          const inst = 1000 / deltaMs;
+          smoothedFps = smoothedFps === undefined ? inst : smoothedFps * 0.8 + inst * 0.2;
+        }
+        for (const cb of frameCallbacks) cb(deltaMs);
+      };
       // Install Lite's per-frame hook lazily — only when a "frame"-cadence channel
-      // or the FPS estimator needs it. It returns void (no unsubscribe), so the
-      // callback is guarded by `disposed` and simply no-ops after stop.
+      // or the FPS estimator needs it. After stop it has no listener left to call.
       const ensureFrameHook = () => {
+        frameListeners.add(onFrame);
         if (frameHookInstalled) return;
         frameHookInstalled = true;
         installFrameHook(scene, (deltaMs: number) => {
-          if (disposed) return;
-          // Exponential moving average of FPS (deltaMs is ms/frame).
-          if (deltaMs > 0) {
-            const inst = 1000 / deltaMs;
-            smoothedFps = smoothedFps === undefined ? inst : smoothedFps * 0.8 + inst * 0.2;
-          }
-          for (const cb of frameCallbacks) cb(deltaMs);
+          for (const listener of frameListeners) listener(deltaMs);
         });
       };
 
@@ -1335,6 +1340,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           disposed = true;
           for (const t of timers) clearInterval(t);
           timers.length = 0;
+          frameListeners.delete(onFrame);
           frameCallbacks.length = 0;
           for (const l of domListeners) canvasView.removeEventListener(l.type, l.handler);
           domListeners.length = 0;

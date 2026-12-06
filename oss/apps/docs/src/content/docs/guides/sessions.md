@@ -1,7 +1,7 @@
 ---
 title: Sessions & lifecycle
-description: How sessions start and end, the browser/engine lifecycle events captured, opt-in error capture, and anonymized session context.
-lastUpdated: 2026-11-06
+description: How sessions start, pause and end, the browser/engine lifecycle events captured, opt-in error capture, and anonymized session context.
+lastUpdated: 2026-12-07
 ---
 
 A **session** is one continuous visit to your 3D experience. It is the unit of replay and the key every
@@ -27,6 +27,42 @@ await client.stop("manual");
 `reason` is one of `"manual"` | `"hidden"` | `"unload"` | `"timeout"` (default `"manual"`) and is
 recorded on `session_end` alongside `durationMs`. After `stop` the client emits nothing further; call
 `trackScene` again to begin a new session.
+
+## Pause and resume
+
+The client keeps recording whoever moves the camera. If your app takes over, to replay a recorded
+session in the same scene or to run a cutscene, pause capture so that isn't recorded as the
+visitor's own movement:
+
+```ts
+client.pause();
+await playCutscene();
+client.resume();
+```
+
+While paused (`client.isPaused` is `true`):
+
+- Nothing is recorded, including `track()` calls and errors, and nothing is kept to send later. Events
+  queued before the pause are still sent.
+- Measurements that were under way, such as a hover or a drag, are dropped rather than finished with
+  the paused time included.
+- `setScene()` takes effect, and `resume()` emits one `scene_change` if the scene is then a different
+  one. A changed window size is reported the same way, as one `viewport_resize`.
+- The session stays open, and the paused time counts towards its `durationMs`. `stop()` and closing
+  the tab still send `session_end`.
+
+One `resume()` ends the pause, however many times `pause()` was called. Pausing before
+`client.start()` sends `session_start` and holds everything else until `resume()`.
+
+Where to find the client:
+
+| You use                                    | Call                                                                                                        |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `trackScene`, from npm or a `<script>` tag | `pause()` on the client it returns (`const client = Uptimizr.trackScene(...)` with a script tag)            |
+| react-three-fiber                          | `clientRef.current?.pause()`, with the ref from [`useUptimizr()`](/docs/connectors/r3f/#hook)               |
+| Unity, Godot, Unreal or another web export | `pause()` on the `client` in `{ client, bridge }`. The bridge stays valid; its samples are ignored          |
+| The `<a-scene uptimizr>` component         | The component doesn't expose its client. Use `trackScene` from [`@uptimizr/three`](/docs/connectors/three/) |
+| Your own `UptimizrClient`                  | `client.pause()`. See [custom collectors](/docs/connectors/sdk-core/#custom-collectors) if you wrote any    |
 
 ## Engine & browser lifecycle events
 
