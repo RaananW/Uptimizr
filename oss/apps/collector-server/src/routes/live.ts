@@ -5,7 +5,12 @@ import { LIMITS, type AnyEvent } from "@uptimizr/schema";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
 import type { LiveBus, PresenceSnapshot } from "../liveBus.js";
-import { mintLiveToken, mintSessionToken, type LiveTokenClaims } from "../liveToken.js";
+import {
+  mintLiveToken,
+  mintSessionToken,
+  type LiveTokenClaims,
+  type SessionTokenClaims,
+} from "../liveToken.js";
 import {
   allowRaw,
   bearerToken,
@@ -14,7 +19,12 @@ import {
   requireCapability,
   requireProjectToken,
 } from "../auth.js";
-import { createConnectionLimiter, type ConnectionLimiter } from "../connectionLimiter.js";
+import {
+  createConnectionLimiter,
+  createSessionBudget,
+  type ConnectionLimiter,
+} from "../connectionLimiter.js";
+import { openSse, type SseStream } from "../sse.js";
 
 interface Options {
   store: CollectorStore;
@@ -37,11 +47,19 @@ const streamQuery = tokenQuery.extend({
 });
 
 /**
- * Body of the token exchange. Strict, so a misspelled `sessionId` is a 400 and
- * never a token for the whole project.
+ * Body of the token exchange: none for a project token, or the session to read.
+ * A body must name its session, so a misspelled or undefined `sessionId`, which
+ * `JSON.stringify` drops, is a 400 and never a token for the whole project.
  */
 const tokenBody = z
-  .strictObject({ sessionId: z.string().min(1).max(LIMITS.maxSessionIdLength).optional() })
+  .strictObject({
+    sessionId: z
+      .string()
+      .min(1)
+      .max(LIMITS.maxSessionIdLength)
+      // SQL Server ignores trailing spaces, so "a " would read session "a".
+      .refine((id) => id === id.trimEnd(), "must not end with whitespace"),
+  })
   .nullish();
 
 /**
@@ -59,50 +77,6 @@ export function sseToken(
 function onlySession(snapshot: PresenceSnapshot, sessionId: string): PresenceSnapshot {
   const sessions = snapshot.sessions.filter((s) => s.sessionId === sessionId);
   return { activeSessions: sessions.length, activeVisitors: sessions.length, sessions };
-}
-
-/**
- * Reflect an allowed request `Origin` for a raw (hijacked) SSE response. The CORS
- * plugin sets `Access-Control-Allow-Origin` via `reply.header`, but SSE bypasses
- * Fastify's send path (`reply.raw.writeHead` + `reply.hijack`), so those headers
- * are never flushed. Without this, a cross-origin `EventSource` (e.g. the
- * dashboard on a different origin than the collector) is blocked by the browser.
- */
-function sseCorsHeaders(request: FastifyRequest, config: CollectorConfig): Record<string, string> {
-  const origin = request.headers.origin;
-  if (typeof origin === "string" && config.corsOrigins.includes(origin)) {
-    return { "access-control-allow-origin": origin, vary: "Origin" };
-  }
-  return {};
-}
-
-/** Open an SSE response on the raw socket. Returns a writer + a teardown hook. */
-function openSse(
-  request: FastifyRequest,
-  reply: FastifyReply,
-  config: CollectorConfig,
-): { send: (data: string, event?: string) => void; comment: (text: string) => void } {
-  reply.raw.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    connection: "keep-alive",
-    "x-accel-buffering": "no",
-    ...sseCorsHeaders(request, config),
-  });
-  // Defeat proxy buffering and prompt the browser to open the stream.
-  reply.raw.write(": connected\n\n");
-  reply.hijack();
-
-  const send = (data: string, event?: string): void => {
-    if (reply.raw.writableEnded) return;
-    if (event) reply.raw.write(`event: ${event}\n`);
-    reply.raw.write(`data: ${data}\n\n`);
-  };
-  const comment = (text: string): void => {
-    if (!reply.raw.writableEnded) reply.raw.write(`: ${text}\n\n`);
-  };
-  void request;
-  return { send, comment };
 }
 
 /** Whether this token may read raw events: both halves of the gate (ADR 0003 / ADR 0051 §7). */
@@ -131,14 +105,32 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   const { store, config, liveBus } = options;
   const r = app.withTypeProvider<ZodTypeProvider>();
   const connections = options.connections ?? createConnectionLimiter(config.liveMaxConnections);
+  const sessionConnections = createSessionBudget(connections.max);
 
-  /** Reserve a live connection slot, or send 503 when at capacity (ADR §6). */
-  function acquireSlot(reply: FastifyReply): boolean {
-    if (!connections.acquire()) {
+  /**
+   * Open a stream, or send 503 when at capacity (ADR §6). Pass the claims of a
+   * session token: those are for visitors' browsers, so they share a smaller
+   * budget, and their streams end when the token does.
+   */
+  function openStream(
+    req: FastifyRequest,
+    reply: FastifyReply,
+    session: SessionTokenClaims | null,
+  ): SseStream | null {
+    const budgetKey = session && JSON.stringify([session.projectId, session.sessionId]);
+    if ((budgetKey !== null && !sessionConnections.hasRoom(budgetKey)) || !connections.acquire()) {
       void reply.code(503).send({ error: "live connection limit reached" });
-      return false;
+      return null;
     }
-    return true;
+    if (budgetKey !== null) sessionConnections.add(budgetKey);
+
+    const stream = openSse(req, reply, config);
+    stream.onClose(() => {
+      connections.release();
+      if (budgetKey !== null) sessionConnections.remove(budgetKey);
+    });
+    if (session) stream.endAt(session.expiresAt);
+    return stream;
   }
 
   // Server-to-server: exchange an API key for a short-lived live token (ADR §7).
@@ -153,6 +145,7 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   r.post("/api/v1/live/token", { schema: { body: tokenBody } }, async (req, reply) => {
     const resolved = await requireCapability(req, reply, store, "query");
     if (!resolved) return reply;
+    reply.header("cache-control", "no-store");
     const sessionId = req.body?.sessionId;
     if (sessionId !== undefined) {
       // Reads made with the token carry no key, so the mint is what is audited.
@@ -181,22 +174,19 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
     const claims = requireAnyToken(reply, config, sseToken(req));
     if (!claims) return;
     const projectId = claims.projectId;
-    if (!acquireSlot(reply)) return;
+    const stream = openStream(req, reply, claims.kind === "session" ? claims : null);
+    if (!stream) return;
 
-    const { send } = openSse(req, reply, config);
     const push = (): void => {
       const snapshot = liveBus.presence(projectId);
       const visible =
         claims.kind === "session" ? onlySession(snapshot, claims.sessionId) : snapshot;
-      send(JSON.stringify(visible), "presence");
+      stream.post(JSON.stringify(visible), "presence");
     };
     push();
     const timer = setInterval(push, config.livePresenceIntervalMs);
 
-    req.raw.on("close", () => {
-      clearInterval(timer);
-      connections.release();
-    });
+    stream.onClose(() => clearInterval(timer));
   });
 
   // Project firehose: every arriving event (optionally filtered by type). Drives
@@ -206,7 +196,8 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
     const claims = requireProjectToken(reply, config, sseToken(req));
     if (!claims) return;
     const projectId = claims.projectId;
-    if (!acquireSlot(reply)) return;
+    const stream = openStream(req, reply, null);
+    if (!stream) return;
 
     const types = req.query.types
       ? new Set(
@@ -217,22 +208,20 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
         )
       : undefined;
 
-    const { send, comment } = openSse(req, reply, config);
     const raw = mayReadRaw(claims, config);
     const sub = liveBus.subscribe({ projectId, types });
-    const heartbeat = setInterval(() => comment("ping"), HEARTBEAT_MS);
+    const heartbeat = setInterval(() => stream.comment("ping"), HEARTBEAT_MS);
 
     const pump = async (): Promise<void> => {
       for await (const event of sub) {
-        send(JSON.stringify(raw ? event : toActivitySignal(event)), "event");
+        await stream.send(JSON.stringify(raw ? event : toActivitySignal(event)), "event");
       }
     };
     void pump();
 
-    req.raw.on("close", () => {
+    stream.onClose(() => {
       clearInterval(heartbeat);
       sub.close();
-      connections.release();
     });
   });
 
@@ -258,25 +247,22 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
       ) {
         return;
       }
-      if (!acquireSlot(reply)) return;
+      const stream = openStream(req, reply, claims.kind === "session" ? claims : null);
+      if (!stream) return;
 
-      const { send, comment } = openSse(req, reply, config);
       const sub = liveBus.subscribe({ projectId, sessionId });
+      const recent = liveBus.recentForSession(projectId, sessionId);
 
-      for (const event of liveBus.recentForSession(projectId, sessionId)) {
-        send(JSON.stringify(event), "event");
-      }
-
-      const heartbeat = setInterval(() => comment("ping"), HEARTBEAT_MS);
+      const heartbeat = setInterval(() => stream.comment("ping"), HEARTBEAT_MS);
       const pump = async (): Promise<void> => {
-        for await (const event of sub) send(JSON.stringify(event), "event");
+        for (const event of recent) await stream.send(JSON.stringify(event), "event");
+        for await (const event of sub) await stream.send(JSON.stringify(event), "event");
       };
       void pump();
 
-      req.raw.on("close", () => {
+      stream.onClose(() => {
         clearInterval(heartbeat);
         sub.close();
-        connections.release();
       });
     },
   );

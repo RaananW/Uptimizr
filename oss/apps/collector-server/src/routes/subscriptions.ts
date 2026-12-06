@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import {
@@ -15,6 +15,7 @@ import type { CollectorStore } from "../store.js";
 import { requireCapability, requireProjectToken } from "../auth.js";
 import { sseToken } from "./live.js";
 import { createConnectionLimiter, type ConnectionLimiter } from "../connectionLimiter.js";
+import { openSse } from "../sse.js";
 import { thresholdColumnFor } from "../subscriptions/evaluate.js";
 import { checkWebhookUrl, webhookTargetOf } from "../subscriptions/delivery.js";
 import type { SubscriptionScheduler } from "../subscriptions/scheduler.js";
@@ -179,39 +180,6 @@ function checkDelivery(
   return "refused" in checked ? checked.refused : null;
 }
 
-/** Open an SSE response on the raw socket (mirrors `routes/live.ts`). */
-function openSse(
-  request: FastifyRequest,
-  reply: FastifyReply,
-  config: CollectorConfig,
-): { send: (data: string, event?: string) => void; comment: (text: string) => void } {
-  const origin = request.headers.origin;
-  const cors =
-    typeof origin === "string" && config.corsOrigins.includes(origin)
-      ? { "access-control-allow-origin": origin, vary: "Origin" }
-      : {};
-  reply.raw.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    connection: "keep-alive",
-    "x-accel-buffering": "no",
-    ...cors,
-  });
-  reply.raw.write(": connected\n\n");
-  reply.hijack();
-
-  return {
-    send: (data, event) => {
-      if (reply.raw.writableEnded) return;
-      if (event) reply.raw.write(`event: ${event}\n`);
-      reply.raw.write(`data: ${data}\n\n`);
-    },
-    comment: (text) => {
-      if (!reply.raw.writableEnded) reply.raw.write(`: ${text}\n\n`);
-    },
-  };
-}
-
 export const subscriptionRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   const { store, config, scheduler, stream } = options;
   const r = app.withTypeProvider<ZodTypeProvider>();
@@ -243,15 +211,15 @@ export const subscriptionRoutes: FastifyPluginAsync<Options> = async (app, optio
       return;
     }
 
-    const { send, comment } = openSse(req, reply, config);
+    const sse = openSse(req, reply, config);
     const unsubscribe = stream.subscribe(
       { projectId: claims.projectId, subscriptionId: req.query.id },
-      (message) => send(JSON.stringify(message), "subscription"),
+      (message) => sse.post(JSON.stringify(message), "subscription"),
     );
-    const heartbeat = setInterval(() => comment("ping"), HEARTBEAT_MS);
+    const heartbeat = setInterval(() => sse.comment("ping"), HEARTBEAT_MS);
     heartbeat.unref?.();
 
-    req.raw.on("close", () => {
+    sse.onClose(() => {
       clearInterval(heartbeat);
       unsubscribe();
       connections.release();

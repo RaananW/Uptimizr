@@ -173,19 +173,68 @@ describe("minting a session token", () => {
       { sessionID: "s1" },
       { sessionId: "x".repeat(129) },
       ["s1"],
+      { sessionId: "s1 " },
+      {}, // what JSON.stringify makes of an undefined sessionId
     ]) {
       const res = await mint(app, "raw-key", payload);
       expect(res.statusCode, JSON.stringify(payload)).toBe(400);
     }
   });
 
-  it("still mints a project token without a body, and with an empty one", async () => {
+  it("still mints a project token without a body", async () => {
     const { app } = await boot();
-    for (const payload of [undefined, {}]) {
-      const res = await mint(app, "query-key", payload);
-      expect(res.statusCode).toBe(200);
-      expect(Object.keys(res.json() as object).sort()).toEqual(["expiresAt", "token"]);
+    const res = await mint(app, "query-key");
+    expect(res.statusCode).toBe(200);
+    expect(Object.keys(res.json() as object).sort()).toEqual(["expiresAt", "token"]);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+});
+
+describe("streams opened with a session token", () => {
+  let clients = new AbortController();
+  afterEach(() => {
+    clients.abort();
+    clients = new AbortController();
+  });
+  const open = (base: string, path: string, token: string) =>
+    fetch(`${base}/api/v1/live/${path}`, { headers: bearer(token), signal: clients.signal });
+
+  it("end when the token expires, and give their place back", async () => {
+    const { base } = await boot({ liveMaxConnections: 2 });
+    for (const path of ["sessions/s1", "presence"]) {
+      const started = Date.now();
+      const streams = await Promise.all([
+        open(base, path, sessionToken("s1", 300)),
+        open(base, path, sessionToken("s1", 300)),
+      ]);
+      expect(streams.map((res) => res.status)).toEqual([200, 200]);
+      await Promise.all(streams.map((res) => res.text())); // resolves at the end of the stream
+      expect(Date.now() - started).toBeLessThan(5_000);
     }
+  });
+
+  it("stay open when the token lives longer than a timer can count", async () => {
+    const { base } = await boot();
+    const res = await open(base, "sessions/s1", sessionToken("s1", 2 ** 33));
+    const ended = res.text().then(
+      () => true,
+      () => true,
+    );
+    const waited = new Promise((resolve) => setTimeout(() => resolve(false), 200));
+    expect(await Promise.race([ended, waited])).toBe(false);
+  });
+
+  it("are limited per session, and leave room for the dashboard", async () => {
+    const { base } = await boot({ liveMaxConnections: 40 });
+    const count = async (id: string, n: number): Promise<number> => {
+      const all = await Promise.all(
+        Array.from({ length: n }, () => open(base, `sessions/${id}`, sessionToken(id))),
+      );
+      return all.filter((res) => res.status === 200).length;
+    };
+    expect(await count("s1", 25)).toBe(20);
+    expect(await count("s2", 25)).toBe(10); // 30 of the 40 in total
+    expect((await open(base, "stream", projectToken())).status).toBe(200);
   });
 });
 
@@ -196,6 +245,7 @@ describe("GET /api/v1/sessions/:id/events", () => {
     const { app, reads } = await boot();
     const json = await app.inject({ url, headers: bearer(sessionToken()) });
     expect(json.json()).toEqual([event("s1")]);
+    expect(json.headers["cache-control"]).toBe("private, no-store");
     const ndjson = await app.inject({
       url: `${url}?format=ndjson`,
       headers: bearer(sessionToken()),

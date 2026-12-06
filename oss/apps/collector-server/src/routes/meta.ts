@@ -1250,7 +1250,7 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
         summary: "Exchange an API key for a live token",
         description:
           "Server-to-server: mints a short-lived token for the live streams, because a browser `EventSource` cannot send `x-api-key`. The token carries the key's project and its whole capability set, so the per-session follow can still enforce `query:raw`. Requires the `query` capability.\n\n" +
-          "With a `sessionId` in the body, the token reads that session only: its events, its live tail, and its own entry in presence. Give that one to a browser. " +
+          "With a `sessionId` in the body, the token reads that session only: its events, its live tail, and its own entry in presence. Give that one to a browser. Its streams end when it expires. " +
           RAW_GATE +
           " Check that the response repeats `sessionId`: an older collector ignores the body and answers with a token for the whole project.",
         tags: ["live"],
@@ -1265,9 +1265,11 @@ function livePaths(route: RouteLookup): Record<string, unknown> {
                     type: "string",
                     minLength: 1,
                     maxLength: LIMITS.maxSessionIdLength,
-                    description: "Limit the token to this session.",
+                    description:
+                      "Limit the token to this session. Must not end with whitespace. Send no body at all for a project token.",
                   },
                 },
+                required: ["sessionId"],
                 additionalProperties: false,
               },
             },

@@ -11,8 +11,9 @@ after 15 minutes.
 ## 1. Mint a token on your server
 
 ```ts
-// Your backend, for example GET /replay-token/:sessionId
-export async function replayToken(sessionId: string): Promise<string> {
+// Your backend, for example POST /replay-token/:sessionId
+export async function replayToken(sessionId: unknown): Promise<string> {
+  if (typeof sessionId !== "string" || !sessionId) throw new Error("no session id");
   const res = await fetch("https://collect.example.com/api/v1/live/token", {
     method: "POST",
     headers: {
@@ -28,9 +29,11 @@ export async function replayToken(sessionId: string): Promise<string> {
 }
 ```
 
-:::caution[Two checks are yours]
+:::caution[Three checks are yours]
 - **Who is asking.** Your route decides who may watch which session. Check the signed-in user before
   you mint. The collector only knows your key.
+- **That there is a `sessionId`.** Without one you are asking for a token for the whole project. This
+  collector refuses an empty JSON body, but an older one doesn't.
 - **`sessionId` in the answer.** Collectors before this feature ignore the request body and return a
   token for the whole project. Never pass on a token whose answer doesn't repeat your `sessionId`.
 :::
@@ -44,7 +47,7 @@ Send the token as a bearer header:
 ```ts
 import { ReplayPlayer } from "@uptimizr/replay";
 
-const token = await fetch(`/replay-token/${sessionId}`).then((res) => res.text());
+const token = await fetch(`/replay-token/${sessionId}`, { method: "POST" }).then((res) => res.text());
 
 const res = await fetch(`https://collect.example.com/api/v1/sessions/${sessionId}/events`, {
   headers: { authorization: `Bearer ${token}` },
@@ -83,6 +86,11 @@ A `401` or `403` body has a `code`. On `token_expired`, get a new token and try 
 
 - A token works until it expires, even if you revoke the key that minted it. Shorten its life with
   `LIVE_TOKEN_TTL_MS`, which applies to every live token.
+- A live stream opened with a token for one session ends when the token expires. Get a new token and
+  connect again.
+- One session can have 20 live streams open through such tokens. All of them together can use three
+  quarters of `LIVE_MAX_CONNECTIONS`, so visitors can't lock out your dashboard. Beyond that the answer
+  is `503`.
 - Changing `LIVE_TOKEN_SECRET` invalidates all tokens at once.
 - The [audit trail](/docs/deploy/privacy/#agent-activity-is-audited) records each mint with its session
   id, not each read.

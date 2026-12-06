@@ -1982,8 +1982,11 @@ curl -H "authorization: Bearer $TOKEN" "$COLLECTOR/api/v1/sessions/<id>/events"
 ```
 
 The token reads that session's events and live tail, and presence reduced to that session. Every other
-route refuses it, including the project stream. Check that the answer repeats your `sessionId` before
-you pass the token on: an older collector ignores the body and returns a token for the whole project.
+route refuses it, including the project stream. Its live streams end when it expires, and one session can
+have 20 of them open.
+
+Before you mint, check that you have a `sessionId`. Before you pass the token on, check that the answer
+repeats it: an older collector ignores the body and returns a token for the whole project.
 
 #### Refusal codes
 

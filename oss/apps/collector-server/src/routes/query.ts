@@ -2383,6 +2383,8 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
         if (!allowRaw(reply, config, resolved.capabilities)) return reply;
         projectId = resolved.projectId;
       }
+      // A cache that ignores `Authorization` must not serve this to the next caller.
+      reply.header("cache-control", "private, no-store");
       const accept = req.headers.accept ?? "";
       const wantsNdjson = req.query.format === "ndjson" || accept.includes("application/x-ndjson");
       if (!wantsNdjson) {

@@ -77,6 +77,7 @@ describe("session token", () => {
       kind: "session",
       projectId: "p1",
       sessionId: "s1",
+      expiresAt: 1_000,
     });
     expect(readLiveToken(mint(), SECRET, 1_000)).toEqual({
       kind: "refused",

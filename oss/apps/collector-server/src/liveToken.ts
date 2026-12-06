@@ -52,13 +52,20 @@ export type LiveTokenRefusal = "token_invalid" | "token_expired";
 /** Who a token speaks for, or why it was refused. */
 export type LiveTokenResult =
   | ({ kind: "project" } & LiveTokenClaims)
-  | { kind: "session"; projectId: string; sessionId: string }
+  | ({ kind: "session" } & SessionTokenClaims)
   | { kind: "refused"; code: LiveTokenRefusal };
 
 /** What a verified project token authorizes. */
 export interface LiveTokenClaims {
   projectId: string;
   capabilities: ApiKeyCapability[];
+}
+
+/** What a verified session token authorizes: one session, until `expiresAt`. */
+export interface SessionTokenClaims {
+  projectId: string;
+  sessionId: string;
+  expiresAt: number;
 }
 
 function b64url(input: Buffer | string): string {
@@ -164,7 +171,12 @@ export function readLiveToken(
   if (isSession) {
     if (typeof payload.s !== "string" || payload.s.length === 0) return invalid;
     if (now >= payload.e) return expired;
-    return { kind: "session", projectId: payload.p, sessionId: payload.s };
+    return {
+      kind: "session",
+      projectId: payload.p,
+      sessionId: payload.s,
+      expiresAt: payload.e,
+    };
   }
   if (now >= payload.e) return expired;
   // Tokens minted before capability sets shipped carry no `c`; treat them as
