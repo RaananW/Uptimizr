@@ -21,13 +21,14 @@
  */
 /* global fetch */
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const HOST = "www.uptimizr.com";
-const PUBLIC_DIR = fileURLToPath(new URL("../oss/apps/web/public/", import.meta.url));
+const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
+const PUBLIC_DIR = join(REPO_ROOT, "oss/apps/web/public/");
 const KEY = readKey();
 const ORIGIN = `https://${HOST}`;
 const ENDPOINT = "https://api.indexnow.org/indexnow";
@@ -36,6 +37,10 @@ const SITEMAPS = [`${ORIGIN}/sitemap-index.xml`, `${ORIGIN}/docs/sitemap-index.x
 const MAX_URLS = 10_000;
 
 const DOCS_CONTENT = /^oss\/apps\/docs\/src\/content\/docs\/(.+)\.mdx?$/;
+const BLOG_CONTENT = "oss/apps/web/src/content/blog/";
+// How the blog looks, not what it says.
+const BLOG_CODE =
+  /^oss\/apps\/web\/src\/(pages\/blog\/|layouts\/Post\.astro$|blog\.ts$|content\.config\.ts$)/;
 
 /** Find the one `<32 hex>.txt` key file in the site's public folder and check its content. */
 function readKey() {
@@ -51,9 +56,21 @@ function readKey() {
 }
 
 /**
+ * Whether a blog post is a draft, which the production build skips. A deleted
+ * post is not a draft, so its URL is still submitted.
+ */
+function isDraft(slug) {
+  const file = join(REPO_ROOT, BLOG_CONTENT, slug, "index.md");
+  if (!existsSync(file)) return false;
+  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(readFileSync(file, "utf8"))?.[1] ?? "";
+  return /^draft:\s*true\b/m.test(frontmatter);
+}
+
+/**
  * Map repo paths to the public URLs whose content they change. Docs pages map
- * one to one; anything under the marketing site's `src` changes the home page.
- * Other files (config, packages, tests) don't change a crawlable page.
+ * one to one. A blog post's folder maps to the post and the blog index. Anything
+ * else under the marketing site's `src` changes the home page. Other files
+ * (config, packages, tests, the blog's templates) don't change a crawlable page.
  */
 function urlsForChangedFiles(files) {
   const urls = new Set();
@@ -62,6 +79,14 @@ function urlsForChangedFiles(files) {
     if (docs) {
       const slug = docs[1].replace(/(^|\/)index$/, "");
       urls.add(`${ORIGIN}/docs/${slug ? `${slug}/` : ""}`);
+    } else if (file.startsWith(BLOG_CONTENT)) {
+      const [slug, ...rest] = file.slice(BLOG_CONTENT.length).split("/");
+      // A file directly in the folder is the README, not a post.
+      if (rest.length > 0 && !isDraft(slug)) {
+        urls.add(`${ORIGIN}/blog/${slug}/`).add(`${ORIGIN}/blog/`);
+      }
+    } else if (BLOG_CODE.test(file)) {
+      continue;
     } else if (file.startsWith("oss/apps/web/src/")) {
       urls.add(`${ORIGIN}/`);
     } else if (file === "oss/apps/web/public/llms.txt") {

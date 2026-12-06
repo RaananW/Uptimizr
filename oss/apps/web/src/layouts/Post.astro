@@ -1,0 +1,256 @@
+---
+import { Image, getImage } from "astro:assets";
+import Base from "./Base.astro";
+import Nav from "../components/Nav.astro";
+import Footer from "../components/Footer.astro";
+import { AUTHOR, BLOG_FEED, formatDate, isoDay, postPath, readingMinutes, type Post } from "../blog";
+
+interface Props {
+  post: Post;
+  newer?: Post;
+  older?: Post;
+}
+
+const { post, newer, older } = Astro.props;
+const { title, description, date, updated, tags, image, imageAlt, discussion, draft } = post.data;
+const site = Astro.site!;
+const url = new URL(postPath(post), site).href;
+
+// The size link previews expect. JPEG, because some of them can't read WebP.
+const card = image && (await getImage({ src: image, width: 1200, height: 630, fit: "cover", format: "jpeg" }));
+const socialImage = card
+  ? { src: card.src, alt: imageAlt!, type: "image/jpeg" }
+  : undefined;
+
+const postNode = {
+  "@type": "BlogPosting",
+  "@id": `${url}#post`,
+  headline: title,
+  description,
+  url,
+  mainEntityOfPage: url,
+  image: new URL(card?.src ?? "/og.png", site).href,
+  datePublished: isoDay(date),
+  dateModified: isoDay(updated ?? date),
+  inLanguage: "en",
+  keywords: tags.length > 0 ? tags.join(", ") : undefined,
+  author: { "@type": "Person", ...AUTHOR },
+  publisher: { "@id": new URL("/#organization", site).href },
+  isPartOf: { "@type": "Blog", "@id": new URL("/blog/#blog", site).href },
+};
+const onGitHub = discussion && new URL(discussion).hostname === "github.com";
+---
+
+<Base
+  title={`${title} | Uptimizr`}
+  description={description}
+  image={socialImage}
+  article={{ published: isoDay(date), modified: isoDay(updated ?? date), tags }}
+  feed
+  noindex={draft}
+  structuredData={[postNode]}
+>
+  <Nav />
+  <main id="main" class="post">
+    <article class="container post__inner">
+      <header>
+        <p class="eyebrow"><a href="/blog/">Blog</a></p>
+        <h1>{title}</h1>
+        <p class="post__meta">
+          <span>By <a href={AUTHOR.url} rel="author">{AUTHOR.name}</a></span>
+          <time datetime={isoDay(date)}>{formatDate(date)}</time>
+          {updated && <span>Updated <time datetime={isoDay(updated)}>{formatDate(updated)}</time></span>}
+          <span>{readingMinutes(post)} min read</span>
+          {draft && <span class="tag">Draft</span>}
+          {tags.map((tag) => <span class="tag">{tag}</span>)}
+        </p>
+        {image && <Image class="post__cover" src={image} alt={imageAlt!} widths={[480, 820, 1640]} sizes="(max-width: 868px) 100vw, 820px" loading="eager" />}
+      </header>
+
+      <div class="prose"><slot /></div>
+
+      <footer class="post__foot">
+        <p>
+          {
+            discussion && (
+              <a class="btn btn--primary" href={discussion} data-track="cta_click" data-track-location="blog_post" data-track-target="discussion">
+                {onGitHub ? "Discuss on GitHub" : "Join the discussion"}
+              </a>
+            )
+          }
+          <a class="btn btn--ghost" href={BLOG_FEED} data-track="cta_click" data-track-location="blog_post" data-track-target="rss">Follow by RSS</a>
+        </p>
+        {
+          (newer || older) && (
+            <nav class="post__nav" aria-label="More posts">
+              {older && (
+                <a href={postPath(older)} rel="prev">
+                  <span>Previous post</span>
+                  {older.data.title}
+                </a>
+              )}
+              {newer && (
+                <a class="post__next" href={postPath(newer)} rel="next">
+                  <span>Next post</span>
+                  {newer.data.title}
+                </a>
+              )}
+            </nav>
+          )
+        }
+      </footer>
+    </article>
+  </main>
+  <Footer />
+</Base>
+
+<style>
+  .post {
+    padding: clamp(2.5rem, 5vw, 4rem) 0;
+  }
+  .post__inner {
+    max-width: 868px;
+  }
+  h1 {
+    font-size: clamp(2rem, 1.3rem + 2.8vw, 3rem);
+  }
+  .eyebrow a {
+    color: inherit;
+  }
+  .post__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 1rem;
+    margin-bottom: 2rem;
+    color: var(--fg-muted);
+    font-size: 0.92rem;
+  }
+  .post__cover {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin-bottom: 2rem;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+  }
+  .post__foot {
+    margin-top: 3rem;
+    padding-top: 1.6rem;
+    border-top: 1px solid var(--edge);
+  }
+  .post__foot p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+  }
+  .post__nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.1rem;
+    margin-top: 1.6rem;
+  }
+  .post__nav a {
+    color: var(--fg-hi);
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+  .post__nav span {
+    display: block;
+    color: var(--fg-muted);
+    font: 0.82rem var(--font-body);
+  }
+  .post__next {
+    grid-column: 2;
+    text-align: right;
+  }
+
+  /* The post's Markdown. `:global` because Astro's scoped styles don't reach rendered content. */
+  .prose {
+    font-size: 1.06rem;
+    line-height: 1.75;
+    overflow-wrap: break-word;
+  }
+  .prose :global(h2) {
+    margin: 2.6rem 0 0.8rem;
+    font-size: 1.75rem;
+  }
+  .prose :global(h3) {
+    margin: 2rem 0 0.6rem;
+  }
+  .prose :global(:is(h2, h3, h4)) {
+    scroll-margin-top: 84px;
+  }
+  .prose :global(:is(p, li) a) {
+    text-decoration: underline;
+    text-decoration-color: rgba(237, 166, 62, 0.45);
+    text-underline-offset: 0.18em;
+  }
+  .prose :global(:is(ul, ol)) {
+    margin: 0 0 1.2rem;
+    padding-left: 1.4rem;
+  }
+  .prose :global(li) {
+    margin-bottom: 0.4rem;
+  }
+  .prose :global(img) {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 1.8rem 0;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius);
+  }
+  .prose :global(blockquote) {
+    margin: 1.6rem 0;
+    padding: 0.2rem 0 0.2rem 1.2rem;
+    border-left: 3px solid var(--ember);
+    color: var(--fg-muted);
+  }
+  .prose :global(blockquote > :last-child) {
+    margin-bottom: 0;
+  }
+  .prose :global(:not(pre) > code) {
+    padding: 0.12em 0.38em;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--fg-hi);
+    font-size: 0.86em;
+  }
+  .prose :global(pre) {
+    margin: 1.6rem 0;
+    padding: 1.1rem 1.25rem;
+    overflow-x: auto;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    font-size: 0.88rem;
+    line-height: 1.6;
+  }
+  /* Shiki sets the theme's background inline; use the same one as the home page's code blocks. */
+  .prose :global(pre.astro-code) {
+    background-color: #100d0b !important;
+  }
+  /* A wide table scrolls by itself instead of making the page scroll sideways. */
+  .prose :global(table) {
+    display: block;
+    max-width: 100%;
+    margin: 1.6rem 0;
+    overflow-x: auto;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+  }
+  .prose :global(:is(th, td)) {
+    padding: 0.55rem 0.8rem;
+    border: 1px solid var(--edge);
+    text-align: left;
+    vertical-align: top;
+  }
+  .prose :global(:is(th, td):last-child) {
+    min-width: 15rem;
+  }
+  .prose :global(th) {
+    background: var(--panel);
+    color: var(--fg-hi);
+  }
+</style>
