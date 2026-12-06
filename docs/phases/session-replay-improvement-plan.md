@@ -1,0 +1,348 @@
+# Session replay improvement plan
+
+- **Status:** Agreed 2026-12-06, implementation starts 2026-12-07
+- **Scope:** `@uptimizr/replay`, new `@uptimizr/overlay`, `@uptimizr/heatmap`, `@uptimizr/react`,
+  `@uptimizr/sdk-core`, collector-server, docs
+- **Decision record:** [ADR 0058](../adr/0058-in-scene-live-replay.md)
+
+## 1. Problem
+
+In-scene replay is harder to adopt than it should be. The core (`ReplayPlayer` + `{ reset, apply }`
+drivers) is sound; the gaps are around it:
+
+1. **Live follow is dashboard-only.** An implementer who wants to follow a live session in their own
+   scene must mint a token, open the SSE tail, dedupe the connect-time backfill, reconnect, handle the
+   `403` gate and call `driver.apply` by hand. The only implementation is in `@uptimizr/react`.
+2. **Everything visual is bring-your-own.** Cursor, click flash, mesh highlight and timeline are
+   positional callbacks. The playground's own DOM cursor in `examples/playground/src/shell.ts` shows
+   what every implementer rebuilds.
+3. **No playback controls.** `ReplayPlayer` is a headless clock.
+4. **Replay fights the host app.** Camera inputs stay attached, and nothing stops the connector from
+   recording the replayed camera. The playground replays while its client is live.
+5. **The quick path is Babylon-only.** `replayInScene` diagnoses problems well but exists only in the
+   global build. npm users get `Error("replay fetch failed: 403")`.
+6. **Every example ships a `query:raw` key to the browser.** There is no backend-token pattern.
+
+## 2. Target developer experience
+
+```ts
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+
+const replay = await replaySession({
+  scene,
+  camera,
+  renderer,
+  controls, // detached while replaying, restored on dispose()
+  client, // the app's own SDK client, paused while replaying
+  source: { endpoint, sessionId, getToken: () => myBackend.replayToken(sessionId) },
+  live: "auto", // follow the session if it is live right now
+  overlay: { cursor: true, clicks: true, heat: true }, // 2D layer over the canvas
+});
+
+replay.pause();
+replay.seek(4_000);
+replay.goLive();
+replay.dispose();
+```
+
+Optionally, `<uptimizr-replay-controls>` bound to `replay` gives play/pause, speed, a scrubber with
+event marks and a **● LIVE** button.
+
+## 3. Contracts
+
+ADR 0058 explains the choices. The types below were checked against the current packages. Each
+lands with the stream that implements it: nothing that throws "not implemented" is ever exported,
+because any release of the package would publish it.
+
+Everything is additive: minor version bumps, no breaking changes.
+
+### Player (R1)
+
+```ts
+export type ReplayMode = "review" | "follow";
+
+export interface ReplayEventMap {
+  progress: (elapsedMs: number, durationMs: number) => void;
+  complete: () => void;
+  mode: (mode: ReplayMode) => void;
+  append: (events: readonly AnyEvent[]) => void; // only the events that were new
+}
+
+/** Extends ReplayHandle, which stays as it is, so existing implementers still compile. */
+export interface ReplayController extends ReplayHandle {
+  readonly elapsedMs: number;
+  readonly mode: ReplayMode;
+  readonly speed: number;
+  readonly canFollow: boolean; // the session can still grow
+  setSpeed(speed: number): void; // review mode; follow always runs at 1
+  append(events: readonly AnyEvent[]): void;
+  goLive(): void;
+  on<K extends keyof ReplayEventMap>(type: K, cb: ReplayEventMap[K]): () => void;
+}
+
+// Added to ReplayOptions
+live?: boolean; // the session can still grow; start in follow mode
+liveDelayMs?: number; // how far follow mode plays behind the newest event. Default 6000
+```
+
+Rules the tests must pin down:
+
+- **Follow:** the playhead starts at `durationMs - liveDelayMs` and advances with the wall clock. It
+  waits at `durationMs`, and jumps to `durationMs - liveDelayMs` when it falls more than twice the
+  delay behind (after a quiet spell, for example).
+- **`liveDelayMs: 0`** is the dashboard's setting. The playhead runs with the wall clock and
+  `durationMs` grows with it between batches, as the dashboard does today.
+- **Leaving follow:** `pause()` and `seek()` switch to review. `goLive()` switches back. Review of a
+  session that can still grow waits at the end instead of completing.
+- **The end:** once a `session_end` has played, `canFollow` turns false, the mode becomes `review` and
+  `complete` fires once.
+- **Repeats:** `append()` drops an event already held, using the dashboard's `liveEventKey`, extended
+  with `action`, `code`, `button`, `pressed` and `kind` so two keys pressed in one millisecond both
+  survive.
+- **Late events:** one that belongs behind the playhead is stored in order and not applied. A seek
+  back past it applies it. Time zero is fixed by the first loaded event and never moves.
+- **Empty start:** a live session may start with no events. Playback begins with the first `append()`.
+
+### Source and errors (R2)
+
+```ts
+export type LiveStatus = "idle" | "connecting" | "open" | "reconnecting" | "ended";
+
+export type ReplayAccessReason =
+  | "retention_off"
+  | "missing_capability"
+  | "unauthorized"
+  | "token_expired"
+  | "token_scope"
+  | "network";
+
+export class ReplayAccessError extends Error {
+  readonly reason: ReplayAccessReason;
+  readonly status?: number;
+  readonly hint: string; // the human fix, e.g. "copy the key from the same project"
+}
+
+export interface LiveHooks {
+  onStatus?(status: LiveStatus): void;
+  onError?(error: ReplayAccessError): void; // final: the source has stopped retrying
+}
+
+/** Replaces the built-in SSE connection (cookies, a proxy, a different protocol). */
+export interface LiveTransport {
+  subscribe(sessionId: string, onEvent: (event: AnyEvent) => void, hooks?: LiveHooks): () => void;
+}
+
+export type CollectorAuth =
+  | { getToken: () => Promise<string> } // session-scoped, minted by your backend
+  | { getHeaders: () => Promise<Record<string, string>> } // proxy or cookie setups
+  | { apiKey: string }; // development only
+
+export type CollectorSourceOptions = CollectorAuth & {
+  endpoint: string;
+  sessionId: string;
+  transport?: LiveTransport;
+  fetchImpl?: typeof fetch;
+};
+
+export interface ReplaySource {
+  backfill(): AsyncIterable<AnyEvent>;
+  isLive(): Promise<boolean>;
+  follow(onEvents: (events: readonly AnyEvent[]) => void, hooks?: LiveHooks): () => void;
+}
+
+export function createCollectorSource(options: CollectorSourceOptions): ReplaySource;
+```
+
+- **Gaps:** the collector replays at most the last 200 events of a session on connect. If the first
+  event after a connection is newer than the newest one held, the source reloads the session and
+  hands it to `onEvents`; `append()` drops the repeats. If a reconnect finds that the session is no
+  longer live, the source reloads once and reports `ended`.
+- **`isLive()`** opens presence, reads one snapshot and closes it.
+- **Tokens** are fetched per connection, so an expired one is replaced on reconnect. A refusal other
+  than `token_expired` stops the retries. A `503` (connection limit) is retried.
+- **`apiKey`** keeps working against older collectors: the key in `x-api-key` for events, and a
+  project-wide live token in `?token=` for the tail, as `CollectorApi` does today.
+- **Error text:** the source reads `code`, and falls back to the current `error` strings without it.
+
+### Session (R6)
+
+```ts
+export interface ReplaySessionOptions {
+  driver: ReplayDriver; // gains an optional dispose()
+  source: ReplaySource | CollectorSourceOptions;
+  live?: boolean | "auto"; // default false
+  liveDelayMs?: number;
+  speed?: number;
+  client?: { pause(): void; resume(): void }; // paused until dispose()
+  onWarning?: (message: string) => void; // default console.warn
+  // plus `projector` and `overlay`, typed from @uptimizr/overlay
+}
+
+export interface ReplaySession extends ReplayController {
+  readonly status: LiveStatus;
+  dispose(): void;
+}
+
+export function createReplaySession(options: ReplaySessionOptions): Promise<ReplaySession>;
+```
+
+### Overlay (R5)
+
+```ts
+export interface ScreenPoint {
+  x: number; // CSS px
+  y: number;
+  depth: number;
+}
+
+export interface SceneProjector {
+  readonly canvas: HTMLCanvasElement;
+  /** Canonical (left-handed) world point → canvas CSS px; null behind the camera or off-frustum. */
+  project(point: readonly [number, number, number]): ScreenPoint | null;
+  onFrame(cb: () => void): () => void; // after each render
+  viewVersion(): number; // changes when the camera or viewport changes (redraw gate)
+  dispose(): void;
+}
+
+export interface OverlayLayer {
+  draw(ctx: CanvasRenderingContext2D, projector: SceneProjector, nowMs: number): void;
+  isDirty?(nowMs: number): boolean; // animating layers return true
+}
+
+export interface ScreenOverlay {
+  addLayer(layer: OverlayLayer, zIndex?: number): () => void;
+  setVisible(visible: boolean): void;
+  dispose(): void;
+}
+
+export function createScreenOverlay(projector: SceneProjector): ScreenOverlay;
+// Engine projectors at subpaths: @uptimizr/overlay/{babylon,three}, later {babylon-lite,playcanvas}
+```
+
+### Capture pause (R4)
+
+```ts
+// UptimizrClient in @uptimizr/sdk-core
+pause(): void; // stop emitting; send what is queued
+resume(): void;
+readonly isPaused: boolean;
+```
+
+- Nothing captured while paused is sent later. Open measurements (a hover, an aggregation window) are
+  dropped at `pause()`; worker results captured before it are kept.
+- A `setScene()` while paused takes effect, and its `scene_change` is emitted on `resume()`.
+- `stop()` while paused still sends `session_end`.
+
+### Session-scoped tokens and error codes (R3)
+
+```
+POST /api/v1/live/token              x-api-key: <query:raw key>
+{ "sessionId": "…" }              →  { "token": "…", "expiresAt": 1765000000000, "sessionId": "…" }
+```
+
+| Route                              | Project-wide live token | Session-scoped token               |
+| ---------------------------------- | ----------------------- | ---------------------------------- |
+| `GET /api/v1/sessions/:id/events`  | Refused, as today       | Its own session, `Bearer` only     |
+| `GET /api/v1/live/sessions/:id`    | As today                | Its own session                    |
+| `GET /api/v1/live/presence`        | As today                | Only its own session in the roster |
+| `GET /api/v1/live/stream`          | As today                | Refused (`token_scope`)            |
+| `GET /api/v1/subscriptions/stream` | As today                | Refused (`token_scope`)            |
+
+A token request without a body keeps returning today's project-wide token. 401 and 403 bodies on
+these routes gain `code`: `unauthorized`, `missing_capability`, `retention_off`, `token_invalid`,
+`token_expired` or `token_scope`.
+
+## 4. Work breakdown
+
+Each stream is one worktree and one PR. Streams in a step own different files, so they can merge in
+any order. Every PR carries its own tests, docs and changeset.
+
+### Step 1: decisions (this PR)
+
+ADR 0058 and this plan. No code.
+
+### Step 2: foundations (five parallel PRs)
+
+| ID     | Stream                       | Owns                                                                                                                                                                                               | Done when                                                                                                                                                                                                                                                                                                                                                                 |
+| ------ | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R1** | Growable player              | `replay/src/{player,types}.ts`, its tests                                                                                                                                                          | `ReplayController` with every rule in §3. Existing player tests unchanged and green. The PR reports how long a backward seek takes on a long session, since it re-applies from event 0. If that is too slow, propose camera keyframes as later work.                                                                                                                      |
+| **R2** | Live source and typed errors | `replay/src/source/*`, `replay/src/errors.ts`, `replay/src/fetchSession.ts`, new docs page `guides/replay/live.mdx`                                                                                | `createCollectorSource` as in §3. `fetchSessionEvents` throws `ReplayAccessError`. `pumpSseBody` is copied from `@uptimizr/react`; R9 deletes the original.                                                                                                                                                                                                               |
+| **R3** | Collector tokens and codes   | `collector-server/src/{liveToken,auth}.ts`, the live, session-events and subscription-stream routes, OpenAPI, the API section of `docs/integration.md`, new docs page `guides/replay/security.mdx` | The table in §3, with a test for every cell. Session-scoped tokens use their own signing domain. A token for one session can't read another. The mint is audited with its session id. Security review before merge. No store changes.                                                                                                                                     |
+| **R4** | Capture pause                | `sdk-core/src/client.ts`, its tests, the SDK section of `docs/integration.md`, `guides/configuration.md`                                                                                           | First a failing test that shows a replayed camera being recorded, then `pause()` / `resume()` / `isPaused`.                                                                                                                                                                                                                                                               |
+| **R5** | Overlay core, two projectors | new `oss/packages/overlay` (`private: true`), root `AGENTS.md` repo map                                                                                                                            | Canvas over the scene canvas (resize, DPR, `pointer-events: none`), layer stack, redraw only when needed. Primitives: dot, ripple, label, splat heat. Babylon projector on `onAfterRenderObservable`, tested on `NullEngine`. three.js projector on `scene.onAfterRender`, which both its WebGL and WebGPU renderers call; it keeps and restores the host's own callback. |
+
+`guides/replay.mdx` stays where it is. Starlight serves `guides/replay/live.mdx` next to it, so no
+page moves and no URL or anchor changes. Each stream adds its page's sidebar entry.
+
+### Publish `@uptimizr/overlay` (project owner)
+
+npm's trusted publishing can't create a package, and one that is missing aborts the whole release.
+Before R6 merges: remove `private`, publish the first version by hand and add its trusted publisher,
+as `CONTRIBUTING.md` describes.
+
+### Step 3: Babylon.js and three.js end to end
+
+| ID     | Stream                   | Depends on                 | Owns                                                                                                                                              | Done when                                                                                                                                                                                                                                                                                                                                                                               |
+| ------ | ------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R6** | Session API and layers   | R1, R2, R5, overlay on npm | `replay/src/session.ts`, `replay/src/overlay/*`, `replay/src/drivers/callbacks.ts`                                                                | `createReplaySession` loads, plays and follows. Warnings for an empty session, no `camera_sample` and no camera, as `replayInScene` gives. Cursor, click ripples, mesh label and "heat so far" layers, reset on a backward seek. The shared event-object callback helper.                                                                                                               |
+| **R7** | `replaySession` for both | R4, R6                     | `replay/src/drivers/{babylon,three}*.ts`, the playground shell and its Babylon and three.js engines, new E2E spec, `guides/replay.mdx`            | Event-object callbacks, controls detached and restored, client paused. The playground uses `replaySession` instead of its own cursor for these engines. The E2E has one browser capture and another follow it live in its own scene, for both engines, checking that the camera moves and the overlay draws (counts in `data-*` attributes, as in the dashboard). ADR 0058 is accepted. |
+| **R8** | Global build             | R7                         | `replay/src/global.ts`                                                                                                                            | `replayInScene` runs on `replaySession` with its options unchanged, plus `live` and `overlay`.                                                                                                                                                                                                                                                                                          |
+| **R9** | Dashboard migration      | R1, R2                     | `react/src/api.ts` (`liveSession`), `react/src/catalog/lib/{liveIngest,liveEventKey}.ts`, `react/src/catalog/views3d/sessionReplay/controller.ts` | `liveSession` keeps its signature and delegates to the replay source. The controller uses `ReplayPlayer` with `liveDelayMs: 0`; the click scheduler stays in the dashboard. Duplicated code deleted. `live.spec.ts` and `live-replay-rays.spec.ts` green and unchanged.                                                                                                                 |
+
+Fix any contract that fails for one of the two engines here, before step 4 copies it.
+
+### Step 4: the rest (four parallel PRs)
+
+| ID      | Stream            | Depends on | Done when                                                                                                                                                                                                                                                                    |
+| ------- | ----------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R10** | Babylon Lite      | R7         | Projector, driver, `replaySession` and playground engine. Lite's `onBeforeRender` can't be unsubscribed, so `dispose()` must make the callback inert.                                                                                                                        |
+| **R11** | PlayCanvas        | R7         | Projector (`camera.worldToScreen`, `frameend`), driver, `replaySession` and playground engine.                                                                                                                                                                               |
+| **R12** | Playback controls | R1, R7     | Framework-free `<uptimizr-replay-controls>` at `@uptimizr/replay/controls`: play/pause, speed, scrubber, event marks by type, **● LIVE** while `canFollow`. Light and dark through CSS custom properties. Docs page `guides/replay/controls.mdx`.                            |
+| **R13** | Screen heatmap    | R7         | `showScreenHeatmap` at `@uptimizr/heatmap/screen`: click hit points from `/api/v1/heatmaps/click-rays`, projected each frame, and `/api/v1/heatmaps/pointer` bins, documented as fixed-camera only. The color ramp moves to overlay and heatmap re-exports it. Own E2E spec. |
+
+### Step 5: wrap-up
+
+**R14:** a docs pass over the replay and overlay guides, cross-links, and the README and `llms.txt` of
+replay, overlay and heatmap.
+
+## 5. Dependency graph
+
+```
+R1 ─┬────────── R9
+R2 ─┤
+    ├─ R6 ─ R7 ─┬─ R8
+R5 ─┘      │    ├─ R10, R11, R12, R13 ─ R14
+R4 ────────┘
+R3 (R2 falls back without it; R7's token path needs it)
+```
+
+The critical path is **R1/R2/R5 → R6 → R7 → step 4**.
+
+## 6. Working rules
+
+- Branch each stream from an up-to-date `main`, and rebase before opening the PR.
+- Touch only the files your stream owns. A contract change gets its own small PR that updates §3, so
+  other streams rebase onto it instead of diverging.
+- Run unit tests in parallel freely. **Run Playwright in one worktree at a time**: worktrees collide on
+  its fixed ports.
+- Each PR passes the full `create-pr` gate, fills the PR template and has a changeset (`minor` for new
+  APIs, `patch` otherwise).
+- Docs land with the feature, with `lastUpdated` bumped.
+- Once the blog-note format is on `main`, each user-visible stream adds a note in `.blog-notes/` that
+  links its docs page.
+
+## 7. Risks
+
+- **Session-scoped tokens (R3) widen what a token can read.** The route table is tested cell by cell
+  and the PR gets a security review.
+- **The dashboard could regress when it changes players (R9).** Its arrival-time click pulses stay
+  above the player, and its two live specs must pass unchanged.
+- **Backward seek on long sessions** re-applies from the start. R1 measures it.
+- **A 2D overlay can't hide marks behind geometry.** Acceptable for clicks on visible surfaces. World
+  voxels stay in-scene.
+
+## 8. Out of scope
+
+Depth-based overlay occlusion, camera keyframes for fast seek (unless R1's measurement calls for
+them), A-Frame, r3f and web-export replay drivers, the session inspector move (ADR 0049 deferral),
+WebXR overlay.
