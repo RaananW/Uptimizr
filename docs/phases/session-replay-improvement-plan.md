@@ -1,6 +1,6 @@
 # Session replay improvement plan
 
-- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done
+- **Status:** Agreed 2026-12-06, done 2026-12-07
 - **Scope:** `@uptimizr/replay`, new `@uptimizr/overlay`, `@uptimizr/heatmap`, `@uptimizr/react`,
   `@uptimizr/sdk-core`, collector-server, docs
 - **Decision record:** [ADR 0058](../adr/0058-in-scene-live-replay.md)

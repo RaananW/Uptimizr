@@ -1,7 +1,7 @@
 ---
 title: react-three-fiber analytics
 description: Add heatmaps, object tracking and real-user FPS to a react-three-fiber app with the @uptimizr/r3f component and hook.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-07
 ---
 
 The react-three-fiber (R3F) connector. R3F renders three.js, so this package is a thin React layer
@@ -64,6 +64,11 @@ to the canonical wire frame by `@uptimizr/three`; the session is attributed to t
 `disabled` is reactive, so it works as a consent flag: flipping it from `true` to `false` starts
 capture and the reverse stops it. Other options are read when capture starts, and a change to the
 R3F `scene`, `camera` or `gl` restarts it.
+
+## Replay in your own scene
+
+[Session replay](/docs/guides/replay/#react-three-fiber) plays a visitor's session in your R3F scene, also while
+it is live. The guide has a component for it.
 
 ## WebXR and hit resolution
 

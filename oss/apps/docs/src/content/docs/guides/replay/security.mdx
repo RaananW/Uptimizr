@@ -42,35 +42,33 @@ The collector must run with `ENABLE_RAW_SESSION_RETENTION=true`, as for any repl
 
 ## 2. Use it in the page
 
-`createCollectorSource` asks for a token before every request and sends it as a bearer header:
+Pass `getToken` in the `source` of
+[`replaySession`](/docs/guides/replay/#load-play-and-follow-in-one-call). It is called before every request, and
+the token is sent as a bearer header. This is Babylon.js:
 
 ```ts
-import { createCollectorSource, ReplayPlayer } from "@uptimizr/replay";
+import { replaySession } from "@uptimizr/replay/babylon"; // or /babylon-lite, /three, /playcanvas
 
-const source = createCollectorSource({
-  endpoint: "https://collect.example.com",
-  sessionId,
-  getToken: async () => {
-    const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
-    if (!res.ok) throw new Error(`no replay token: ${res.status}`);
-    return res.text();
+const replay = await replaySession({
+  scene,
+  source: {
+    endpoint: "https://collect.example.com",
+    sessionId,
+    getToken: async () => {
+      const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
+      if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+      return res.text();
+    },
   },
+  live: "auto",
 });
-
-const events = [];
-for await (const event of source.backfill()) events.push(event);
-new ReplayPlayer(events, driver).play();
 ```
 
-[`replaySession`](/docs/guides/replay/#load-play-and-follow-in-one-call) takes the same options as its
-`source`, and `replayInScene` in the [script-tag build](/docs/guides/replay/#option-b--script-tag) takes
-`getToken` in place of `apiKey`.
+Add your page's origin to `COLLECTOR_CORS_ORIGINS` on the collector.
 
-To keep watching while the session is live, see [Follow a live session](/docs/guides/replay/live/). Without
-the package, send `Authorization: Bearer <token>` to the routes below.
-
-`driver` is the engine driver from the [replay guide](/docs/guides/replay/). Add your page's origin to
-`COLLECTOR_CORS_ORIGINS` on the collector.
+[`createCollectorSource`](/docs/guides/replay/live/) takes the same options as `source`. In the
+[script-tag build](/docs/guides/replay/#option-b--script-tag), pass `getToken` to `replayInScene` in place of
+`apiKey`. Without the package, send `Authorization: Bearer <token>` to the routes below.
 
 ## What the token can read
 

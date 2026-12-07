@@ -9,12 +9,13 @@
 - [Package reference](./README.md): heatmap over the scene, world heatmap, gaze dome, the pure builders, driver design, color ramp.
 - [Agent guide](./AGENTS.md): rules and canonical usage for AI agents.
 - [Integration & API reference](https://github.com/RaananW/Uptimizr/blob/main/docs/integration.md): the heatmap query endpoints.
-- [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): spatial 3D heatmaps (0010).
+- [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): spatial 3D heatmaps (0010), the canvas over the scene (0058).
 
 ## Key exports
 
 - `showScreenHeatmap({ projector, endpoint, apiKey, … })` (subpath `./screen`) — fetch clicks and draw them over the scene, for any engine with an `@uptimizr/overlay` projector. `kind: "pointer"` shows screen positions, for a fixed camera only.
 - `fetchScreenHeatmap(options)` (subpath `./screen`) — the data alone, to update the heatmap.
-- `showWorldHeatmap(options)` / `showGazeDome(options)` (subpath `./babylon`) — one-call fetch + render.
-- `HeatmapOverlay` / `GazeOverlay` + `buildHeatmapInstances` / `buildGazeInstances` — engine-free core.
-- `createBabylonHeatmapDriver(options)` — the Babylon `HeatmapDriver`.
+- `showWorldHeatmap(options)` / `showGazeDome(options)` (subpaths `./babylon` and `./babylon-lite`) — one-call fetch + render.
+- `showGazeSkydome(options)` (subpath `./babylon`) — view directions as a continuous texture around the camera.
+- `HeatmapOverlay` / `GazeOverlay` + `buildHeatmapInstances` / `buildGazeInstances` / `buildGazeEquirect` — engine-free core.
+- `createBabylonHeatmapDriver(options)` (subpath `./babylon`), `createBabylonLiteHeatmapDriver(options)` (subpath `./babylon-lite`) — the `HeatmapDriver`s.

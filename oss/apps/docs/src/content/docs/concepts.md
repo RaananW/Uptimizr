@@ -1,7 +1,7 @@
 ---
 title: Concepts
 description: The core ideas behind Uptimizr — events, the envelope, scenes, heatmaps, sessions, and replay.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-07
 ---
 
 A short tour of the vocabulary you'll meet throughout these docs.
@@ -64,9 +64,12 @@ returns percentile aggregates (median/p50, min, avg) so a "p95 frame time" is on
 
 ## Replay
 
-Because the event stream is replay-complete, a recorded session can be **re-driven** inside your
-own scene — re-applying the visitor's camera, pointer, and interactions (and, opt-in, scene-actor
-motion). Replay reads the raw, ordered event stream through the API, which requires the collector to
+Because the event stream is replay-complete, a session can be **replayed** inside your own scene, after the
+visit or [while it is still going on](/docs/guides/replay/live/). Replay moves your camera as the visitor moved
+theirs, can draw their pointer and clicks over the scene, and moves the scene actors you chose to record. The
+[session replay guide](/docs/guides/replay/) has the code for each engine.
+
+Replay reads the raw, ordered event stream through the API, which requires the collector to
 run with `ENABLE_RAW_SESSION_RETENTION` enabled and a key holding `query:raw`. Despite its name, the
 flag gates access, not storage: every event is always written to the store, and with the flag off
 the raw stream stays there but cannot be read through the API. See

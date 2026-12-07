@@ -1,17 +1,19 @@
 # @uptimizr/replay
 
-> Re-drives a captured session in the user's own 3D scene. Framework-agnostic core with engine
-> drivers behind subpaths; a driver only reads/writes the scene and never emits analytics.
+> Plays a visitor's session in the user's own 3D scene, after the visit or while it is live. For Babylon.js,
+> Babylon Lite, three.js (also React Three Fiber) and PlayCanvas, with a driver interface for other engines.
+> Never records analytics itself.
 
 ## Docs
 
-- [Package reference](./README.md): usage, the `ReplayPlayer` / `ReplayDriver` design, Babylon driver.
+- [Package reference](./README.md): which part to use, usage per engine, the `ReplayPlayer` / `ReplayDriver` design.
 - [Agent guide](./AGENTS.md): rules and canonical usage for AI agents.
 - [Integration & API reference](https://github.com/RaananW/Uptimizr/blob/main/docs/integration.md): the replay event stream and endpoints.
-- [Replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call): `replaySession` with a complete example per engine, and `createReplaySession` for your own engine.
+- [Replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call): `replaySession` with a complete example per engine, a component for React Three Fiber, and `createReplaySession` for your own engine.
+- [Replay in a browser, safely](https://www.uptimizr.com/docs/guides/replay/security/): the backend route for `getToken`. Never ship a `query:raw` key in a page.
 - [Playback controls](https://www.uptimizr.com/docs/guides/replay/controls/): the `<uptimizr-replay-controls>` element, its events, keys and styles.
 - [Follow a live session](https://www.uptimizr.com/docs/guides/replay/live/): a complete example, authentication, errors.
-- [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): replay on the user's own infra (0006), NDJSON streaming (0015).
+- [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): replay on the user's own infra (0006), NDJSON streaming (0015), in-scene live replay (0058).
 
 ## Key exports
 
@@ -30,6 +32,7 @@
   pure `update(elapsedMs)`. With `{ live: true }` it follows a growing session: `append(events)`,
   `goLive()`, `end()`, `mode`, `canFollow`, and the `liveDelayMs` option (default 6000).
 - `fetchSessionEvents(options)` — load an ordered session stream from the collector.
+  `fetchSessionEventsStream(options)` yields the events as they arrive.
 - `createCollectorSource(options)` — load a session and follow it while it is live:
   `backfill()`, `isLive()`, `follow(onEvents, hooks?)`. May deliver events more than once.
 - `ReplayAccessError` — thrown when a session can't be read; has `reason`, `hint` and `status`.

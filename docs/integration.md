@@ -1224,6 +1224,8 @@ replay.dispose(); // the scene is as it was before
   moves. Actors passed in `nodes` stay where the replay left them.
 - **`onError`** means that following failed for good, as in `createReplaySession`. An error that was recorded
   in the session is a `runtime_error` in `onEvent`.
+- **React Three Fiber** uses `@uptimizr/replay/three` with the `scene`, `camera`, `gl` and `controls` of
+  `useThree()`. The [replay guide](https://www.uptimizr.com/docs/guides/replay/#react-three-fiber) has a component.
 - **Right-handed Babylon.js scenes** work, also with sessions that a connector recorded before it converted
   their coordinates.
 - All other options are those of

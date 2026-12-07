@@ -243,4 +243,4 @@ The active/visitor camera and particle/morph/instance targets are rejected with 
 
 - [Performance & diagnostics](/docs/guides/performance/#world-space-gaze-gaze--opt-in) — world-space **gaze**
   attributes attention to whatever geometry the camera-forward ray hits.
-- [Session replay](/docs/guides/replay/) — re-drive recorded actors (`nodes` map / `onNodeTransform`).
+- [Session replay](/docs/guides/replay/#replaying-scene-actors) — move recorded actors in your own scene.

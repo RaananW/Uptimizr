@@ -83,6 +83,13 @@ Hover dwell is tracked from pointer-move picks, which follow the pointer-move th
 the throttle drops is picked once at the end of the throttle window, so a pointer that comes to rest
 on a mesh, or leaves one, is always resolved. Each episode is timed from the move itself.
 
+## Replay and heatmaps in your own scene
+
+- [Session replay](/docs/guides/replay/) plays a visitor's session in your scene, also while it is live, with
+  `replaySession` from `@uptimizr/replay/babylon-lite`.
+- [Heatmap over the scene](/docs/guides/overlays/#heatmap-over-the-scene) shows what visitors clicked, with
+  `createBabylonLiteProjector` from `@uptimizr/overlay/babylon-lite`.
+
 ## Lite-specific options
 
 | Option           | Accepted by                   | Default          | Effect                                                                                  |

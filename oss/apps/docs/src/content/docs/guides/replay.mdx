@@ -9,6 +9,15 @@ import { Tabs, TabItem } from '@astrojs/starlight/components';
 Replay plays a visitor's session in **your own** scene. It moves your camera as the visitor moved theirs,
 can draw their pointer, clicks and heat over the scene, and passes every recorded event to your code.
 
+This page covers replay itself. Three shorter ones go with it:
+
+- [Replay in a browser, safely](/docs/guides/replay/security/): the backend route that gives a page access to
+  one session. You need it before others can open your replay.
+- [Playback controls](/docs/guides/replay/controls/): a ready-made bar with a timeline.
+- [Follow a live session](/docs/guides/replay/live/): the live connection, its status and its errors.
+
+To watch a session without writing code, use [the dashboard](#in-the-dashboard-replay--live-follow).
+
 :::caution
 Reading a session needs **both** `ENABLE_RAW_SESSION_RETENTION=true` on the collector and an API key
 holding `query:raw`. A `403` means one of the two is missing; the response body says which. The flag
@@ -26,8 +35,8 @@ npm install @uptimizr/replay
 
 ### Load, play and follow in one call
 
-In a Babylon.js, Babylon Lite, three.js or PlayCanvas scene, `replaySession` does all of it. For your own
-engine, see [other engines](#other-engines).
+In a Babylon.js, Babylon Lite, three.js or PlayCanvas scene, `replaySession` does all of it. See below for
+[React Three Fiber](#react-three-fiber) and for [other engines](#other-engines).
 
 <Tabs syncKey="engine">
   <TabItem label="Babylon.js">
@@ -232,6 +241,55 @@ Your own code may have to help:
 - Actors that you pass in `nodes` stay where the replay left them. Put them back yourself after
   `dispose()`.
 
+#### React Three Fiber
+
+R3F renders with three.js, so `replaySession` from `@uptimizr/replay/three` works there. This component takes
+what it needs from the R3F store. Render it inside your `<Canvas>` to replay a session, and remove it to end the
+replay:
+
+```tsx
+import { useEffect } from "react";
+import { useThree } from "@react-three/fiber";
+import type { CollectorSourceOptions } from "@uptimizr/replay";
+import { replaySession, type ThreeReplayControls } from "@uptimizr/replay/three";
+
+// Keep `source` in state or in useMemo: a new object starts the replay again.
+export function Replay({ source }: { source: CollectorSourceOptions }) {
+  const get = useThree((state) => state.get);
+
+  useEffect(() => {
+    const { scene, camera, gl, controls, invalidate } = get();
+    const abort = new AbortController();
+    replaySession({
+      scene,
+      camera,
+      renderer: gl,
+      controls: (controls as ThreeReplayControls | null) ?? undefined,
+      source,
+      live: "auto",
+      overlay: { cursor: true, clicks: true },
+      signal: abort.signal,
+    })
+      .then((replay) => {
+        // Only needed with frameloop="demand".
+        replay.on("progress", () => invalidate());
+        replay.on("dispose", () => invalidate());
+      })
+      .catch((error: unknown) => {
+        if (!abort.signal.aborted) console.error(error);
+      });
+    return () => abort.abort(); // ends the replay, also while it loads
+  }, [get, source]);
+
+  return null;
+}
+```
+
+- **Controls:** `controls` is in the store if you use drei's controls with `makeDefault`. Otherwise pass your own.
+- **Your own `useFrame`** must not move the camera while the component is there.
+- **Your client:** if the app uses [`useUptimizr`](/docs/connectors/r3f/#hook), pass `clientRef.current` as
+  `client`, so that the replay isn't recorded.
+
 #### Reacting to events
 
 `onEvent` gets each recorded event at its moment in the replay, after the scene has been updated:
@@ -267,8 +325,8 @@ don't ripple.
 Clicks, labels and heat stay on the point of the scene that was hit, so they are right on every screen
 size. The cursor stays where the pointer was on the screen, corrected for a different aspect ratio. That
 needs the visitor's aspect ratio, which the connectors for these four engines, react-three-fiber and
-A-Frame record. In a session without it, for example from an older version, the cursor is drawn at the point it hit, so it moves with the scene until the
-next pointer event.
+A-Frame record. In a session without it, for example from an older version, the cursor is drawn at the
+point it hit, so it moves with the scene until the next pointer event.
 
 Marks are drawn on top of everything, also when an object is in front of them. On long sessions, nearby heat
 points are merged to keep drawing fast.
@@ -470,10 +528,9 @@ const replay = await replaySession({
 });
 ```
 
-The Babylon, three, and PlayCanvas drivers re-apply Tier-1 root transforms **and** Tier-2 skeleton bones
-(matching each bone by name on the node's skeleton). The `babylon-lite` driver drives the Tier-1 root
-and passes samples of bones and of an actor's children to `onEvent` only. Unknown `nodeId` / `boneId` are skipped without error
-(forward/back-compatible).
+In Babylon.js, three.js and PlayCanvas, replay moves the actor itself **and** the bones of its skeleton, which
+it finds by name. In Babylon Lite it moves only the actor itself, and passes samples of bones and of an actor's
+children to `onEvent`. A `nodeId` or bone that your scene doesn't have is skipped without an error.
 
 ### Rigid subtree reconstruction
 

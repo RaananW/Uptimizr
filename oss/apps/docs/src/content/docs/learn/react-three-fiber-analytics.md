@@ -1,7 +1,7 @@
 ---
 title: Analytics for React Three Fiber apps
 description: Add object click tracking, view-direction heatmaps, real-user FPS and custom events to a React Three Fiber app with one component, including consent and Next.js setup.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-07
 ---
 
 To add analytics to a React Three Fiber (R3F) app, put one component inside your `<Canvas>`.
@@ -163,9 +163,9 @@ floor-plan paths, and FPS by device. The same data is available from the
 and what it answers, see [Heatmaps for three.js scenes](/docs/learn/threejs-heatmaps/). Everything
 on that page applies to R3F.
 
-To watch a single visitor's session, replay it in your own scene with
-`createThreeReplayDriver` from `@uptimizr/replay/three`. R3F scenes are three.js scenes. See
-[Session replay](/docs/guides/replay/).
+To watch a single visitor's session, also while it is live, replay it in your own scene with
+`replaySession` from `@uptimizr/replay/three`. The session replay guide has
+[a component for R3F](/docs/guides/replay/#react-three-fiber).
 
 ## Next steps
 

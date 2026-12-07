@@ -192,8 +192,13 @@ changed it, restart the collector after editing `.env`).
 
 Copy the **session id** shown in the playground panel, paste it into the
 playground's "Replay a session id" box, and click **Replay session**. The camera
-re-drives the recorded path in the same scene. (Replay never emits new analytics
+follows the recorded path in the same scene, with the visitor's pointer and clicks drawn
+over it and a control bar to pause, seek and close. (Replay never emits new analytics
 events — ADR 0006.)
+
+To follow a visitor live, keep that session open in one window, and replay its id in a
+second one with **Follow it if it is live** ticked. What you do in the first window shows up in the
+second about 8 seconds later.
 
 ## 7. Inspect the store directly (optional)
 

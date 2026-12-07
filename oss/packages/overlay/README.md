@@ -9,7 +9,8 @@ npm install @uptimizr/overlay
 
 The [guide](https://www.uptimizr.com/docs/guides/screen-overlay/) has the same material with more
 explanation. For a heatmap of what visitors clicked, use `showScreenHeatmap` from
-`@uptimizr/heatmap/screen`, which loads the data and draws it with this package.
+`@uptimizr/heatmap/screen`, which loads the data and draws it with this package. For the pointer and clicks of one visitor, use the
+`overlay` option of `replaySession` from [`@uptimizr/replay`](https://www.npmjs.com/package/@uptimizr/replay).
 
 The core knows no engine. A small **projector** connects it to one:
 

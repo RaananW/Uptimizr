@@ -1,11 +1,16 @@
 # @uptimizr/replay
 
-Re-drive a captured session in the framework user's **own** 3D scene.
-The event schema is replay-complete, so the same ordered stream that powers
-analytics also reconstructs the session: camera pose, pointer travel, and picks.
+Play a visitor's session in your **own** 3D scene, after the visit or while it is live. Replay moves your
+camera as the visitor moved theirs, can draw their pointer, clicks and heat over the scene, and passes every
+recorded event to your code. It never records analytics itself.
 
-The core is **framework-agnostic**; engine drivers live behind subpaths. A replay
-driver only reads/writes the scene — it **never emits analytics events**.
+| You want to                                | Use                                                           |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| Replay in an engine listed below           | [`replaySession`](#one-call-replaysession)                    |
+| Give your user a timeline and buttons      | [`<uptimizr-replay-controls>`](#playback-controls)            |
+| Replay without a bundler, in Babylon.js    | [the script-tag build](#without-a-bundler)                    |
+| Replay in another engine                   | [`createReplaySession`](#your-own-engine-createreplaysession) |
+| Read a session's events, for anything else | [`createCollectorSource`](#follow-a-live-session)             |
 
 ## Install
 
@@ -16,15 +21,18 @@ npm install @babylonjs/core
 ```
 
 The engine packages (`@babylonjs/core`, `@babylonjs/lite`, `three`, `playcanvas`)
-are **optional peer dependencies** — install only the driver(s) you use. Replay is
-a developer/debug tool and never emits analytics.
+are **optional peer dependencies**: you need only the one you replay in.
+
+Reading a session needs `ENABLE_RAW_SESSION_RETENTION=true` on the collector and an API key holding
+`query:raw`. That key reads every session, so in a page that others can open, use
+[a token for one session](https://www.uptimizr.com/docs/guides/replay/security/) instead.
 
 ## Usage
 
 ### One call: `replaySession`
 
-For Babylon.js, Babylon Lite, three.js and PlayCanvas. It loads a session, plays it in your scene, follows it while it is
-live and draws the visitor's pointer over it.
+For Babylon.js, Babylon Lite, three.js and PlayCanvas. It loads a session, plays it in your scene, follows it
+while it is live and draws the visitor's pointer over it.
 
 ```ts
 import { replaySession } from "@uptimizr/replay/three";
@@ -55,6 +63,9 @@ Other cameras can't be moved, and `onWarning` says so.
 
 With PlayCanvas, import it from `@uptimizr/replay/playcanvas` and pass `app`, the `camera` entity, and as
 `controls` the script or scripts that move it, e.g. `cameraEntity.script.get("cameraControls")`.
+
+With React Three Fiber, use `@uptimizr/replay/three`. The guide has
+[a component](https://www.uptimizr.com/docs/guides/replay/#react-three-fiber).
 
 - Playback starts by itself. Call `pause()` right after the `await` to start paused.
 - `dispose()` also restores the view your user had. If loading fails, all of that has happened before the
@@ -124,6 +135,10 @@ const driver = createBabylonReplayDriver({
 const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {} });
 player.play(); // play / pause / seek(ms) / stop / setSpeed(n)
 ```
+
+The other engines have `createBabylonLiteReplayDriver({ camera })`, `createThreeReplayDriver({ scene, camera })` and
+`createPlayCanvasReplayDriver({ camera })` at their subpaths. Drivers convert the recorded left-handed positions for
+a right-handed engine.
 
 ### Follow a live session
 
@@ -238,36 +253,6 @@ document.body.append(UptimizrReplay.createReplayControls(replay)); // optional: 
 
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#option-b--script-tag) has the rest.
 
-### three.js
-
-The three driver lives at `@uptimizr/replay/three`. three has no
-`scene.activeCamera`, so the `camera` is an explicit option:
-
-```ts
-import { ReplayPlayer, fetchSessionEvents } from "@uptimizr/replay";
-import { createThreeReplayDriver } from "@uptimizr/replay/three";
-
-const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
-
-const driver = createThreeReplayDriver({
-  scene,
-  camera, // required — three has no scene.activeCamera
-  onEvent: (event) => {
-    /* draw a cursor, highlight a mesh, … */
-  },
-});
-
-new ReplayPlayer(events, driver, { speed: 1 }).play();
-```
-
-Canonical (left-handed) world data is converted back to three's right-handed
-frame, and camera orientation is applied via `camera.lookAt(target)` so three
-resolves its −Z-forward convention internally. `three` is an **optional peer
-dependency** — only needed if you use the three driver.
-
-The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
-holding `query:raw`.
-
 ## Design
 
 - `ReplayPlayer` is driven by a pure `update(elapsedMs)`; `play()` just ticks it
@@ -281,13 +266,7 @@ holding `query:raw`.
   positional callbacks (`onPointer`, `onCustom`, …) still work but are deprecated.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer` or `createReplaySession`. An optional `dispose()`
-  gives back what the driver took from the host; only `createReplaySession` calls it. Babylon
-  (`@uptimizr/replay/babylon`), Babylon Lite (`@uptimizr/replay/babylon-lite`),
-  three.js (`@uptimizr/replay/three`), and PlayCanvas
-  (`@uptimizr/replay/playcanvas`) drivers ship in the box.
-
-`@babylonjs/core`, `@babylonjs/lite`, `three`, and `playcanvas` are **optional
-peer dependencies** — you only need the one whose driver you import.
+  gives back what the driver took from the host; only `createReplaySession` calls it.
 
 ## Develop
 
