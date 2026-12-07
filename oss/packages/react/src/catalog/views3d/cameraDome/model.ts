@@ -1,7 +1,7 @@
 // Engine-agnostic geometry for the view-direction dome panel. Both render
 // backends draw exactly what these pure functions return.
 
-import { buildGazeEquirect } from "@uptimizr/heatmap";
+import { buildGazeEquirect, type GazeEquirectTexture } from "@uptimizr/heatmap";
 
 import type { DirectionBin } from "../../../api";
 import { heatRgb } from "../../../heat";
@@ -85,9 +85,12 @@ export function domeMarkers(bins: readonly DirectionBin[], gridSize: number): Do
   return { count: n, matrices, colors, boxes, labels };
 }
 
-/** The skydome texture: the bins splatted into a smooth equirectangular heat field. */
-export function domeEquirect(bins: readonly DirectionBin[], gridSize: number) {
-  return buildGazeEquirect(
+/**
+ * The skydome texture: the bins splatted into a smooth equirectangular heat field, laid out for
+ * the sphere both engines build. Its `u` runs against the azimuth and starts half a turn away.
+ */
+export function domeEquirect(bins: readonly DirectionBin[], gridSize: number): GazeEquirectTexture {
+  const { width, height, rgba } = buildGazeEquirect(
     {
       bins: bins.map((b) => ({
         azimuthBin: b.azimuth_bin,
@@ -98,4 +101,10 @@ export function domeEquirect(bins: readonly DirectionBin[], gridSize: number) {
     },
     { width: 256, blurBins: 1.5, opacity: 0.95 },
   );
+  const source = new Uint32Array(rgba.buffer);
+  const pixels = source.map((_, i) => {
+    const x = i % width;
+    return source[i - x + ((width * 1.5 - 1 - x) % width)]!;
+  });
+  return { width, height, rgba: new Uint8ClampedArray(pixels.buffer) };
 }
