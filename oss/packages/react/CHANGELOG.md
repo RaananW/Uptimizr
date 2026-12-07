@@ -1,5 +1,22 @@
 # @uptimizr/react
 
+## 1.6.2
+
+### Patch Changes
+
+- ce5a491: Fix the skydome mode of the view-direction dome: its heat was mirrored along the X axis. It now sits in the same direction as the markers.
+- Updated dependencies [f088179]
+- Updated dependencies [814af19]
+- Updated dependencies [7fbb50f]
+- Updated dependencies [a00f8ce]
+- Updated dependencies [e1cd371]
+- Updated dependencies [a00f8ce]
+  - @uptimizr/replay@1.3.0
+  - @uptimizr/heatmap@1.1.0
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/agent-core@1.3.2
+  - @uptimizr/metrics@0.2.4
+
 ## 1.6.1
 
 ### Patch Changes

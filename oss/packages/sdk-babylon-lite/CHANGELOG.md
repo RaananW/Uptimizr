@@ -1,5 +1,21 @@
 # @uptimizr/babylon-lite
 
+## 1.1.0
+
+### Minor Changes
+
+- f088179: Record the camera's aspect ratio: `camera_sample` now carries `aspect`, as it already does in `@uptimizr/babylon` and `@uptimizr/three`. Replay overlays use it to place the visitor's cursor correctly in a viewport of another shape.
+
+### Patch Changes
+
+- f088179: Fix wrong hits on high-DPI screens for apps that pass `pickPixelRatio: window.devicePixelRatio`, as our docs advised. Babylon Lite's picker takes CSS pixels, so scaling them picked another place of the scene. `pickPixelRatio` now applies only to a `picker` of your own.
+- a00f8ce: Make the bundles for pages without a build step much smaller. They contained every translation of Zod's error
+  messages. The connector bundles shrink from about 500 KB to 150 KB (48 KB gzipped), and the replay bundle from
+  549 KB to 231 KB. If you bundle Uptimizr with esbuild yourself, your app gets smaller too.
+- Updated dependencies [a00f8ce]
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/sdk-core@1.3.1
+
 ## 1.0.13
 
 ### Patch Changes

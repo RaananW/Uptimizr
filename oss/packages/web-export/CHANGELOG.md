@@ -1,5 +1,13 @@
 # @uptimizr/web-export
 
+## 0.3.7
+
+### Patch Changes
+
+- Updated dependencies [a00f8ce]
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/sdk-core@1.3.1
+
 ## 0.3.6
 
 ### Patch Changes

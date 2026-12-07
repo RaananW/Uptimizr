@@ -1,6 +1,6 @@
 {
   "name": "@uptimizr/heatmap",
-  "version": "1.0.4",
+  "version": "1.1.0",
   "description": "Heatmaps on the developer's own 3D scene: clicks as 2D heat over the canvas of any engine with an @uptimizr/overlay projector, and world-space voxels and gaze domes inside a Babylon scene.",
   "keywords": [
     "uptimizr",

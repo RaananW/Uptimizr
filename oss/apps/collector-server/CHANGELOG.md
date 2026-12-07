@@ -1,5 +1,19 @@
 # @uptimizr/collector-server
 
+## 2.5.1
+
+### Patch Changes
+
+- Updated dependencies [a00f8ce]
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/agent-core@1.3.2
+  - @uptimizr/db@2.2.3
+  - @uptimizr/db-clickhouse@2.2.3
+  - @uptimizr/db-mssql@2.2.3
+  - @uptimizr/db-postgres@2.2.3
+  - @uptimizr/mcp@1.2.6
+  - @uptimizr/metrics@0.2.4
+
 ## 2.5.0
 
 ### Minor Changes
