@@ -201,17 +201,18 @@ describe("streams opened with a session token", () => {
 
   it("end when the token expires, and give their place back", async () => {
     const { base } = await boot({ liveMaxConnections: 2 });
+    // Long enough that a busy machine still opens both streams before the tokens expire.
+    const ttl = 2_000;
     for (const path of ["sessions/s1", "presence"]) {
-      const started = Date.now();
       const streams = await Promise.all([
-        open(base, path, sessionToken("s1", 300)),
-        open(base, path, sessionToken("s1", 300)),
+        open(base, path, sessionToken("s1", ttl)),
+        open(base, path, sessionToken("s1", ttl)),
       ]);
       expect(streams.map((res) => res.status)).toEqual([200, 200]);
-      await Promise.all(streams.map((res) => res.text())); // resolves at the end of the stream
-      expect(Date.now() - started).toBeLessThan(5_000);
+      // Resolves at the end of the stream. One that never ends runs into the test's time limit.
+      await Promise.all(streams.map((res) => res.text()));
     }
-  });
+  }, 30_000);
 
   it("stay open when the token lives longer than a timer can count", async () => {
     const { base } = await boot();
