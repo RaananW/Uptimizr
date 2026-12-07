@@ -95,8 +95,8 @@ dropped), and disposes the GPU picker the connector created.
 - **Async picking:** Lite picking is GPU-based and async, so pointer hit resolution is asynchronous.
   Button transitions (`pointer_down`/`pointer_up`) emit screen + button only (no pick) to bound the
   number of GPU readbacks.
-- **Pixel ratio:** the GPU picker takes canvas pixel coordinates. CSS pixels are used by default;
-  pass `pickPixelRatio: window.devicePixelRatio` when the swapchain backing store is DPR-scaled.
+- **Pixel ratio:** picks work at any device pixel ratio without a setting. `pickPixelRatio` is only for a
+  `picker` of your own that takes canvas pixels.
 - Channels Lite doesn't expose (synchronous device caps, WebGL context-loss DOM events) are omitted
   rather than fabricated.
 

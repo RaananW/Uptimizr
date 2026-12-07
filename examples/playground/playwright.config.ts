@@ -60,6 +60,7 @@ export default defineConfig({
       // project above has no adapter, so every other spec exercises the Babylon core
       // (WebGL) fallback.
       name: "chromium-webgpu",
+      expect: { timeout: 30_000 }, // software rendering is slow
       testMatch: [
         "**/lite-renderer.spec.ts",
         "**/live-in-scene.spec.ts",

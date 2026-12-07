@@ -77,8 +77,8 @@ client.start({ device: readDeviceCaps() });
 Discrete events (clicks, picks, custom) are always captured.
 
 Other `TrackSceneOptions`: `gaze`, `actors` (+ `sampling.nodes`, ADR 0027), `picker` (supply your
-own `LitePickProbe`), `pickPixelRatio` (pass `window.devicePixelRatio` when the swapchain backing
-store is DPR-scaled), `sceneDescription`, `user`, `meta`, `connector`, `graphics`,
+own `LitePickProbe`), `pickPixelRatio` (only for a `picker` of your own that takes canvas pixels;
+Lite's picker takes CSS pixels), `sceneDescription`, `user`, `meta`, `connector`, `graphics`,
 `flushIntervalMs`, `transport`, `disabled`, `debug`.
 
 ## Rules for agents

@@ -20,8 +20,8 @@ export interface LitePickHit {
  */
 export interface LitePickProbe {
   /**
-   * Resolve a hit at the given **pixel** coordinates on the canvas. Resolves to
-   * `undefined` when nothing was hit.
+   * Resolve a hit at the given coordinates on the canvas, in CSS pixels (times `pickPixelRatio`,
+   * if set). Resolves to `undefined` when nothing was hit.
    */
   pick(pixelX: number, pixelY: number): Promise<LitePickHit | undefined>;
   /** Release the underlying GPU picker. */
