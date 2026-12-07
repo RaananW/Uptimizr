@@ -235,6 +235,11 @@ point it hit, so it moves with the scene until the next pointer event.
 Marks are drawn on top of everything, also when an object is in front of them. On long sessions, nearby heat
 points are merged to keep drawing fast.
 
+:::caution[Right-handed Babylon.js scenes]
+In a Babylon.js scene with `useRightHandedSystem = true`, the marks that belong to a point of the scene are
+drawn mirrored. The replayed camera is right. Leave out `overlay` there for now.
+:::
+
 To draw marks of your own, or to read about the limits of the overlay canvas, see
 [Draw marks over a scene](/docs/guides/screen-overlay/).
 
