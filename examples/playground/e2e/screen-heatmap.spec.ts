@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { bootEngine, openControls, readSessionEvents } from "./helpers/capture.js";
+import { bootEngine, matchProject, openControls, readSessionEvents } from "./helpers/capture.js";
 
 /**
  * The heatmap over the scene, with `showScreenHeatmap` from `@uptimizr/heatmap/screen`.
@@ -74,12 +74,13 @@ async function orbit(page: Page): Promise<void> {
   await page.mouse.up();
 }
 
-for (const engine of ["babylon", "three", "playcanvas"] as const) {
+for (const engine of ["babylon", "three", "playcanvas", "babylon-lite"] as const) {
   test(`[${engine}] shows clicks over the scene, on the object that was clicked`, async ({
     page,
     request,
   }) => {
     test.setTimeout(90_000);
+    await matchProject(page, engine);
     const sessionId = await bootEngine(page, engine);
     // Other specs click in the same scene, so look at this visitor only.
     await page.route("**/api/v1/heatmaps/**", (route) =>
@@ -111,12 +112,11 @@ for (const engine of ["babylon", "three", "playcanvas"] as const) {
 
     // Pointer positions belong to the canvas: the camera doesn't move them.
     await page.locator("#screenHeatmap").selectOption("pointer");
-    await settledHeat(page);
-    const picture = (): Promise<string> =>
-      overlay.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
-    const still = await picture();
+    const still = await settledHeat(page);
     await orbit(page);
-    expect(await picture()).toBe(still);
+    const moved = await settledHeat(page);
+    // Not the whole picture: the GPU doesn't round the faintest pixels the same way each time.
+    expect(Math.hypot(moved.x - still.x, moved.y - still.y)).toBeLessThan(1);
 
     await page.locator("#screenHeatmap").selectOption("");
     await expect(overlay).toHaveCount(0);

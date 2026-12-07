@@ -29,6 +29,7 @@ import type { ArcRotateCamera, EngineContext, Mesh, SceneContext } from "@babylo
 import { createClickGuard } from "@uptimizr/sdk-core";
 import { createScenePicker, scanSceneProxy, trackSceneAsync } from "@uptimizr/babylon-lite";
 import { showWorldHeatmap } from "@uptimizr/heatmap/babylon-lite";
+import { createBabylonLiteProjector } from "@uptimizr/overlay/babylon-lite";
 
 import {
   BOX_COLORS,
@@ -95,7 +96,9 @@ async function buildScene(engine: EngineContext): Promise<{
 
 async function mount(ctx: EngineMountContext): Promise<EngineInstance> {
   const canvas = ctx.canvas;
-  const engine = await createEngine(canvas);
+  // The specs render in software, which costs about 200 ms of CPU time per frame at full resolution.
+  const isE2e = new URLSearchParams(location.search).has("e2e");
+  const engine = await createEngine(canvas, isE2e ? { maxDevicePixelRatio: 0.25 } : {});
   const { scene, camera } = await buildScene(engine);
   await startEngine(engine);
 
@@ -120,9 +123,6 @@ async function mount(ctx: EngineMountContext): Promise<EngineInstance> {
     transport: ctx.transport,
     ...(ctx.offload ? { offload: ctx.offload } : {}),
     sampling: { camera: 10, pointerMove: 30 },
-    // The swapchain backing store is DPR-scaled by default, so the GPU picker
-    // wants backing-store pixels.
-    pickPixelRatio: window.devicePixelRatio,
     capture: {
       camera: cap.camera,
       gaze: cap.gaze,
@@ -152,45 +152,33 @@ async function mount(ctx: EngineMountContext): Promise<EngineInstance> {
   const onClick = (e: MouseEvent): void => {
     if (clickGuard.isDrag(e)) return;
     const rect = canvas.getBoundingClientRect();
-    const ratio = window.devicePixelRatio;
-    void demoPicker
-      .pick((e.clientX - rect.left) * ratio, (e.clientY - rect.top) * ratio)
-      .then((hit) => {
-        const name = hit?.mesh;
-        if (!name || !name.startsWith("box-")) return;
-        flashMesh(name);
-        clickCount += 1;
-        ctx.onBoxPick(name);
-        client.track("box_picked", { box: name, totalPicks: clickCount });
-      });
+    void demoPicker.pick(e.clientX - rect.left, e.clientY - rect.top).then((hit) => {
+      const name = hit?.mesh;
+      if (!name || !name.startsWith("box-")) return;
+      flashMesh(name);
+      clickCount += 1;
+      ctx.onBoxPick(name);
+      client.track("box_picked", { box: name, totalPicks: clickCount });
+    });
   };
   canvas.addEventListener("pointerdown", onPress);
   canvas.addEventListener("click", onClick);
 
-  // The Lite replay driver is imported lazily so it only ships when replay runs.
-  const { createBabylonLiteReplayDriver } = await import("@uptimizr/replay/babylon-lite");
+  const { replaySession } = await import("@uptimizr/replay/babylon-lite");
 
   return {
     client,
     flashMesh,
-    createReplayDriver(hooks) {
-      return createBabylonLiteReplayDriver({
-        camera,
-        onPointer: (screen, _hitPoint, hitMesh, type) => {
-          if (screen) hooks.showCursor(screen, type);
-          if (type === "pointer_click" && hitMesh) flashMesh(hitMesh);
-        },
-        onMeshInteraction: (mesh, kind) => {
-          flashMesh(mesh);
-          hooks.setStatus(`replay: ${kind} → ${mesh}`);
-        },
-        onCustom: (name, props) => {
-          const box = props?.box;
-          if (typeof box === "string") flashMesh(box);
-          hooks.setStatus(`replay: custom "${name}" ${props ? JSON.stringify(props) : ""}`);
-        },
-      });
+    cameraView() {
+      // By column: right, up, forward, position.
+      const world = Array.from(camera.worldMatrix as unknown as ArrayLike<number>);
+      return {
+        position: world.slice(12, 15) as [number, number, number],
+        direction: world.slice(8, 11) as [number, number, number],
+      };
     },
+    replaySession: (request) => replaySession({ ...request, scene, camera }),
+    createProjector: () => createBabylonLiteProjector({ scene, camera }),
     async showHeatmap(sceneId) {
       return showWorldHeatmap({
         scene,

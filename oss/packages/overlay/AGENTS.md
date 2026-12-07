@@ -28,6 +28,7 @@ projector.dispose();
 ```
 
 three.js: `createThreeProjector({ scene, camera, renderer })` from `@uptimizr/overlay/three`.
+Babylon Lite: `createBabylonLiteProjector({ scene })` from `@uptimizr/overlay/babylon-lite`.
 PlayCanvas: `createPlayCanvasProjector({ app, camera })` from `@uptimizr/overlay/playcanvas`.
 
 ## Rules for agents
@@ -35,8 +36,9 @@ PlayCanvas: `createPlayCanvasProjector({ app, camera })` from `@uptimizr/overlay
 - World points are **canonical** (left-handed, y-up; ADR 0018), as events carry them. Never convert
   them before passing them in; the projector does.
 - Three numbers are a world point, two are a place on the canvas from 0 to 1.
-- Keep the core free of engine imports, and the projectors free of **runtime** engine imports. The
-  engines stay optional peer dependencies.
+- Keep the core free of engine imports, and the projectors free of **runtime** engine imports. Babylon Lite's
+  is the exception: its scenes have no methods, so the projector imports the functions it calls. Use only
+  functions that the lowest version in the peer range has. All engines stay optional peer dependencies.
 - A projector leaves the host's scene as it found it after `dispose()`.
 - `project()` runs for every heat point on every redraw: no DOM reads and no extra allocations there.
 - The default color ramp lives here, and `@uptimizr/heatmap` re-exports it: a change to it changes every

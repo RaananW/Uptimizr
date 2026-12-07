@@ -319,8 +319,7 @@
 
       /* On-canvas cursor overlay — mirrors the tracked pointer position.
          Color-coded: cyan = moving, amber = button down, with a ring pulse on
-         release. `live` vs `replay` get different hues so you can tell a
-         recorded session apart from your own pointer. */
+         release. */
       #cursor {
         position: fixed;
         top: 0;
@@ -352,16 +351,6 @@
         border-color: #f59e0b;
         background: rgba(245, 158, 11, 0.28);
         box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
-      }
-      #cursor.replay {
-        border-color: #a855f7;
-        background: rgba(168, 85, 247, 0.18);
-        box-shadow: 0 0 8px rgba(168, 85, 247, 0.6);
-      }
-      #cursor.replay.down {
-        border-color: #f43f5e;
-        background: rgba(244, 63, 94, 0.3);
-        box-shadow: 0 0 12px rgba(244, 63, 94, 0.7);
       }
       #cursorPulse {
         position: fixed;

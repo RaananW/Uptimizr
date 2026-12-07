@@ -1,6 +1,6 @@
 /**
  * Engine-free entry of `@uptimizr/overlay`. The projectors, which connect an overlay to an engine,
- * live at `@uptimizr/overlay/babylon` and `@uptimizr/overlay/three`.
+ * live at `@uptimizr/overlay/babylon`, `/babylon-lite`, `/three` and `/playcanvas`.
  */
 export type {
   OverlayLayer,

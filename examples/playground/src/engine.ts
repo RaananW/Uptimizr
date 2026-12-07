@@ -4,17 +4,12 @@
 // reporting transport, capture-toggle panel, scene switcher, cursor overlay,
 // replay/heatmap/proxy controls. Each engine module owns ONLY the parts that are
 // genuinely engine-specific: building a demo scene, starting its real connector,
-// and the small glue for picking, flashing, replay-driver and scene-proxy. This
+// and the small glue for picking, flashing, replay and scene-proxy. This
 // is what lets one playground serve five engines without N copies of the shell.
 
 import type { SceneProjector } from "@uptimizr/overlay";
 import type { Transport, UptimizrClient } from "@uptimizr/sdk-core";
-import type {
-  ReplayCallbackOptions,
-  ReplayDriver,
-  ReplaySession,
-  ReplaySessionOptions,
-} from "@uptimizr/replay";
+import type { ReplayCallbackOptions, ReplaySession, ReplaySessionOptions } from "@uptimizr/replay";
 
 /** The engines the playground can switch between. */
 export type EngineId = "babylon" | "babylon-lite" | "three" | "playcanvas" | "r3f" | "aframe";
@@ -245,14 +240,6 @@ export async function registerSectionProxies<T extends ScannedSceneProxy>(opts: 
   return registered;
 }
 
-export type PointerKind = "pointer_move" | "pointer_click" | "pointer_down" | "pointer_up";
-
-/** Shell callbacks the engine's replay driver drives (cursor overlay + status). */
-export interface ReplayHooks {
-  showCursor(screen: [number, number], type: PointerKind): void;
-  setStatus(text: string): void;
-}
-
 /** What the shell decides about a replay; the engine adds its scene, camera and controls. */
 export type ReplaySessionRequest = Omit<ReplaySessionOptions, "driver" | "projector"> &
   Pick<ReplayCallbackOptions, "onEvent">;
@@ -320,10 +307,8 @@ export interface EngineInstance {
   readonly client: UptimizrClient | null;
   /** Briefly highlight a mesh by name (used for live picks and replay). */
   flashMesh(name: string): void;
-  /** Replay a session in this scene, with the overlay. Engines without it have `createReplayDriver`. */
+  /** Replay a session in this scene, with the overlay. */
   replaySession?(request: ReplaySessionRequest): Promise<ReplaySession>;
-  /** Build the engine-specific replay driver, wired to shell cursor/status hooks. */
-  createReplayDriver?(hooks: ReplayHooks): ReplayDriver;
   /**
    * Load an asset (URL or dropped `File`, e.g. a `.glb`) into the scene as a replay
    * backdrop. Resolves with the mesh count and a disposer that removes it (so a new

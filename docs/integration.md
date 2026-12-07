@@ -1187,15 +1187,15 @@ npm install @uptimizr/replay
 
 #### In one call (`replaySession`)
 
-For Babylon.js, three.js and PlayCanvas. It loads a session, plays it, and follows it while it is live
+For Babylon.js, Babylon Lite, three.js and PlayCanvas. It loads a session, plays it, and follows it while it is live
 (ADR 0058):
 
 ```ts
-import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /playcanvas
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /babylon-lite, /playcanvas
 
 const replay = await replaySession({
   scene, // PlayCanvas: `app` instead
-  camera, // Babylon.js: optional, the default is the camera the scene renders with
+  camera, // Babylon.js and Babylon Lite: optional, the default is the camera the scene renders with
   renderer, // three.js only
   controls, // three.js: your OrbitControls or similar. PlayCanvas: the script(s) that move the camera
   source: { endpoint, sessionId, getToken }, // your backend mints a token for this session
@@ -1216,6 +1216,8 @@ replay.dispose(); // the scene is as it was before
 - **The camera belongs to the replay until `dispose()`.** In Babylon.js its controls, behaviors and
   locked target are off. In three.js the `controls` you pass are off, and their `update()` does nothing.
   In PlayCanvas the `controls` are off: one or more scripts, or an object of your own with an `enabled` flag.
+  In Babylon Lite the camera ignores its controls and your code. That works with an `ArcRotateCamera` and a
+  `FreeCamera`; other cameras stay still, with a warning.
   `dispose()` restores them and the view your user had, including the field of view.
 - **Your own code** must not move the camera meanwhile, and must keep rendering. If you render on demand,
   use `replay.on("progress", render)`. In Babylon.js and three.js the camera must not have a parent that
@@ -1226,7 +1228,7 @@ replay.dispose(); // the scene is as it was before
   their coordinates.
 - All other options are those of
   [`createReplaySession`](#load-play-and-follow-in-any-engine-createreplaysession), which does the same for
-  other engines.
+  an engine of your own.
 
 #### Playback controls (`<uptimizr-replay-controls>`)
 
@@ -1279,9 +1281,8 @@ player.play();
 A driver on its own leaves your camera controls and your client alone. You can use the player's controls in
 any callback. `pause()` stops the playback at the event that called it, but doesn't cut a seek short.
 
-The Babylon.js, three.js and PlayCanvas drivers call `onEvent`. The positional callbacks `onPointer`,
-`onMeshInteraction`, `onNodeTransform`, `onCustom`, `onInputAction`, `onLifecycle` and `onError` still work
-there, but are deprecated. The Babylon Lite driver has only those.
+Every driver calls `onEvent`. The positional callbacks `onPointer`, `onMeshInteraction`, `onNodeTransform`,
+`onCustom`, `onInputAction`, `onLifecycle` and `onError` still work, but are deprecated.
 
 The player can also follow a session that is **still being recorded** (ADR 0058). Pass `live: true` and
 hand it new events with `append()`:
@@ -1307,7 +1308,7 @@ driver. The Babylon, three, and PlayCanvas drivers
 re-apply Tier-1 root transforms **and** Tier-2 skeleton bones (finding each bone
 by name on the node's skeleton — three's `SkinnedMesh.skeleton.bones`, PlayCanvas'
 `skinInstance.bones`). The `babylon-lite` driver drives the Tier-1 root and
-passes bone samples to its `onNodeTransform` callback only (no named-bone API):
+passes samples of bones and of an actor's children to `onEvent` only (no named-bone API):
 
 ```ts
 const driver = createBabylonReplayDriver({
@@ -1334,10 +1335,10 @@ const driver = createThreeReplayDriver({
 
 The same `fetchSessionEvents` + `ReplayPlayer` drive it; only the driver differs.
 
-PlayCanvas and Babylon Lite follow the same shape, with `camera` required:
+PlayCanvas and Babylon Lite follow the same shape:
 `createPlayCanvasReplayDriver({ camera: cameraEntity, … })` from
 `@uptimizr/replay/playcanvas`, and `createBabylonLiteReplayDriver({ camera, … })` from
-`@uptimizr/replay/babylon-lite` (Lite's `ArcRotateCamera`).
+`@uptimizr/replay/babylon-lite` (Lite's `ArcRotateCamera` or `FreeCamera`).
 
 `fetchSessionEventsStream` takes the same options as `fetchSessionEvents` (plus
 `onMalformedLine(count)`) and yields events as they arrive, over NDJSON when the
@@ -1483,14 +1484,13 @@ pass a driver for yours, and to draw over the scene also a projector from `@upti
 
 ```ts
 import { createReplaySession } from "@uptimizr/replay";
-import { createBabylonLiteReplayDriver } from "@uptimizr/replay/babylon-lite";
 
 const replay = await createReplaySession({
-  driver: createBabylonLiteReplayDriver({ camera }), // or your own { apply, reset, dispose? }
+  driver, // your own { apply, reset, dispose? }, or one of ours without the rest of replaySession
   source: { endpoint, sessionId, getToken }, // or a ReplaySource of your own
   live: "auto",
   client,
-  // projector and overlay: for an engine with a SceneProjector
+  // projector and overlay: to draw over the scene, with your own SceneProjector or one of ours
 });
 
 replay.seek(4_000); // the controls of ReplayPlayer
@@ -1511,7 +1511,7 @@ replay.dispose();
 - **Positions:** clicks, the mesh label and heat use `hitPoint`, so they are right at any aspect ratio. The
   cursor uses `screen`, corrected with the `aspect` of `camera_sample`, and `hitPoint` if that is missing.
 
-These drivers don't turn off your camera controls. Do it before the replay, and undo it after `dispose()`, or
+Our drivers don't turn off your camera controls. Do it before the replay, and undo it after `dispose()`, or
 in the `dispose()` of your own driver.
 
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) has
@@ -1665,12 +1665,14 @@ heatmap.dispose();
 ### Marks over the scene (`@uptimizr/overlay`)
 
 `@uptimizr/overlay` draws dots, ripples, labels and heat on a transparent 2D canvas over a Babylon.js,
-three.js or PlayCanvas scene (ADR 0058). The marks stay on their world position, and the scene isn't changed:
+Babylon Lite, three.js or PlayCanvas scene (ADR 0058). The marks stay on their world position, and the scene isn't
+changed:
 
 ```ts
 import { createRippleLayer, createScreenOverlay } from "@uptimizr/overlay";
 import { createThreeProjector } from "@uptimizr/overlay/three";
-// or createBabylonProjector from /babylon, createPlayCanvasProjector from /playcanvas
+// or createBabylonProjector from /babylon, createBabylonLiteProjector from /babylon-lite,
+// createPlayCanvasProjector from /playcanvas
 
 const projector = createThreeProjector({ scene, camera, renderer });
 const overlay = createScreenOverlay(projector);

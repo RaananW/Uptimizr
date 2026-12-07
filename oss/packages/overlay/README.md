@@ -13,14 +13,15 @@ explanation. For a heatmap of what visitors clicked, use `showScreenHeatmap` fro
 
 The core knows no engine. A small **projector** connects it to one:
 
-| Engine     | Import                         |
-| ---------- | ------------------------------ |
-| Babylon.js | `@uptimizr/overlay/babylon`    |
-| three.js   | `@uptimizr/overlay/three`      |
-| PlayCanvas | `@uptimizr/overlay/playcanvas` |
+| Engine       | Import                           |
+| ------------ | -------------------------------- |
+| Babylon.js   | `@uptimizr/overlay/babylon`      |
+| Babylon Lite | `@uptimizr/overlay/babylon-lite` |
+| three.js     | `@uptimizr/overlay/three`        |
+| PlayCanvas   | `@uptimizr/overlay/playcanvas`   |
 
-`@babylonjs/core`, `three` and `playcanvas` are optional peer dependencies. The projectors read your scene but import
-no engine code, and the package has no other dependencies.
+The engines are optional peer dependencies, and the package has no other dependencies. The projectors only read
+your scene. The one for Babylon Lite imports four small functions of the engine, the others import no engine code.
 
 ## Usage
 
@@ -44,9 +45,10 @@ overlay.dispose();
 projector.dispose(); // you created it, so you dispose it
 ```
 
-With Babylon.js, use `createBabylonProjector({ scene })`. It follows the camera the scene renders with;
-pass `camera` to pin one. With PlayCanvas, use `createPlayCanvasProjector({ app, camera })`, where `camera` is
-the entity with the camera component.
+With Babylon.js, use `createBabylonProjector({ scene })`, and with Babylon Lite
+`createBabylonLiteProjector({ scene })`. They follow the camera the scene renders with; pass `camera` to pin
+one. With PlayCanvas, use `createPlayCanvasProjector({ app, camera })`, where `camera` is the entity with the
+camera component.
 
 ## Points
 
@@ -89,6 +91,8 @@ For your own drawing, implement `OverlayLayer`. `draw(ctx, projector, nowMs)` wo
   it on `dispose()`. Only renders of the given camera to the canvas count as frames. If a
   post-processing chain renders the scene into a target, the overlay still follows, but marks can trail
   the camera by one frame.
+- **Babylon Lite:** callbacks can't be removed from a scene. The first projector adds one, which all later ones
+  share. After `dispose()` it does nothing and holds no reference to the projector.
 
 Limits: the overlay can't show while the scene canvas alone is in fullscreen (put its container in
 fullscreen instead), does not follow a CSS `transform` on the canvas itself, and does not support

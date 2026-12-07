@@ -10,7 +10,9 @@ import type {
 } from "@uptimizr/sdk-core";
 import { createAggregator, UptimizrClient } from "@uptimizr/sdk-core";
 import { liteCollector } from "../collector.js";
-import type { LitePickProbe } from "../picker.js";
+import { createScenePicker, type LitePickProbe } from "../picker.js";
+
+vi.mock("../picker.js");
 
 /** Drain a few microtask turns so async pick → emit chains settle. */
 async function flush(): Promise<void> {
@@ -146,6 +148,27 @@ describe("liteCollector — camera", () => {
     expect(sample).toMatchObject({ target: [5, 0, -2] });
     handle.stop();
   });
+
+  it.each([
+    [{ width: 1600, height: 900 }, undefined, 16 / 9],
+    // The left half of the canvas.
+    [{ width: 1600, height: 800 }, { x: 0, y: 0, width: 0.5, height: 1 }, 1],
+    [{ width: 1600, height: 0 }, undefined, undefined],
+    [{ width: 0, height: 0 }, undefined, undefined],
+  ])("records the aspect ratio of the view: %o, viewport %o", (size, viewport, aspect) => {
+    const { ctx, events } = makeCtx();
+    const handle = liteCollector({
+      scene: emptyScene,
+      camera: Object.assign(makeCamera({ fov: 0.8 }), { viewport }),
+      canvas: Object.assign(makeCanvas(), size) as unknown as HTMLCanvasElement,
+      capture: { perf: false, meshPicks: false },
+    }).start(ctx);
+
+    const sample = events.find((e) => e.type === "camera_sample") as { aspect?: number };
+    expect(sample.aspect).toBe(aspect);
+    expect("aspect" in sample).toBe(aspect !== undefined);
+    handle.stop();
+  });
 });
 
 describe("liteCollector — gaze", () => {
@@ -267,6 +290,27 @@ describe("liteCollector — perf", () => {
 });
 
 describe("liteCollector — pointer/picking", () => {
+  it.each([
+    ["Lite's own picker", false, [100, 50]],
+    ["a picker of the host's own", true, [200, 100]],
+  ])("pickPixelRatio with %s", async (_, own, expected) => {
+    const canvas = makeCanvas();
+    const picker = makePicker();
+    vi.mocked(createScenePicker).mockReturnValue(picker);
+    const handle = liteCollector({
+      scene: emptyScene,
+      camera: makeCamera(),
+      canvas: canvas as unknown as HTMLCanvasElement,
+      ...(own ? { picker } : {}),
+      pickPixelRatio: 2,
+      capture: { camera: false, perf: false, pointerMove: false },
+    }).start(makeCtx().ctx);
+    canvas.dispatch("click", { clientX: 100, clientY: 50, button: 0, pointerType: "mouse" });
+    await flush();
+    expect(picker.pick).toHaveBeenCalledWith(...expected);
+    handle.stop();
+  });
+
   it("emits pointer_click and mesh_interaction from a stub pick", async () => {
     const canvas = makeCanvas();
     const picker = makePicker({ point: [2, 0, -1], mesh: "box-3" });

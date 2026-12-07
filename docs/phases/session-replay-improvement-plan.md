@@ -237,7 +237,17 @@ export interface ThreeReplaySessionOptions
   controls?: ThreeReplayControls; // { enabled: boolean; update?(): unknown }
 }
 
-// @uptimizr/replay/playcanvas
+// @uptimizr/replay/babylon-lite (R10)
+export interface BabylonLiteReplaySessionOptions
+  extends
+    Omit<ReplaySessionOptions, "driver" | "projector">,
+    Omit<BabylonLiteReplayDriverOptions, "onError" | "camera"> {
+  // nodes?, onEvent?, …
+  scene: SceneContext;
+  camera?: Camera; // default: scene.camera
+}
+
+// @uptimizr/replay/playcanvas (R11)
 export interface PlayCanvasReplaySessionOptions
   extends
     Omit<ReplaySessionOptions, "driver" | "projector">,
@@ -271,6 +281,12 @@ export interface ReplayCallbackOptions {}
   then see canonical data only.
 - **Callbacks may use the player's controls.** A callback that moves the playhead replaces the running step.
   `pause()` stops normal playback at that event, and a seek still reaches its target.
+- **Babylon Lite locks the camera instead of detaching its controls (R10).** Only the host has the function that
+  detaches them, and they couldn't be attached again. So the camera's view properties ignore every write that
+  doesn't come from the replay, including those of the host's own loop. The camera also leaves its parent
+  until it is given back.
+- **Babylon Lite cameras:** `ArcRotateCamera` and `FreeCamera`. Others, such as `GeospatialCamera`, have no
+  position that could be set. They stay still, with one warning, and everything else plays.
 
 ### Playback controls (R12)
 
@@ -363,8 +379,13 @@ export interface ScreenOverlay {
 }
 
 export function createScreenOverlay(projector: SceneProjector): ScreenOverlay;
-// Engine projectors at subpaths: @uptimizr/overlay/{babylon,three}, later {babylon-lite,playcanvas}
+// Engine projectors at subpaths: @uptimizr/overlay/{babylon,three,babylon-lite,playcanvas}
 ```
+
+- **Babylon Lite has only `onBeforeRender` (R10),** which runs before the camera controls and can't be removed.
+  A scene gets one callback for good, shared by all projectors. It calls them from a microtask, which runs when
+  the frame has been submitted. `runFrameInterpolation` can be removed, but needs Lite 1.9, and the peer range
+  starts at 1.0.1.
 
 ### Screen heatmap (R13)
 
@@ -493,7 +514,8 @@ Found while building `replaySession` (R7), for the streams after it:
 - **R12:** the controls can be used from any callback. A session that reaches its end keeps the camera until
   `dispose()`, so the element needs a way to close the replay.
 - **Cameras with a moving parent.** The drivers write the recorded world position to the camera's local
-  `position`, so a camera parented to a vehicle, for example, is replayed in the wrong place.
+  `position`, so a camera parented to a vehicle, for example, is replayed in the wrong place. Solved on
+  Babylon Lite (R10) and PlayCanvas (R11).
 
 ### Step 4: the rest (four parallel PRs)
 
@@ -503,6 +525,13 @@ Found while building `replaySession` (R7), for the streams after it:
 | **R11** | PlayCanvas        | R7         | Projector (`camera.worldToScreen`, `frameend`), driver, `replaySession` and playground engine.                                                                                                                                                                               |
 | **R12** | Playback controls | R1, R7     | Framework-free `<uptimizr-replay-controls>` at `@uptimizr/replay/controls`: play/pause, speed, scrubber, event marks by type, **● LIVE** while `canFollow`. Light and dark through CSS custom properties. Docs page `guides/replay/controls.mdx`.                            |
 | **R13** | Screen heatmap    | R7         | `showScreenHeatmap` at `@uptimizr/heatmap/screen`: click hit points from `/api/v1/heatmaps/click-rays`, projected each frame, and `/api/v1/heatmaps/pointer` bins, documented as fixed-camera only. The color ramp moves to overlay and heatmap re-exports it. Own E2E spec. |
+
+Found while building Babylon Lite (R10):
+
+- **No aspect ratio from Babylon Lite.** As with three.js, the connector didn't record `camera_sample.aspect`.
+  Fixed there.
+- **Right-handed builds of Babylon Lite** (bundler condition `babylon-lite-rh`) aren't supported by the
+  connector, which always reports and reads a left-handed scene.
 
 Decided while building PlayCanvas (R11):
 

@@ -2,11 +2,11 @@ import { chromium, expect, test, type Page } from "@playwright/test";
 
 import type { CameraView, PlaygroundTestControl } from "../src/engine.js";
 import { PLAYGROUND_URL } from "./constants.js";
-import { bootEngine, readSessionEvents } from "./helpers/capture.js";
+import { bootEngine, limitFrames, matchProject, readSessionEvents } from "./helpers/capture.js";
 
 /**
  * Follow a visitor live in one's own scene, with `replaySession` from
- * `@uptimizr/replay/babylon`, `/three` and `/playcanvas` (ADR 0058).
+ * `@uptimizr/replay/<engine>` (ADR 0058).
  *
  * One browser visits the playground. A second one opens the same scene with `?follow=<sessionId>`, reads
  * the session with a token for just that session, and must show what the visitor sees, draw their
@@ -97,19 +97,22 @@ function recordRipples(): void {
 const ripples = (page: Page): Promise<number[][]> =>
   page.evaluate(() => (window as unknown as { ripples: number[][] }).ripples);
 
-for (const engine of ["babylon", "three", "playcanvas"] as const) {
+for (const engine of ["babylon", "three", "playcanvas", "babylon-lite"] as const) {
   test(`[${engine}] a second browser follows a visitor live in its own scene`, async ({
     page: visitor,
     request,
+    launchOptions,
   }) => {
     test.setTimeout(120_000);
+    await matchProject(visitor, engine);
     const sessionId = await bootEngine(visitor, engine);
     const home = await settledView(visitor);
 
-    // Its own browser, so that the two WebGL pages don't wait for each other.
-    const browser = await chromium.launch();
+    // Its own browser, so that the two pages don't wait for each other.
+    const browser = await chromium.launch(launchOptions);
     try {
       const follower = await browser.newPage({ viewport: visitor.viewportSize() });
+      await limitFrames(follower, engine);
       await follower.addInitScript(recordRipples);
       const loaded = follower.waitForRequest((r) => r.url().includes(`/sessions/${sessionId}/`));
       // The session must be stored before anyone can open it.

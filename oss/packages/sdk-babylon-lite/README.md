@@ -57,20 +57,20 @@ WebGPU backend resolved before `session_start`.
 
 ## What it captures
 
-| Channel      | Schema event                        | Source                                                                                                         |
-| ------------ | ----------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Camera pose  | `camera_sample`                     | `camera.worldMatrix` (position `[12,13,14]`, forward `[8,9,10]`), `camera.fov`; `target` for `ArcRotateCamera` |
-| Frame perf   | `frame_perf`                        | FPS derived from the `deltaMs` Lite passes to `onBeforeRender`                                                 |
-| Pointer move | `pointer_move`                      | DOM `pointermove` on the host canvas (throttled) + async GPU pick                                              |
-| Clicks       | `pointer_click`                     | DOM `click` + async GPU pick                                                                                   |
-| Buttons      | `pointer_down` / `pointer_up`       | DOM `pointerdown` / `pointerup` (screen + button)                                                              |
-| Camera moves | `camera_gesture`                    | Pointer down/up camera-pose diff                                                                               |
-| Mesh picks   | `mesh_interaction` (`kind: "pick"`) | `createGpuPicker` + `pickAsync` on click                                                                       |
-| Visibility   | `mesh_visibility` (opt-in)          | `scene.meshes` bounds + Lite view-projection matrix                                                            |
-| Hover dwell  | `hover_dwell` (opt-in)              | Throttled pointer hover + async GPU pick                                                                       |
-| Gaze         | `camera_sample.hitPoint` (opt-in)   | Async GPU pick at the screen centre                                                                            |
-| Resources    | `resource_sample` (opt-in)          | JS heap size when the browser exposes it                                                                       |
-| Actors       | `node_transform` (opt-in)           | Declared `actors` sampled via `sampling.nodes`                                                                 |
+| Channel      | Schema event                        | Source                                                                                                                             |
+| ------------ | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Camera pose  | `camera_sample`                     | `camera.worldMatrix` (position `[12,13,14]`, forward `[8,9,10]`), `camera.fov`, the `aspect` ratio; `target` for `ArcRotateCamera` |
+| Frame perf   | `frame_perf`                        | FPS derived from the `deltaMs` Lite passes to `onBeforeRender`                                                                     |
+| Pointer move | `pointer_move`                      | DOM `pointermove` on the host canvas (throttled) + async GPU pick                                                                  |
+| Clicks       | `pointer_click`                     | DOM `click` + async GPU pick                                                                                                       |
+| Buttons      | `pointer_down` / `pointer_up`       | DOM `pointerdown` / `pointerup` (screen + button)                                                                                  |
+| Camera moves | `camera_gesture`                    | Pointer down/up camera-pose diff                                                                                                   |
+| Mesh picks   | `mesh_interaction` (`kind: "pick"`) | `createGpuPicker` + `pickAsync` on click                                                                                           |
+| Visibility   | `mesh_visibility` (opt-in)          | `scene.meshes` bounds + Lite view-projection matrix                                                                                |
+| Hover dwell  | `hover_dwell` (opt-in)              | Throttled pointer hover + async GPU pick                                                                                           |
+| Gaze         | `camera_sample.hitPoint` (opt-in)   | Async GPU pick at the screen centre                                                                                                |
+| Resources    | `resource_sample` (opt-in)          | JS heap size when the browser exposes it                                                                                           |
+| Actors       | `node_transform` (opt-in)           | Declared `actors` sampled via `sampling.nodes`                                                                                     |
 
 ### Coordinate frame
 
@@ -95,8 +95,8 @@ dropped), and disposes the GPU picker the connector created.
 - **Async picking:** Lite picking is GPU-based and async, so pointer hit resolution is asynchronous.
   Button transitions (`pointer_down`/`pointer_up`) emit screen + button only (no pick) to bound the
   number of GPU readbacks.
-- **Pixel ratio:** the GPU picker takes canvas pixel coordinates. CSS pixels are used by default;
-  pass `pickPixelRatio: window.devicePixelRatio` when the swapchain backing store is DPR-scaled.
+- **Pixel ratio:** picks work at any device pixel ratio without a setting. `pickPixelRatio` is only for a
+  `picker` of your own that takes canvas pixels.
 - Channels Lite doesn't expose (synchronous device caps, WebGL context-loss DOM events) are omitted
   rather than fabricated.
 

@@ -8,7 +8,7 @@
 import { showScreenHeatmap, type ScreenHeatmapHandle } from "@uptimizr/heatmap/screen";
 import { registerRegions, type Transport } from "@uptimizr/sdk-core";
 import type { Aabb, AnyEvent, SceneRegion } from "@uptimizr/schema";
-import { ReplayPlayer, fetchSessionEvents, type CollectorSourceOptions } from "@uptimizr/replay";
+import type { CollectorSourceOptions } from "@uptimizr/replay";
 import { createReplayControls } from "@uptimizr/replay/controls";
 
 import {
@@ -19,7 +19,6 @@ import {
   type EngineInstance,
   type EngineModule,
   type PlaygroundTestControl,
-  type PointerKind,
 } from "./engine.js";
 import sceneProjectBindings from "virtual:uptimizr-scene-projects";
 import {
@@ -363,9 +362,7 @@ function createTestControl(
 }
 
 // --- On-canvas cursor overlay ------------------------------------------------
-function makeCursorOverlay(canvas: HTMLCanvasElement): {
-  showReplayCursor(screen: [number, number], type: PointerKind): void;
-} {
+function makeCursorOverlay(canvas: HTMLCanvasElement): void {
   const cursorEl = requireElement("cursor", HTMLElement);
   const cursorPulseEl = requireElement("cursorPulse", HTMLElement);
   cursorEl.hidden = false;
@@ -391,12 +388,10 @@ function makeCursorOverlay(canvas: HTMLCanvasElement): {
   let pointerLocked = false;
   canvas.addEventListener("pointermove", (e) => {
     if (pointerLocked) return;
-    cursorEl.classList.remove("replay");
     moveCursorTo(e.clientX, e.clientY);
   });
   canvas.addEventListener("pointerdown", (e) => {
     if (pointerLocked) return;
-    cursorEl.classList.remove("replay");
     moveCursorTo(e.clientX, e.clientY);
     cursorEl.classList.add("down");
   });
@@ -417,28 +412,6 @@ function makeCursorOverlay(canvas: HTMLCanvasElement): {
       cursorPulseEl.classList.remove("pulse");
     }
   });
-
-  let replayClickReset: ReturnType<typeof setTimeout> | undefined;
-  function showReplayCursor(screen: [number, number], type: PointerKind): void {
-    const rect = canvas.getBoundingClientRect();
-    const clientX = rect.left + screen[0] * rect.width;
-    const clientY = rect.top + screen[1] * rect.height;
-    cursorEl.classList.add("replay");
-    moveCursorTo(clientX, clientY);
-    if (type === "pointer_down") {
-      clearTimeout(replayClickReset);
-      cursorEl.classList.add("down");
-    } else if (type === "pointer_up") {
-      cursorEl.classList.remove("down");
-      pulseCursor();
-    } else if (type === "pointer_click") {
-      cursorEl.classList.add("down");
-      pulseCursor();
-      clearTimeout(replayClickReset);
-      replayClickReset = setTimeout(() => cursorEl.classList.remove("down"), 180);
-    }
-  }
-  return { showReplayCursor };
 }
 
 // --- Pointer-lock crosshair (walkable scenes) --------------------------------
@@ -621,7 +594,7 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
   canvas.hidden = !caps.sharedCanvas;
   container.hidden = caps.sharedCanvas;
 
-  const cursor = caps.cursorOverlay ? makeCursorOverlay(canvas) : null;
+  if (caps.cursorOverlay) makeCursorOverlay(canvas);
   // Walkable scenes run under pointer lock: show a center crosshair that flashes
   // on each registered pick.
   const crosshair = caps.walkable ? makeCrosshair() : null;
@@ -730,10 +703,7 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
   setHidden("captureConfig", !(hasClient && caps.capturePanel));
   setHidden("captureConfigNote", !(hasClient && caps.capturePanel));
   setHidden("sceneSection", !(hasClient && caps.sceneSwitch));
-  setHidden(
-    "replaySection",
-    !(hasClient && caps.replay && (instance.replaySession || instance.createReplayDriver)),
-  );
+  setHidden("replaySection", !(hasClient && caps.replay && instance.replaySession));
   setHidden("backdropSection", !(hasClient && caps.backdrop && instance.loadBackdrop));
   setHidden("heatmapSection", !(hasClient && caps.heatmap && instance.showHeatmap));
   setHidden("screenHeatmapSection", !(hasClient && activeApiKey && instance.createProjector));
@@ -780,10 +750,14 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
   }
 
   // --- Replay a captured session in THIS scene -------------------------------
-  if (caps.replay && (instance.replaySession || instance.createReplayDriver)) {
-    const withOverlay =
-      instance.replaySession &&
-      wireReplaySession(instance.replaySession, instance, canvas, activeApiKey, status);
+  if (caps.replay && instance.replaySession) {
+    const replayInScene = wireReplaySession(
+      instance.replaySession,
+      instance,
+      canvas,
+      activeApiKey,
+      status,
+    );
     const replaySession = async (sessionId: string, live = false): Promise<void> => {
       if (!activeApiKey) {
         status.textContent = "Set VITE_API_KEY to enable replay.";
@@ -794,38 +768,14 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
         return;
       }
       status.textContent = `Loading session ${sessionId}…`;
-      if (withOverlay) return withOverlay(sessionId, live);
-      if (!instance.createReplayDriver) return;
-      try {
-        const events = await fetchSessionEvents({
-          endpoint: COLLECTOR_URL,
-          apiKey: activeApiKey,
-          sessionId,
-        });
-        const driver = instance.createReplayDriver({
-          showCursor: (screen, type) => cursor?.showReplayCursor(screen, type),
-          setStatus: (text) => {
-            status.textContent = text;
-          },
-        });
-        const player = new ReplayPlayer(events, driver, {
-          speed: 1,
-          onComplete: () => {
-            status.textContent = `Replay complete (${events.length} events).`;
-          },
-        });
-        player.play();
-        status.textContent = `Replaying ${events.length} events — watch the camera move and boxes flash…`;
-      } catch (err) {
-        status.textContent = err instanceof Error ? err.message : "Replay failed.";
-      }
+      await replayInScene(sessionId, live);
     };
 
     const replayButton = requireElement("replayButton", HTMLButtonElement);
     const replayInput = requireElement("replayInput", HTMLInputElement);
     const replayLive = requireElement("replayLive", HTMLInputElement);
     // The in-browser demo has no collector URL, and its collector has no live routes.
-    setHidden("replayLiveLine", !withOverlay || !COLLECTOR_URL);
+    setHidden("replayLiveLine", !COLLECTOR_URL);
     const replayFromInput = (): void =>
       void replaySession(replayInput.value.trim(), replayLive.checked);
     replayButton.addEventListener("click", replayFromInput);

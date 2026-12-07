@@ -53,6 +53,14 @@ import { createBabylonProjector } from "@uptimizr/overlay/babylon";
 const projector = createBabylonProjector({ scene });
 ```
 
+For Babylon Lite:
+
+```ts
+import { createBabylonLiteProjector } from "@uptimizr/overlay/babylon-lite";
+
+const projector = createBabylonLiteProjector({ scene });
+```
+
 And for PlayCanvas:
 
 ```ts

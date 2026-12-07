@@ -1,11 +1,11 @@
 import type { Camera, Mat4, SceneContext } from "@babylonjs/lite";
-// Runtime import: Lite's per-frame hook and view-projection getter. `onBeforeRender`
+// Runtime import: Lite's per-frame hook and camera getters. `onBeforeRender`
 // is the engine's own render-loop callback (Lite has no observable the connector
 // owns), used to drive `"frame"`-cadence channels and to measure the frame delta
 // for FPS. `getViewProjectionMatrix` powers the `mesh_visibility` frustum test
 // (#37). The host page provides `@babylonjs/lite` (optional peer dependency);
 // esbuild keeps it external — it is never bundled.
-import { getViewProjectionMatrix, onBeforeRender } from "@babylonjs/lite";
+import { getEffectiveAspectRatio, getViewProjectionMatrix, onBeforeRender } from "@babylonjs/lite";
 import type {
   AggregatorConfig,
   CameraGestureSample,
@@ -585,11 +585,9 @@ export interface LiteCollectorOptions {
    */
   frameHook?: (scene: SceneContext, cb: (deltaMs: number) => void) => void;
   /**
-   * Multiply CSS-pixel pointer coordinates by this factor before handing them to
-   * the GPU picker. Lite's swapchain backing store defaults to
-   * `devicePixelRatio`-scaled, so pass `window.devicePixelRatio` when the host
-   * renders at native resolution. Default `1` (CSS pixels), which is correct when
-   * the surface's `maxDevicePixelRatio` is `1`.
+   * Multiply the CSS-pixel coordinates given to your own {@link picker} by this factor, for
+   * example `window.devicePixelRatio` if it works in canvas pixels. Default `1`. Without a
+   * `picker` it has no effect: Lite's GPU picker takes CSS pixels at any resolution.
    */
   pickPixelRatio?: number;
 }
@@ -632,8 +630,9 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
     perfFpsThreshold = 1,
     capture = {},
     sampling = {},
-    pickPixelRatio = 1,
   } = options;
+  // Lite converts CSS pixels itself, so scaling them for its own picker would pick somewhere else.
+  const pickPixelRatio = options.picker ? (options.pickPixelRatio ?? 1) : 1;
   // Resolve each continuous channel's cadence (ADR 0012). An explicit `sampling`
   // entry wins; otherwise we fall back to the legacy ms knob.
   const cameraCadence = resolveCadence(sampling.camera, sampleCameraMs);
@@ -799,6 +798,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const direction = toCanonicalDirection([fx, fy, fz], "left") as Vec3T;
         const fov = typeof camera.fov === "number" ? camera.fov : undefined;
 
+        // NaN or Infinity while the canvas has no size.
+        const ratio = getEffectiveAspectRatio(camera, canvas.width, canvas.height);
+        const aspect = Number.isFinite(ratio) && ratio > 0 ? ratio : undefined;
+
         // ArcRotateCamera carries an explicit look-at target — emit it so replay
         // is unambiguous (a free camera has none).
         const arc = camera as unknown as ArcRotateView;
@@ -812,6 +815,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           direction,
           ...(target ? { target } : {}),
           ...(fov !== undefined ? { fov } : {}),
+          ...(aspect !== undefined ? { aspect } : {}),
         };
         // Cheap main-thread idle pre-gate: keep at most one gaze pick per emitted
         // pose (and none while the view is static) by diffing against the last
@@ -827,6 +831,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           direction: pose.direction,
           ...(pose.target ? { target: pose.target } : {}),
           ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+          ...(pose.aspect !== undefined ? { aspect: pose.aspect } : {}),
           ...(lastGaze.hitPoint ? { hitPoint: lastGaze.hitPoint } : {}),
           ...(lastGaze.hitMesh ? { hitMesh: lastGaze.hitMesh } : {}),
         });
@@ -1019,8 +1024,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         return [clamp01((ev.clientX - rect.left) / w), clamp01((ev.clientY - rect.top) / h)];
       };
 
-      // Pixel coordinates on the canvas for the GPU picker. CSS pixels by default;
-      // scaled by `pickPixelRatio` when the swapchain is DPR-scaled.
+      // Coordinates on the canvas for the picker, in CSS pixels unless a custom one wants others.
       const pixelOf = (ev: PointerEventView): [number, number] => {
         const rect = rectOf();
         return [

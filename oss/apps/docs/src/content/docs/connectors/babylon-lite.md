@@ -1,7 +1,7 @@
 ---
 title: Babylon Lite analytics
 description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon Lite scene with the @uptimizr/babylon-lite connector.
-lastUpdated: 2026-12-02
+lastUpdated: 2026-12-07
 ---
 
 The **Babylon Lite** connector. Babylon Lite is a functional / data-oriented, WebGPU-only Babylon
@@ -71,6 +71,10 @@ camera gestures, mesh picks via GPU picking (`mesh_interaction`), and frame perf
 no named-bone API, so scene-actor capture is Tier 1 (node/root transforms) only. Frame perf carries
 FPS without percentiles or long-frame counts, and there is no `keyBindings` or `capture.contextLoss`.
 
+Each `camera_sample` also carries the vertical `fov` (in radians) and the `aspect` ratio.
+[Replay overlays](/docs/guides/replay/) use `aspect` to place the visitor's cursor correctly in a viewport of
+another shape.
+
 A press and release within 10 CSS px is a click; a release further away ends an orbit or pan
 drag, so it records no `pointer_click` or mesh pick. The drag is still captured as a
 `camera_gesture`. This matches Babylon's `Scene.DragMovementThreshold`.
@@ -81,13 +85,13 @@ on a mesh, or leaves one, is always resolved. Each episode is timed from the mov
 
 ## Lite-specific options
 
-| Option           | Accepted by                   | Default          | Effect                                                                                   |
-| ---------------- | ----------------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| `pickPixelRatio` | `trackScene`, `liteCollector` | `1`              | Multiplies CSS-pixel pointer coordinates before picking. Pass `window.devicePixelRatio`. |
-| `picker`         | `trackScene`, `liteCollector` | GPU picker       | Override the async probe, a `LitePickProbe`.                                             |
-| `graphics`       | `trackScene`                  | sync baseline    | Pre-resolved `Graphics` block, e.g. `await readGraphicsAsync()`.                         |
-| `connector`      | `trackScene`                  | `babylon-lite`   | Override the provenance `{ name?, version? }`.                                           |
-| `frameHook`      | `liteCollector`               | `onBeforeRender` | Override the per-frame hook registration, `(scene, cb) => void`.                         |
+| Option           | Accepted by                   | Default          | Effect                                                                                  |
+| ---------------- | ----------------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| `pickPixelRatio` | `trackScene`, `liteCollector` | `1`              | Multiplies the CSS-pixel coordinates given to your own `picker`. No effect without one. |
+| `picker`         | `trackScene`, `liteCollector` | GPU picker       | Override the async probe, a `LitePickProbe`.                                            |
+| `graphics`       | `trackScene`                  | sync baseline    | Pre-resolved `Graphics` block, e.g. `await readGraphicsAsync()`.                        |
+| `connector`      | `trackScene`                  | `babylon-lite`   | Override the provenance `{ name?, version? }`.                                          |
+| `frameHook`      | `liteCollector`               | `onBeforeRender` | Override the per-frame hook registration, `(scene, cb) => void`.                        |
 
 `createScenePicker(scene)` returns the default `LitePickProbe`: `pick(pixelX, pixelY)` resolves to
 `{ point, mesh }` or `undefined`, and `dispose()` releases the GPU picker.

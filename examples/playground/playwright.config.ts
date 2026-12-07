@@ -54,13 +54,18 @@ export default defineConfig({
       testIgnore: "**/lite-renderer.spec.ts",
     },
     {
-      // The 3D panels render on Babylon Lite, which needs WebGPU (ADR 0056). Run this
+      // The 3D panels and the Babylon Lite engine need WebGPU (ADR 0056). Run this
       // project on Windows (CI's `e2e-webgpu` job, ADR 0057): headless Chromium on
       // Linux loses the WebGPU device on the first frame presented to a canvas. The default
       // project above has no adapter, so every other spec exercises the Babylon core
       // (WebGL) fallback.
       name: "chromium-webgpu",
-      testMatch: "**/lite-renderer.spec.ts",
+      expect: { timeout: 30_000 }, // software rendering is slow
+      testMatch: [
+        "**/lite-renderer.spec.ts",
+        "**/live-in-scene.spec.ts",
+        "**/screen-heatmap.spec.ts",
+      ],
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: {

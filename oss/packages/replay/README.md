@@ -23,8 +23,8 @@ a developer/debug tool and never emits analytics.
 
 ### One call: `replaySession`
 
-For Babylon.js, three.js and PlayCanvas. It loads a session, plays it in your scene, follows it while it is live
-and draws the visitor's pointer over it.
+For Babylon.js, Babylon Lite, three.js and PlayCanvas. It loads a session, plays it in your scene, follows it while it is
+live and draws the visitor's pointer over it.
 
 ```ts
 import { replaySession } from "@uptimizr/replay/three";
@@ -49,6 +49,10 @@ replay.dispose(); // leaves the page as it was
 With Babylon.js, import it from `@uptimizr/replay/babylon` and pass `scene`, and a `camera` if it isn't the one
 the scene renders with. The camera's own controls are detached until `dispose()`.
 
+With Babylon Lite, import it from `@uptimizr/replay/babylon-lite` and pass `scene`, and a `camera` if it isn't
+`scene.camera`. An `ArcRotateCamera` or a `FreeCamera` ignores its controls and your own code until `dispose()`.
+Other cameras can't be moved, and `onWarning` says so.
+
 With PlayCanvas, import it from `@uptimizr/replay/playcanvas` and pass `app`, the `camera` entity, and as
 `controls` the script or scripts that move it, e.g. `cameraEntity.script.get("cameraControls")`.
 
@@ -57,7 +61,7 @@ With PlayCanvas, import it from `@uptimizr/replay/playcanvas` and pass `app`, th
   promise rejects.
 - `signal` (an `AbortSignal`) ends the replay at any time, also while it loads.
 - `onError` is called when following failed for good, `onStatus` when the live connection changes, and
-  `onWarning` when nothing will move: no events, none from the camera, or no camera.
+  `onWarning` when nothing will move: no events, none from the camera, no camera, or one that can't be moved.
 
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) lists
 every option.
@@ -79,24 +83,23 @@ To use the tag in your markup, call `defineReplayControls()` and set the element
 [controls guide](https://www.uptimizr.com/docs/guides/replay/controls/) has the keys, the events and the
 custom properties for its look.
 
-### Other engines: `createReplaySession`
+### Your own engine: `createReplaySession`
 
 The same, with a driver in place of `scene` and `camera`:
 
 ```ts
 import { createReplaySession } from "@uptimizr/replay";
-import { createBabylonLiteReplayDriver } from "@uptimizr/replay/babylon-lite";
 
 const replay = await createReplaySession({
-  driver: createBabylonLiteReplayDriver({ camera }),
+  driver: { apply: (event) => {}, reset: () => {}, dispose: () => {} }, // moves your camera, for example
   source: { endpoint, sessionId, getToken },
   live: "auto",
   client,
 });
 ```
 
-The session disposes the driver. It doesn't turn off your camera controls. `overlay` needs a `projector` from
-[`@uptimizr/overlay`](https://www.npmjs.com/package/@uptimizr/overlay) or your own. The parts below also work
+The session disposes the driver. It doesn't turn off your camera controls. `overlay` needs a `projector`: implement
+the `SceneProjector` of [`@uptimizr/overlay`](https://www.npmjs.com/package/@uptimizr/overlay). The parts below also work
 without a session.
 
 ### Driver and player
@@ -275,8 +278,7 @@ holding `query:raw`.
 - The player's controls can be used in any callback. `pause()` stops the playback at the event that called
   it, but doesn't cut a seek short.
 - `onEvent` receives the recorded event, with positions in the canonical frame (left-handed, y-up). The
-  positional callbacks (`onPointer`, `onCustom`, …) are deprecated in the Babylon.js, three.js and PlayCanvas
-  drivers. The Babylon Lite driver has only those.
+  positional callbacks (`onPointer`, `onCustom`, …) still work but are deprecated.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer` or `createReplaySession`. An optional `dispose()`
   gives back what the driver took from the host; only `createReplaySession` calls it. Babylon

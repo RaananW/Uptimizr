@@ -55,9 +55,8 @@ export interface TrackSceneOptions {
   /** Override the async picking probe (defaults to a Lite GPU picker). */
   picker?: LitePickProbe;
   /**
-   * Multiply CSS-pixel pointer coordinates by this factor before picking. Pass
-   * `window.devicePixelRatio` when the swapchain backing store is DPR-scaled
-   * (Lite's default). Default `1`.
+   * Multiply the CSS-pixel coordinates given to your own {@link picker} by this factor.
+   * Default `1`. Without a `picker` it has no effect.
    */
   pickPixelRatio?: number;
   /** Flush at least this often, in ms. Default 5000. Set 0 to disable the timer. */
