@@ -218,7 +218,7 @@ export function babylonArPlacementCollector(options: BabylonArPlacementOptions):
         ctx.emit({
           type: "ar_placement",
           mesh: input.mesh ?? active!.mesh,
-          position: position,
+          position,
           surface,
           attempts,
           timeToPlaceMs,

@@ -368,9 +368,10 @@ describe("right-handed scenes", () => {
     });
   });
 
-  it("converts the headset position of a boundary approach", () => {
+  it.each([false, true])("converts a boundary approach (right-handed: %s)", (rightHanded) => {
+    // WebXR poses are right-handed in both kinds of scene.
     const scene = makeScene();
-    scene.useRightHandedSystem = true;
+    scene.useRightHandedSystem = rightHanded;
     const onXRFrameObservable = new Observable<object>();
     const emit = vi.fn();
     const bounds = [-2, 2].flatMap((x) => [-2 * x, 2 * x].map((z) => ({ x, y: 0, z: z / 2 })));

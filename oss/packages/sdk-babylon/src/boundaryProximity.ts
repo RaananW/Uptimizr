@@ -1,7 +1,6 @@
 import type { Collector, CollectorContext, CollectorHandle } from "@uptimizr/sdk-core";
 import { toCanonicalPosition } from "@uptimizr/sdk-core";
 import type { Vec3 } from "@uptimizr/schema";
-import { sceneHandedness } from "./vec.js";
 
 /**
  * WebXR guardian/boundary-proximity capture for the Babylon.js connector
@@ -75,7 +74,6 @@ interface XrReferenceSpaceLike {
 interface WebXrSessionManagerLike {
   referenceSpace?: XrReferenceSpaceLike;
   onXRFrameObservable?: ObservableLike<XrFrameLike>;
-  scene?: object;
 }
 
 /** Structural view of a Babylon `WebXRExperienceHelper` (`experience.baseExperience`). */
@@ -204,9 +202,8 @@ export function babylonBoundaryCollector(options: BabylonBoundaryCollectorOption
         ctx.emit({
           type: "xr_boundary_proximity",
           // Coarse HMD position at closest approach (voxel-binned downstream, ADR 0010).
-          // It comes straight from the WebXR frame, which is right-handed in every scene. A
-          // left-handed scene has always sent it unconverted, so there Z is still mirrored.
-          position: toCanonicalPosition(closestPos, sceneHandedness(manager?.scene)),
+          // It comes straight from the WebXR frame, which is right-handed whatever the scene is.
+          position: toCanonicalPosition(closestPos, "right"),
           durationMs: Math.max(0, ctx.now() - enterMs),
         });
         enterMs = null;

@@ -86,7 +86,9 @@ Coordinates you pass to Uptimizr yourself:
 `@uptimizr/babylon` versions before 1.2.0 sent the raw coordinates of right-handed scenes, so their
 heatmaps and replays are mirrored along Z in the dashboard. Updating fixes new sessions only. Stored
 events are not changed, and a heatmap that covers both old and new sessions shows both: the old heat
-mirrored, the new heat in the right place. Left-handed scenes are not affected.
+mirrored, the new heat in the right place. Left-handed scenes are only affected in one place: the
+positions of [guardian boundary](/docs/guides/events/#guardian--boundary-touch-heatmap-room-scale-vr-comfort)
+contacts from before 1.2.0 are mirrored there.
 
 After you update a right-handed scene:
 
