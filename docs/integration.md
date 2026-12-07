@@ -1393,6 +1393,47 @@ cause is an **API-key / project mismatch**: reads are scoped to the key's projec
 so a valid session id looked up with another project's key returns nothing. Copy
 the session id and the API key from the **same** dashboard project.
 
+### Load, play and follow in one call (`createReplaySession`)
+
+`createReplaySession` loads a session through a source, plays it with `ReplayPlayer`, follows it while it
+is live, and draws over your scene with `@uptimizr/overlay` (ADR 0058). It knows no engine: you pass the
+driver and the projector.
+
+```ts
+import { createReplaySession } from "@uptimizr/replay";
+import { createThreeReplayDriver } from "@uptimizr/replay/three";
+import { createThreeProjector } from "@uptimizr/overlay/three";
+
+const replay = await createReplaySession({
+  driver: createThreeReplayDriver({ scene, camera }),
+  source: { endpoint, sessionId, getToken }, // or a ReplaySource of your own
+  live: "auto", // follow it if it is live now; true: always; false (default): play what is stored
+  client, // your app's own client, paused until dispose()
+  projector: createThreeProjector({ scene, camera, renderer }),
+  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+});
+
+replay.seek(4_000); // the controls of ReplayPlayer
+replay.goLive();
+replay.status; // connecting | open | reconnecting | ended | idle
+replay.dispose();
+```
+
+- **Playback starts by itself.** `liveDelayMs` and `speed` are passed to the player.
+- **If loading fails** the promise rejects, usually with a `ReplayAccessError`, after everything has been
+  cleaned up. An `AbortSignal` as `signal` ends the replay at any time, also while it loads.
+- **`dispose()`** stops the playback and the live connection, removes the overlay, disposes the driver
+  (if it has `dispose`) and the projector, and resumes the client. A client that was already paused
+  stays paused.
+- **`onError`** is called when following failed for good. The player then finishes the events it has.
+  **`onStatus`** reports the live connection, and **`onWarning`** a session without events or without
+  `camera_sample`. Errors and warnings go to the console by default.
+- **Positions:** clicks, the mesh label and heat use `hitPoint`, so they are right at any aspect ratio. The
+  cursor uses `screen`, corrected with the `aspect` of `camera_sample`, and `hitPoint` if that is missing.
+
+The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) has
+complete examples for both engines and the options of each overlay layer.
+
 ### Following a live session (`createCollectorSource`)
 
 `createCollectorSource` loads a session and then delivers new events while it is live. It

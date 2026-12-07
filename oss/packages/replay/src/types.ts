@@ -10,6 +10,11 @@ export interface ReplayDriver {
   reset(): void;
   /** Apply a single event to the scene. */
   apply(event: AnyEvent): void;
+  /**
+   * Give back what the driver took from the host, such as camera controls. Nothing
+   * is called after it. {@link ReplayPlayer} never calls it; `createReplaySession` does.
+   */
+  dispose?(): void;
 }
 
 export interface ReplayOptions {
