@@ -8,7 +8,10 @@ lastUpdated: 2026-12-07
 while the camera moves, and nothing is added to the scene itself. Use it to show where visitors clicked, or
 to label an object.
 
-For heat made of voxels inside the scene, use [in-scene heatmap overlays](/docs/guides/overlays/).
+To show a heatmap of what your visitors clicked, you don't need to build it from these parts:
+[`showScreenHeatmap`](/docs/guides/overlays/#heatmap-over-the-scene) loads the data and draws it in one call.
+That page also helps you choose between heat over the scene and voxels inside it. Use `createHeatLayer`, below,
+for heat from your own data.
 
 ## Example
 

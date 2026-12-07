@@ -1,12 +1,131 @@
 ---
 title: In-scene heatmap overlays
-description: Show world heatmaps and gaze domes inside your own running 3D scene with @uptimizr/heatmap.
+description: Show click heatmaps, world heatmaps and gaze domes on your own running 3D scene with @uptimizr/heatmap.
 lastUpdated: 2026-12-07
 ---
 
-Beyond the dashboard viewers, you can paint analytics **into your own running scene** (a
-dev-integrated overlay) with `@uptimizr/heatmap`. The core is engine-agnostic; the Babylon
-adapter draws everything as a single thin-instanced mesh.
+Beyond the dashboard viewers, you can show analytics **on your own running scene** with
+`@uptimizr/heatmap`. An overlay needs an API key that can read your data, so build it into an internal or
+development view, not the page your visitors load.
+
+## Which one to use
+
+| You want to see                                       | Use                                        | How it is drawn                       |
+| ----------------------------------------------------- | ------------------------------------------ | ------------------------------------- |
+| What people click                                     | `showScreenHeatmap`                        | Soft 2D heat over the canvas          |
+| Where people point and click, with depth              | `showWorldHeatmap`                         | Voxel blocks inside the scene         |
+| Which way people look                                 | `showGazeDome`, `showGazeSkydome`          | A dome around the camera              |
+| Where on the screen people point, with a fixed camera | `showScreenHeatmap` with `kind: "pointer"` | Soft 2D heat that stays on the canvas |
+
+Start with `showScreenHeatmap`. It is easy to read, adds nothing to your scene and works with every engine
+that has an [overlay projector](/docs/guides/screen-overlay/#example), including three.js. Use the world
+heatmap if objects must hide the heat behind them, or in WebXR, where a 2D canvas can't be shown.
+
+## Heatmap over the scene
+
+```bash
+npm install @uptimizr/heatmap @uptimizr/overlay
+```
+
+A **projector** from `@uptimizr/overlay` connects the heatmap to your engine. This is three.js:
+
+```ts
+import { showScreenHeatmap } from "@uptimizr/heatmap/screen";
+import { createThreeProjector } from "@uptimizr/overlay/three";
+
+const heatmap = await showScreenHeatmap({
+  projector: createThreeProjector({ scene, camera, renderer }),
+  endpoint: "https://collect.example.com",
+  apiKey: "your-project-api-key",
+  sceneId: "showroom",
+  cellSize: 0.1, // clicks this close together, in world units, may become one point
+});
+
+heatmap.setVisible(false);
+heatmap.dispose(); // also disposes the projector
+```
+
+With Babylon.js, only the projector changes:
+
+```ts
+import { createBabylonProjector } from "@uptimizr/overlay/babylon";
+
+const projector = createBabylonProjector({ scene });
+```
+
+The points visitors clicked are positions in the scene, so the heat stays on the objects while the camera
+moves. It ignores the pointer: your controls keep working, and clicks are captured as before.
+
+### Keep it up to date
+
+`fetchScreenHeatmap` loads the data without drawing it. Pass it the same options and render the result:
+
+```ts
+import { fetchScreenHeatmap } from "@uptimizr/heatmap/screen";
+
+const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+const options = { endpoint, apiKey, sceneId: "showroom", cellSize: 0.1 };
+heatmap.render(await fetchScreenHeatmap({ ...options, since: dayAgo }));
+```
+
+### Pointer positions, for a fixed camera only
+
+`kind: "pointer"` shows where on the canvas the pointer was, for moves as well as clicks. That includes
+clicks that hit nothing.
+
+```ts
+await showScreenHeatmap({ projector, endpoint, apiKey, kind: "pointer", source: "mouse" });
+```
+
+:::caution
+Use it only if every visitor sees the scene through the same camera, and that camera never moves. With an
+orbit or first-person camera, the same place on the canvas showed something different to each visitor, so the
+heat means nothing. Use clicks there.
+:::
+
+Positions are recorded as fractions of the visitor's canvas and are stretched over yours. The collector
+doesn't store the canvas shape with them, so they can't be corrected for it: a position from a phone in
+portrait lands on a different object on a wide screen. Give your canvas about the aspect ratio it has
+for your visitors, and use `source` (`"mouse"` or `"touch"`) to keep computers and phones apart. Clicks don't have
+this problem, because they are positions in the scene.
+
+### Options of `showScreenHeatmap`
+
+| Option            | Default        | Effect                                                                                                                |
+| ----------------- | -------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `projector`       | —              | Required. Create one for this heatmap: it is disposed with it, and also if loading fails.                             |
+| `endpoint`        | —              | Required. The collector's URL.                                                                                        |
+| `apiKey`          | —              | Required. A key with `query`.                                                                                         |
+| `kind`            | `"clicks"`     | `"clicks"` or `"pointer"`, as above.                                                                                  |
+| `sceneId`         | all            | Only this scene id.                                                                                                   |
+| `sessionId`       | all            | Only this session.                                                                                                    |
+| `source`          | all            | Only this input source, such as `"mouse"` or `"touch"`.                                                               |
+| `since`, `until`  | all            | Time range, in epoch milliseconds.                                                                                    |
+| `cellSize`        | `0.5`          | For clicks: about the size of the smallest part you want to tell apart, in world units.                               |
+| `bins`            | `100`          | For pointer positions: the grid resolution per axis, up to 500.                                                       |
+| `style.radius`    | `24`           | How far the heat of one point reaches, in CSS pixels.                                                                 |
+| `style.opacity`   | `0.75`         | Opacity of the hottest areas.                                                                                         |
+| `style.max`       | hottest spot   | How much heat gets the hottest color. By default it is the hottest spot in view, so colors shift as the camera moves. |
+| `style.colorRamp` | blue to white  | Maps 0 to 1 to a color.                                                                                               |
+| `onWarning`       | `console.warn` | Called with a message when the heatmap is incomplete.                                                                 |
+| `fetchImpl`       | `fetch`        | Custom `fetch`.                                                                                                       |
+
+### What to keep in mind
+
+- **Busy scenes are cut off at 1,000 rows.** The collector groups clicks by viewpoint and clicked spot, and
+  returns the 1,000 most frequent groups. If there may be more, `onWarning` is called, and the result of
+  `fetchScreenHeatmap` has `truncated: true`. Clicks from unusual viewpoints are then missing. Choose a shorter
+  time range or a single scene, or raise `cellSize`, which puts more clicks into each group.
+- **`cellSize` must fit your scene.** With the default of 0.5, all clicks on a product that is 0.3 units wide
+  can end up in one point.
+- **Nothing hides the heat.** Clicks on the back of an object shine through its front.
+- **Only clicks on something count,** because an empty background has no position.
+- **Old right-handed Babylon.js sessions** appear mirrored, as described
+  [here](/docs/connectors/babylon/#right-handed-data-from-before-120).
+
+## Heatmaps inside a Babylon.js scene
+
+Each of these helpers adds one mesh to the scene.
 
 ```bash
 npm install @uptimizr/heatmap
@@ -71,7 +190,7 @@ mirrored. `style.center` of `showGazeDome` is a position in your own scene.
 For a no-bundler page, the package also ships an ESM build you can load from a
 `<script type="module">` (or a CDN like jsDelivr/unpkg) instead of installing from npm.
 
-## Options
+### Options
 
 | Option                        | Helpers                  | Default | Effect                                                               |
 | ----------------------------- | ------------------------ | ------- | -------------------------------------------------------------------- |
@@ -121,7 +240,7 @@ the collector's left-handed, y-up frame: in a right-handed engine, negate Z.
 
 ## See also
 
-- [Draw marks over a scene](/docs/guides/screen-overlay/): dots, ripples, labels and heat on a 2D canvas, also for three.js.
+- [Draw marks over a scene](/docs/guides/screen-overlay/): dots, ripples, labels and heat from your own data.
 - [Performance & diagnostics → gaze](/docs/guides/performance/#world-space-gaze-gaze--opt-in) — capture the data this
   dome visualizes.
 - [Session replay](/docs/guides/replay/) — re-drive a full session instead of an aggregate overlay.

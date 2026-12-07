@@ -55,7 +55,9 @@ export function createHeatLayer(options: HeatLayerOptions = {}): HeatLayer {
   let grid = new Float32Array(0);
   let image: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; data: ImageData } | null =
     null;
-  let builtVersion: number | undefined;
+  /** The view the image was built for. Points on the canvas only depend on its size. */
+  let builtFor: string | undefined;
+  let inWorld = false;
 
   function resize(projector: SceneProjector): typeof image {
     const cols = Math.ceil(projector.canvas.clientWidth / cell);
@@ -109,20 +111,23 @@ export function createHeatLayer(options: HeatLayerOptions = {}): HeatLayer {
     add(point, weight = 1) {
       if (!(weight > 0)) return;
       points.push({ point, weight });
+      inWorld ||= point.length === 3;
       dirty = true;
     },
     clear() {
       points = [];
+      inWorld = false;
       dirty = true;
     },
     isDirty: () => dirty,
     draw(ctx, projector) {
-      const version = projector.viewVersion();
-      const rebuild = dirty || version !== builtVersion;
+      const { clientWidth, clientHeight } = projector.canvas;
+      const view = inWorld ? `${projector.viewVersion()}` : `${clientWidth}x${clientHeight}`;
+      const rebuild = dirty || view !== builtFor;
       dirty = false;
       if (points.length === 0) return;
       if (rebuild) {
-        builtVersion = version;
+        builtFor = view;
         build(projector);
       }
       if (!image) return;

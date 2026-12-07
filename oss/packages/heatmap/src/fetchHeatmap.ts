@@ -26,15 +26,37 @@ export interface FetchWorldHeatmapOptions {
   fetchImpl?: typeof fetch;
 }
 
+type Row = Record<string, unknown>;
+
 /** Coerce a JSON scalar (ClickHouse may serialize integers as strings) to a finite number. */
-function toNumber(value: unknown): number {
+export function toNumber(value: unknown): number {
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : 0;
 }
 
-function toVoxel(row: unknown): HeatmapVoxel | null {
-  if (typeof row !== "object" || row === null) return null;
-  const r = row as Record<string, unknown>;
+/** The rows of `GET /api/v1/heatmaps/<path>`. Parameters that are `undefined` are left out. */
+export async function fetchRows(
+  path: string,
+  label: string,
+  options: { endpoint: string; apiKey: string; fetchImpl?: typeof fetch },
+  query: Record<string, string | number | undefined>,
+): Promise<Row[]> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(key, String(value));
+  }
+  const url = `${options.endpoint}/api/v1/heatmaps/${path}?${params.toString()}`;
+  const res = await fetchImpl(url, { headers: { "x-api-key": options.apiKey } });
+  if (!res.ok) {
+    throw new Error(`${label} heatmap fetch failed: ${res.status}`);
+  }
+  const body: unknown = await res.json();
+  if (!Array.isArray(body)) return [];
+  return body.filter((row): row is Row => typeof row === "object" && row !== null);
+}
+
+function toVoxel(r: Row): HeatmapVoxel {
   return {
     vx: toNumber(r.vx),
     vy: toNumber(r.vy),
@@ -51,31 +73,10 @@ function toVoxel(row: unknown): HeatmapVoxel | null {
  * grid the server binned them on.
  */
 export async function fetchWorldHeatmap(options: FetchWorldHeatmapOptions): Promise<HeatmapData> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const cellSize = options.cellSize ?? 0.5;
-
-  const params = new URLSearchParams();
-  if (options.sceneId !== undefined) params.set("scene", options.sceneId);
-  if (options.source !== undefined) params.set("source", options.source);
-  params.set("cellSize", String(cellSize));
-  if (options.since !== undefined) params.set("since", String(options.since));
-  if (options.until !== undefined) params.set("until", String(options.until));
-  if (options.limit !== undefined) params.set("limit", String(options.limit));
-
-  const url = `${options.endpoint}/api/v1/heatmaps/world?${params.toString()}`;
-  const res = await fetchImpl(url, { headers: { "x-api-key": options.apiKey } });
-  if (!res.ok) {
-    throw new Error(`world heatmap fetch failed: ${res.status}`);
-  }
-
-  const body: unknown = await res.json();
-  const rows = Array.isArray(body) ? body : [];
-  const voxels: HeatmapVoxel[] = [];
-  for (const row of rows) {
-    const voxel = toVoxel(row);
-    if (voxel) voxels.push(voxel);
-  }
-  return { voxels, cellSize };
+  const { sceneId: scene, source, cellSize = 0.5, since, until, limit } = options;
+  const query = { scene, source, cellSize, since, until, limit };
+  const rows = await fetchRows("world", "world", options, query);
+  return { voxels: rows.map(toVoxel), cellSize };
 }
 
 /** Options for {@link fetchGazeHeatmap}. */
@@ -101,9 +102,7 @@ export interface FetchGazeHeatmapOptions {
   fetchImpl?: typeof fetch;
 }
 
-function toGazeBin(row: unknown): GazeBin | null {
-  if (typeof row !== "object" || row === null) return null;
-  const r = row as Record<string, unknown>;
+function toGazeBin(r: Row): GazeBin {
   return {
     azimuthBin: toNumber(r.azimuth_bin),
     elevationBin: toNumber(r.elevation_bin),
@@ -119,28 +118,7 @@ function toGazeBin(row: unknown): GazeBin | null {
  * the server binned them on.
  */
 export async function fetchGazeHeatmap(options: FetchGazeHeatmapOptions): Promise<GazeData> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const gridSize = options.bins ?? 36;
-
-  const params = new URLSearchParams();
-  if (options.sceneId !== undefined) params.set("scene", options.sceneId);
-  if (options.sessionId !== undefined) params.set("session", options.sessionId);
-  params.set("bins", String(gridSize));
-  if (options.since !== undefined) params.set("since", String(options.since));
-  if (options.until !== undefined) params.set("until", String(options.until));
-
-  const url = `${options.endpoint}/api/v1/heatmaps/camera?${params.toString()}`;
-  const res = await fetchImpl(url, { headers: { "x-api-key": options.apiKey } });
-  if (!res.ok) {
-    throw new Error(`gaze heatmap fetch failed: ${res.status}`);
-  }
-
-  const body: unknown = await res.json();
-  const rows = Array.isArray(body) ? body : [];
-  const bins: GazeBin[] = [];
-  for (const row of rows) {
-    const bin = toGazeBin(row);
-    if (bin) bins.push(bin);
-  }
-  return { bins, gridSize };
+  const { sceneId: scene, sessionId: session, bins = 36, since, until } = options;
+  const rows = await fetchRows("camera", "gaze", options, { scene, session, bins, since, until });
+  return { bins: rows.map(toGazeBin), gridSize: bins };
 }

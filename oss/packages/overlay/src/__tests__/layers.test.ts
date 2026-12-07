@@ -5,7 +5,7 @@ import { createHeatLayer, type HeatLayerOptions } from "../layers/heat.js";
 import { createLabelLayer } from "../layers/label.js";
 import { createRippleLayer } from "../layers/ripple.js";
 import type { OverlayLayer } from "../types.js";
-import { makeCanvas, makeContext, makeProjector, type FakeContext } from "./helpers.js";
+import { makeCanvas, makeContext, makeProjector, setBox, type FakeContext } from "./helpers.js";
 
 let ctx: FakeContext;
 let projector: ReturnType<typeof makeProjector>;
@@ -179,6 +179,23 @@ describe("heat", () => {
     expect(isDirty(heat)).toBe(true);
     draw(heat);
     expect(ctx.drawImage).toHaveBeenCalledTimes(4);
+  });
+
+  it("is not rebuilt for a camera move when all points are on the canvas", () => {
+    const heat = createHeatLayer();
+    heat.add([0.5, 0.5]);
+    draw(heat);
+    projector.render(true);
+    draw(heat);
+    expect(heatCtx.putImageData).toHaveBeenCalledTimes(1);
+    setBox(projector.canvas, { clientWidth: 600 });
+    draw(heat);
+    expect(heatCtx.putImageData).toHaveBeenCalledTimes(2);
+    heat.add([101, 101, 1]);
+    draw(heat);
+    projector.render(true);
+    draw(heat);
+    expect(heatCtx.putImageData).toHaveBeenCalledTimes(4);
   });
 
   it("draws nothing on a canvas without size", () => {
