@@ -324,6 +324,42 @@ await client.stop("manual");
 `"manual"`) and is recorded on `session_end` alongside `durationMs`. After `stop`
 the client emits nothing further; call `trackScene` again to begin a new session.
 
+### Pausing capture (`pause` / `resume`)
+
+The client keeps recording whoever moves the camera. If your app takes over, to replay a recorded
+session in the same scene or to run a cutscene, pause capture so that isn't recorded as the
+visitor's own movement:
+
+```ts
+client.pause();
+await playCutscene();
+client.resume();
+```
+
+While paused (`client.isPaused` is `true`):
+
+- Nothing is recorded, including `track()` calls and errors, and nothing is kept to send later. Events
+  queued before the pause are still sent.
+- Measurements that were under way, such as a hover or a drag, are dropped rather than finished with
+  the paused time included.
+- `setScene()` takes effect, and `resume()` emits one `scene_change` if the scene is then a different
+  one. A changed window size is reported the same way, as one `viewport_resize`.
+- The session stays open, and the paused time counts towards its `durationMs`. `stop()` and closing
+  the tab still send `session_end`.
+
+One `resume()` ends the pause, however many times `pause()` was called. Pausing before
+`client.start()` sends `session_start` and holds everything else until `resume()`.
+
+`trackScene` returns the client in both the npm and the `<script>`-tag form, `trackUnity` /
+`trackGodot` / `trackUnreal` return it as `client` (their bridge stays valid while paused, and what it
+pushes is ignored), and `useUptimizr()` in `@uptimizr/r3f` returns a ref to it. The declarative
+`@uptimizr/aframe` component doesn't expose it, so a host that needs to pause imports `trackScene`
+from `@uptimizr/three`.
+
+Connectors stop sampling for the duration of a pause and start afresh on `resume()`. So does a custom
+collector; see
+[custom collectors](../oss/packages/sdk-core/README.md#collectors-the-extension-point).
+
 ### Delivery and retries
 
 A flush sends the queue as one or more batches, one at a time and in order. Each

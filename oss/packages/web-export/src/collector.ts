@@ -58,16 +58,18 @@ export function webExportCollector(options: WebExportCollectorOptions): Collecto
   return {
     name: options.name,
     start(ctx: CollectorContext): CollectorHandle {
-      const stopJsOnly = startJsOnlyCapture({
-        ctx,
-        ...(options.canvas ? { canvas: options.canvas } : {}),
-        ...(options.capture ? { capture: options.capture } : {}),
-        ...(options.pointerMoveThrottleMs !== undefined
-          ? { pointerMoveThrottleMs: options.pointerMoveThrottleMs }
-          : {}),
-        ...(options.perfWindowMs !== undefined ? { perfWindowMs: options.perfWindowMs } : {}),
-        ...(options.jankFrameMs !== undefined ? { jankFrameMs: options.jankFrameMs } : {}),
-      });
+      const startJsOnly = () =>
+        startJsOnlyCapture({
+          ctx,
+          ...(options.canvas ? { canvas: options.canvas } : {}),
+          ...(options.capture ? { capture: options.capture } : {}),
+          ...(options.pointerMoveThrottleMs !== undefined
+            ? { pointerMoveThrottleMs: options.pointerMoveThrottleMs }
+            : {}),
+          ...(options.perfWindowMs !== undefined ? { perfWindowMs: options.perfWindowMs } : {}),
+          ...(options.jankFrameMs !== undefined ? { jankFrameMs: options.jankFrameMs } : {}),
+        });
+      let stopJsOnly = startJsOnly();
 
       const bridge = createEngineBridge({
         ctx,
@@ -87,6 +89,15 @@ export function webExportCollector(options: WebExportCollectorOptions): Collecto
       options.onBridge?.(bridge);
 
       return {
+        // The engine's shim may look the bridge up once and keep it (the Godot one
+        // does), so it has to survive a pause. The client drops what it pushes
+        // meanwhile; only the JS-only tier has measurements to restart.
+        pause() {
+          stopJsOnly();
+          return () => {
+            stopJsOnly = startJsOnly();
+          };
+        },
         stop() {
           stopJsOnly();
           bridge.dispose();

@@ -24,6 +24,14 @@ client.track("level_complete", { level: 3 });
 await client.stop();
 ```
 
+### Pausing capture
+
+`client.pause()` stops recording without ending the session, for example while the app replays a
+session or runs a cutscene, and `client.resume()` starts it again. `client.isPaused` tells which. Events
+queued before the pause are sent. Nothing emitted during it is, and measurements under way (a hover, a
+visibility window, a drag) are dropped. A `setScene()` during the pause shows up as one `scene_change`
+on `resume()`, and a changed window size as one `viewport_resize`. `stop()` still sends `session_end`.
+
 ## Collectors (the extension point)
 
 A **collector** is a capture plugin. Register one with `client.use()`; it receives a context for
@@ -43,6 +51,11 @@ const myCollector: Collector = {
 
 client.use(myCollector);
 ```
+
+`client.pause()` stops a collector and `client.resume()` calls its `start(ctx)` again, with `ctx.resumed`
+set, so keep per-run state inside `start`. If `start` creates something that has to outlive a pause,
+return `pause()` next to `stop()`: the client calls it instead, and calls the function it returns on
+resume.
 
 Engine adapters are just collectors that translate engine events into `@uptimizr/schema`
 events. See the `add-connector` skill.
