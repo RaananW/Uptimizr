@@ -36,8 +36,8 @@ export interface ReplaySessionOptions {
    */
   client?: { pause(): void; resume(): void; readonly isPaused?: boolean };
   /**
-   * Connects the overlay to your engine, from `@uptimizr/overlay/babylon` or
-   * `@uptimizr/overlay/three`. Create one for this replay: the session disposes it.
+   * Connects the overlay to your engine, from a subpath of `@uptimizr/overlay`. Create one for this
+   * replay: the session disposes it.
    */
   projector?: SceneProjector;
   /** What to draw over the scene. Needs a {@link projector}. */

@@ -23,8 +23,8 @@ a developer/debug tool and never emits analytics.
 
 ### One call: `replaySession`
 
-For Babylon.js and three.js. It loads a session, plays it in your scene, follows it while it is live and draws
-the visitor's pointer over it.
+For Babylon.js, three.js and PlayCanvas. It loads a session, plays it in your scene, follows it while it is live
+and draws the visitor's pointer over it.
 
 ```ts
 import { replaySession } from "@uptimizr/replay/three";
@@ -48,6 +48,9 @@ replay.dispose(); // leaves the page as it was
 
 With Babylon.js, import it from `@uptimizr/replay/babylon` and pass `scene`, and a `camera` if it isn't the one
 the scene renders with. The camera's own controls are detached until `dispose()`.
+
+With PlayCanvas, import it from `@uptimizr/replay/playcanvas` and pass `app`, the `camera` entity, and as
+`controls` the script or scripts that move it, e.g. `cameraEntity.script.get("cameraControls")`.
 
 - Playback starts by itself. Call `pause()` right after the `await` to start paused.
 - `dispose()` also restores the view your user had. If loading fails, all of that has happened before the
@@ -82,10 +85,10 @@ The same, with a driver in place of `scene` and `camera`:
 
 ```ts
 import { createReplaySession } from "@uptimizr/replay";
-import { createPlayCanvasReplayDriver } from "@uptimizr/replay/playcanvas";
+import { createBabylonLiteReplayDriver } from "@uptimizr/replay/babylon-lite";
 
 const replay = await createReplaySession({
-  driver: createPlayCanvasReplayDriver({ camera: cameraEntity }),
+  driver: createBabylonLiteReplayDriver({ camera }),
   source: { endpoint, sessionId, getToken },
   live: "auto",
   client,
@@ -272,8 +275,8 @@ holding `query:raw`.
 - The player's controls can be used in any callback. `pause()` stops the playback at the event that called
   it, but doesn't cut a seek short.
 - `onEvent` receives the recorded event, with positions in the canonical frame (left-handed, y-up). The
-  positional callbacks (`onPointer`, `onCustom`, …) are deprecated in the Babylon.js and three.js drivers. The
-  PlayCanvas and Babylon Lite drivers have only those.
+  positional callbacks (`onPointer`, `onCustom`, …) are deprecated in the Babylon.js, three.js and PlayCanvas
+  drivers. The Babylon Lite driver has only those.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer` or `createReplaySession`. An optional `dispose()`
   gives back what the driver took from the host; only `createReplaySession` calls it. Babylon

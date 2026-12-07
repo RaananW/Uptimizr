@@ -240,6 +240,26 @@ describe("playcanvasCollector", () => {
     handle.stop();
   });
 
+  it.each([
+    [1.5, 1.5],
+    [Infinity, undefined], // a canvas without a height
+    [NaN, undefined],
+    [0, undefined],
+  ])("records the aspect ratio %s as %s", (aspectRatio, aspect) => {
+    const { ctx, events } = makeCtx();
+    const handle = playcanvasCollector({
+      app: makeApp(makeCanvas()),
+      camera: makeCamera({ projectionFov: 60, aspectRatio }),
+      capture: { perf: false },
+      raycast: () => undefined,
+    }).start(ctx)!;
+
+    const cam = events.find((e) => e.type === "camera_sample") as { aspect?: number };
+    expect(cam.aspect).toBe(aspect);
+    expect("aspect" in cam).toBe(aspect !== undefined);
+    handle.stop();
+  });
+
   it("attaches a gaze hit-point to camera_sample when gaze capture is enabled (ADR 0030)", () => {
     const camera = makeCamera();
     const { ctx, events } = makeCtx();

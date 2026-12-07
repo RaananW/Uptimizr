@@ -54,7 +54,7 @@ interface CameraWorldView {
     fov?: number;
     /** When `true`, `fov` is the horizontal FOV (else vertical). */
     horizontalFov?: boolean;
-    /** Aspect ratio used to convert horizontal → vertical FOV. */
+    /** Width / height of the camera's viewport. */
     aspectRatio?: number;
   };
 }
@@ -913,10 +913,13 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         const position = toCanonicalPosition([wp.x, wp.y, wp.z], "right") as Vec3T;
         const direction = toCanonicalDirection([wd.x, wd.y, wd.z], "right") as Vec3T;
         const fov = verticalFovRad(c.camera);
+        const aspect = c.camera?.aspectRatio;
         const pose: CameraPose = {
           position,
           direction,
           ...(fov !== undefined ? { fov } : {}),
+          // Not finite while the canvas has no height.
+          ...(Number.isFinite(aspect) && aspect! > 0 ? { aspect } : {}),
         };
         if (suppressIdleSamples && lastPose && poseUnchanged(lastPose, pose, cameraEpsilon)) {
           return;
@@ -935,6 +938,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
           position: pose.position,
           direction: pose.direction,
           ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+          ...(pose.aspect !== undefined ? { aspect: pose.aspect } : {}),
           ...(hitPoint ? { hitPoint } : {}),
           ...(hitMesh ? { hitMesh } : {}),
         });

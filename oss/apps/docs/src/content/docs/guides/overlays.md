@@ -45,12 +45,20 @@ heatmap.setVisible(false);
 heatmap.dispose(); // also disposes the projector
 ```
 
-With Babylon.js, only the projector changes:
+With another engine, only the projector changes. For Babylon.js:
 
 ```ts
 import { createBabylonProjector } from "@uptimizr/overlay/babylon";
 
 const projector = createBabylonProjector({ scene });
+```
+
+And for PlayCanvas:
+
+```ts
+import { createPlayCanvasProjector } from "@uptimizr/overlay/playcanvas";
+
+const projector = createPlayCanvasProjector({ app, camera: cameraEntity });
 ```
 
 The points visitors clicked are positions in the scene, so the heat stays on the objects while the camera

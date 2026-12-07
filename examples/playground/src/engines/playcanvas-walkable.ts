@@ -19,6 +19,8 @@ const LOOK_SENS = 0.12;
 export interface WalkablePlayCanvasScene {
   app: pc.Application;
   camera: pc.Entity;
+  /** The first-person controller. */
+  controls: { enabled: boolean };
   /** Item materials keyed by entity name, for the click flash. */
   materials: Map<string, pc.StandardMaterial>;
   /** Pedestal `[x, z]` positions in placement order (for the gallery's models). */
@@ -175,8 +177,9 @@ export function buildWalkableScene(
   // Pointer-lock FPS controller (yaw/pitch + WASD).
   let yaw = 180;
   let pitch = 0;
+  const controls = { enabled: true };
   const onMouseMove = (e: pc.MouseEvent): void => {
-    if (!pc.Mouse.isPointerLocked()) return;
+    if (!pc.Mouse.isPointerLocked() || !controls.enabled) return;
     yaw -= e.dx * LOOK_SENS;
     pitch = Math.max(-89, Math.min(89, pitch - e.dy * LOOK_SENS));
   };
@@ -198,7 +201,7 @@ export function buildWalkableScene(
   });
 
   const bound = ROOM - 1.2;
-  const onUpdate = (dt: number): void => {
+  const walk = (dt: number): void => {
     camera.setEulerAngles(pitch, yaw, 0);
     const kb = app.keyboard;
     if (kb && pc.Mouse.isPointerLocked()) {
@@ -218,6 +221,9 @@ export function buildWalkableScene(
       pos.z = Math.max(-bound, Math.min(bound, pos.z));
       camera.setPosition(pos.x, EYE_HEIGHT, pos.z);
     }
+  };
+  const onUpdate = (dt: number): void => {
+    if (controls.enabled) walk(dt);
     // Advance the NPC.
     const dest = waypoints[target]!;
     const np = npc.getPosition();
@@ -243,5 +249,5 @@ export function buildWalkableScene(
     app.off("update", onUpdate);
   }
 
-  return { app, camera, materials, itemSpots, dispose };
+  return { app, camera, controls, materials, itemSpots, dispose };
 }

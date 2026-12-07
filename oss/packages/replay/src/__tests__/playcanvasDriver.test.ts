@@ -58,6 +58,13 @@ describe("createPlayCanvasReplayDriver — camera", () => {
     expect(camera.camera.fov).toBeCloseTo(90, 5);
     expect(lookAt).toHaveBeenCalledTimes(1);
   });
+
+  it("converts the fov for a camera that takes the horizontal one", () => {
+    const { camera } = makeCamera();
+    Object.assign(camera.camera, { horizontalFov: true, aspectRatio: 0.5 });
+    createPlayCanvasReplayDriver({ camera }).apply(cameraEvent({ fov: Math.PI / 2 }));
+    expect(camera.camera.fov).toBeCloseTo((2 * Math.atan(0.5) * 180) / Math.PI, 5);
+  });
 });
 
 describe("createPlayCanvasReplayDriver — forwarded events", () => {

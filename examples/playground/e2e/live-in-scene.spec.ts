@@ -6,7 +6,7 @@ import { bootEngine, readSessionEvents } from "./helpers/capture.js";
 
 /**
  * Follow a visitor live in one's own scene, with `replaySession` from
- * `@uptimizr/replay/babylon` and `/three` (ADR 0058).
+ * `@uptimizr/replay/babylon`, `/three` and `/playcanvas` (ADR 0058).
  *
  * One browser visits the playground. A second one opens the same scene with `?follow=<sessionId>`, reads
  * the session with a token for just that session, and must show what the visitor sees, draw their
@@ -97,7 +97,7 @@ function recordRipples(): void {
 const ripples = (page: Page): Promise<number[][]> =>
   page.evaluate(() => (window as unknown as { ripples: number[][] }).ripples);
 
-for (const engine of ["babylon", "three"] as const) {
+for (const engine of ["babylon", "three", "playcanvas"] as const) {
   test(`[${engine}] a second browser follows a visitor live in its own scene`, async ({
     page: visitor,
     request,

@@ -19,11 +19,13 @@ pnpm add @uptimizr/replay
 
 ## Canonical usage
 
-For Babylon.js and three.js, `replaySession` loads, plays, follows and draws (ADR 0058). Prefer it over wiring
+For Babylon.js, three.js and PlayCanvas, `replaySession` loads, plays, follows and draws (ADR 0058). Prefer it over wiring
 a source, a driver and a player by hand.
 
 ```ts
-import { replaySession } from "@uptimizr/replay/babylon"; // three: /three, plus camera, renderer, controls
+import { replaySession } from "@uptimizr/replay/babylon";
+// three.js: /three, plus camera, renderer, controls
+// PlayCanvas: /playcanvas, with app in place of scene, plus camera (the entity), controls
 
 const replay = await replaySession({
   scene,
@@ -39,7 +41,7 @@ replay.dispose();
 - It starts playing by itself and returns a `ReplaySession`: the `ReplayController` controls plus `status`
   and `dispose()`. `source` takes the options of `createCollectorSource` or any `ReplaySource`.
 - It holds the camera and its controls from the call until `dispose()`, then restores them and the view.
-  In three.js that needs the host's `controls`.
+  In three.js and PlayCanvas that needs the host's `controls`.
 - `onError` means that following failed. A recorded `runtime_error` arrives in `onEvent`.
 - Dispose a session before starting another in the same scene.
 - Pass `signal` when the host can go away during the load, e.g. from a React effect.
@@ -148,7 +150,7 @@ animations, so a backdrop can't take over the host's view.
   (ADR 0058 §3).
 - A callback may use the player's controls: after each `apply()`, a step checks whether it has been replaced.
 - Plain drivers must not touch the host's camera controls. Only `replaySession` takes them
-  (`src/drivers/{babylon,three}Camera.ts`), and everything it takes it gives back.
+  (`src/drivers/{babylon,three,playcanvas}Camera.ts`), and everything it takes it gives back.
 - Drivers and the session read events through `createFrameReader()`, which converts the sessions that old
   `@uptimizr/babylon` versions recorded in right-handed coordinates. Reading twice converts once.
 - Overlay layers (`src/overlay`) only remember events in `apply()` and do their work in `draw()`: a seek

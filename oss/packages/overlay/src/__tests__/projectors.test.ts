@@ -6,6 +6,17 @@ import { Viewport } from "@babylonjs/core/Maths/math.viewport.js";
 import { Scene as BabylonScene } from "@babylonjs/core/scene.js";
 import { fromCanonicalPosition } from "@uptimizr/sdk-core";
 import {
+  AppBase,
+  AppOptions,
+  CameraComponentSystem,
+  Entity,
+  NullGraphicsDevice,
+  PROJECTION_ORTHOGRAPHIC,
+  RESOLUTION_FIXED,
+  Vec3 as PlayCanvasVec3,
+  Vec4,
+} from "playcanvas";
+import {
   OrthographicCamera,
   PerspectiveCamera,
   Scene as ThreeScene,
@@ -15,6 +26,7 @@ import {
 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBabylonProjector } from "../projectors/babylon.js";
+import { createPlayCanvasProjector } from "../projectors/playcanvas.js";
 import { createThreeProjector } from "../projectors/three.js";
 import type { ScreenPoint } from "../types.js";
 import { makeCanvas, setBox } from "./helpers.js";
@@ -42,8 +54,10 @@ function ahead(distance: number): Vec3 {
 const POINT_DEPTH = ahead(1).reduce((sum, a, i) => sum + (a - EYE[i]!) * (POINT[i]! - EYE[i]!), 0);
 
 const engines: NullEngine[] = [];
+const apps: AppBase[] = [];
 afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
+  for (const app of apps.splice(0)) app.destroy();
 });
 
 function setupBabylon({ scaling = 1, rightHanded = false } = {}) {
@@ -115,13 +129,44 @@ function setupThree({
   return { viewport, render, camera, options: { scene, camera, renderer } };
 }
 
+/** `parent` puts the camera, which keeps its place in the world, on a turned and scaled entity. */
+function setupPlayCanvas({ pixelRatio = 1, parent = false } = {}) {
+  const canvas = makeCanvas(WIDTH, HEIGHT);
+  const app = new AppBase(canvas);
+  apps.push(app);
+  const options = new AppOptions();
+  options.graphicsDevice = new NullGraphicsDevice(canvas);
+  options.componentSystems = [CameraComponentSystem];
+  options.resourceHandlers = [];
+  app.init(options);
+  app.setCanvasResolution(RESOLUTION_FIXED, WIDTH * pixelRatio, HEIGHT * pixelRatio);
+  const root = new Entity("rig");
+  app.root.addChild(root);
+  if (parent) {
+    root.setLocalPosition(5, -3, 2);
+    root.setLocalEulerAngles(20, 70, -40);
+    root.setLocalScale(3, 3, 3);
+  }
+  const camera = new Entity("camera");
+  root.addChild(camera);
+  camera.addComponent("camera", {
+    fov: (FOV * 180) / Math.PI,
+    nearClip: NEAR,
+    farClip: FAR,
+    orthoHeight: HEIGHT / 100,
+  });
+  camera.setPosition(...fromCanonicalPosition(EYE, "right"));
+  camera.lookAt(...fromCanonicalPosition(TARGET, "right"));
+  return { app, canvas, camera, component: camera.camera! };
+}
+
 function expectSame(actual: ScreenPoint | null, expected: ScreenPoint | null): void {
   for (const key of ["x", "y", "depth"] as const) {
     expect(actual![key]).toBeCloseTo(expected![key], 2);
   }
 }
 
-describe("both engines", () => {
+describe("all engines", () => {
   it("put the same canonical point on the same pixel, whatever their handedness", () => {
     const points = [{}, { rightHanded: true }, { scaling: 0.5 }].map((options) => {
       const { scene } = setupBabylon(options);
@@ -135,7 +180,13 @@ describe("both engines", () => {
       render();
       points.push(projector.project(POINT));
     }
-    expect(points).toHaveLength(5);
+    for (const options of [{}, { pixelRatio: 2 }, { parent: true }]) {
+      const { app, camera } = setupPlayCanvas(options);
+      const projector = createPlayCanvasProjector({ app, camera });
+      app.render();
+      points.push(projector.project(POINT));
+    }
+    expect(points).toHaveLength(8);
     for (const point of points) expectSame(point, points[0]!);
     expect(points[0]!.depth).toBeCloseTo(POINT_DEPTH, 4);
     // From this camera the point is clearly right of the center; mirrored, it would not be.
@@ -161,6 +212,14 @@ describe("both engines", () => {
       expect(fromThree.project(POINT)!.depth).toBeCloseTo(POINT_DEPTH, 4);
       expect(fromThree.project(BEHIND)).toBeNull();
     }
+    for (const parent of [false, true]) {
+      const { app, camera, component } = setupPlayCanvas({ parent });
+      component.projection = PROJECTION_ORTHOGRAPHIC;
+      const fromPlayCanvas = createPlayCanvasProjector({ app, camera });
+      app.render();
+      expectSame(fromPlayCanvas.project(POINT), fromBabylon.project(POINT));
+      expect(fromPlayCanvas.project(BEHIND)).toBeNull();
+    }
   });
 
   it("return null behind the camera and past each side of the frustum", () => {
@@ -171,6 +230,11 @@ describe("both engines", () => {
       const { render, options } = setupThree({ webgpu });
       projectors.push(createThreeProjector(options));
       render();
+    }
+    for (const parent of [false, true]) {
+      const { app, camera } = setupPlayCanvas({ parent });
+      projectors.push(createPlayCanvasProjector({ app, camera }));
+      app.render();
     }
     for (const projector of projectors) {
       for (const point of [TARGET, ahead(NEAR * 1.01), ahead(FAR * 0.99)]) {
@@ -417,5 +481,68 @@ describe("three.js projector", () => {
         expect(pair[late]!.onFrame).toHaveBeenCalledTimes(1);
       }
     });
+  });
+});
+
+describe("PlayCanvas projector", () => {
+  it("agrees with worldToScreen, also in a part of the canvas", () => {
+    const { app, camera, component } = setupPlayCanvas();
+    const projector = createPlayCanvasProjector({ app, camera });
+    for (const rect of [new Vec4(0, 0, 1, 1), new Vec4(0.5, 0.25, 0.5, 0.75)]) {
+      component.rect = rect; // measured from the bottom left
+      app.render();
+      const world = new PlayCanvasVec3(...fromCanonicalPosition(POINT, "right"));
+      const own = component.worldToScreen(world, undefined, WIDTH, HEIGHT);
+      const point = projector.project(POINT)!;
+      expect(point.x).toBeCloseTo(own.x, 2);
+      expect(point.y).toBeCloseTo(own.y, 2);
+    }
+    expectSame(projector.project(ahead(5)), { x: 600, y: 150, depth: 5 });
+  });
+
+  it("shows the view that was rendered last, and reports frames until disposed", () => {
+    const { app, camera } = setupPlayCanvas();
+    const projector = createPlayCanvasProjector({ app, camera });
+    expect(projector.project(TARGET)).not.toBeNull();
+
+    const onFrame = vi.fn();
+    const off = projector.onFrame(onFrame);
+    app.render();
+    const version = projector.viewVersion();
+    const before = projector.project(POINT)!;
+    app.render();
+    expect(projector.viewVersion()).toBe(version); // a still view
+
+    camera.translate(1, 0, 0);
+    app.fire("frameend"); // as after a frame that an app with \`autoRender\` off didn't render
+    expect(onFrame).toHaveBeenCalledTimes(2);
+    expect(projector.viewVersion()).toBe(version);
+    expectSame(projector.project(POINT), before);
+    let inCallback = 0;
+    onFrame.mockImplementationOnce(() => (inCallback = projector.project(POINT)!.x));
+    app.render();
+    expect(projector.viewVersion()).not.toBe(version);
+    expect(inCallback).toBeLessThan(before.x - 10);
+
+    off();
+    app.render();
+    expect(onFrame).toHaveBeenCalledTimes(3);
+    projector.onFrame(onFrame);
+    const last = projector.viewVersion();
+    projector.dispose();
+    camera.translate(1, 0, 0);
+    app.render();
+    expect(onFrame).toHaveBeenCalledTimes(3);
+    expect(projector.viewVersion()).toBe(last); // reads nothing any more
+  });
+
+  it("explains an entity without a camera, and survives one that is destroyed", () => {
+    const { app, camera } = setupPlayCanvas();
+    expect(() => createPlayCanvasProjector({ app, camera: camera.parent as Entity })).toThrow(
+      '"rig" has no camera component',
+    );
+    createPlayCanvasProjector({ app, camera });
+    camera.destroy();
+    expect(() => app.render()).not.toThrow();
   });
 });

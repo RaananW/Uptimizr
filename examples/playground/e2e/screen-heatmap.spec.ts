@@ -74,7 +74,7 @@ async function orbit(page: Page): Promise<void> {
   await page.mouse.up();
 }
 
-for (const engine of ["babylon", "three"] as const) {
+for (const engine of ["babylon", "three", "playcanvas"] as const) {
   test(`[${engine}] shows clicks over the scene, on the object that was clicked`, async ({
     page,
     request,

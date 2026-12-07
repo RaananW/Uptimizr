@@ -1,10 +1,18 @@
+import type { AppBase, Entity } from "playcanvas";
+import { createPlayCanvasProjector } from "@uptimizr/overlay/playcanvas";
+import type { AnyEvent, CameraSampleEvent } from "@uptimizr/schema";
 import {
   fromCanonicalDirection,
   fromCanonicalPosition,
   fromCanonicalQuat,
 } from "@uptimizr/sdk-core";
-import type { AnyEvent, CustomPropValue } from "@uptimizr/schema";
+import { createReplaySession, type ReplaySession, type ReplaySessionOptions } from "../session.js";
 import type { ReplayDriver } from "../types.js";
+import { createFrameReader } from "../worldFrame.js";
+import { notifyHost, type ReplayCallbackOptions } from "./callbacks.js";
+import { takePlayCanvasCamera, type PlayCanvasReplayControls } from "./playcanvasCamera.js";
+
+export type { PlayCanvasReplayControls } from "./playcanvasCamera.js";
 
 /**
  * Structural view of the PlayCanvas objects this driver writes to. Kept minimal and
@@ -15,10 +23,10 @@ import type { ReplayDriver } from "../types.js";
 interface PlayCanvasReplayCamera {
   /** `Entity.setPosition(x, y, z)` — world-space move. */
   setPosition(x: number, y: number, z: number): void;
-  /** `Entity.lookAt(x, y, z)` — orients the entity's forward axis at the point. */
-  lookAt(x: number, y: number, z: number): void;
-  /** The camera component; `fov` is the vertical FOV in **degrees** (PlayCanvas). */
-  camera?: { fov?: number };
+  /** `Entity.lookAt` — orients the entity's forward axis at the point. */
+  lookAt(x: number, y: number, z: number, ux?: number, uy?: number, uz?: number): void;
+  /** The camera component. `fov` is in **degrees**, and vertical unless `horizontalFov` is set. */
+  camera?: { fov?: number; horizontalFov?: boolean; aspectRatio?: number };
 }
 
 /** A PlayCanvas node a replay can drive (an `Entity`). */
@@ -94,106 +102,51 @@ function resolveChildByPath(root: DrivableEntity, childPath: string): DrivableEn
   return cur;
 }
 
-export interface PlayCanvasReplayDriverOptions {
+export interface PlayCanvasReplayDriverOptions extends ReplayCallbackOptions {
   /**
    * Camera Entity to move. PlayCanvas has no single active camera, so the one to
    * re-drive is required. (Read/write only — the driver never emits analytics.)
    */
   camera: PlayCanvasReplayCamera;
-  /** Called for each replayed pointer event, so the host can render a marker. */
-  onPointer?: (
-    screen: [number, number] | undefined,
-    hitPoint: [number, number, number] | undefined,
-    hitMesh: string | undefined,
-    type: "pointer_move" | "pointer_click" | "pointer_down" | "pointer_up",
-  ) => void;
-  /** Called for each replayed mesh interaction, so the host can highlight it. */
-  onMeshInteraction?: (
-    mesh: string,
-    kind: string,
-    point: [number, number, number] | undefined,
-  ) => void;
   /**
    * Scene-actor resolvers for `node_transform` drive-back (ADR 0027). Maps a
    * recorded `nodeId` to the live PlayCanvas `Entity` to re-drive — a direct
    * reference or a `() => entity` resolver. Tier-1 (world-frame) samples are
    * converted canonical → PlayCanvas and applied via `setPosition`/`setRotation`.
    * Tier-2 bone samples drive the matching named bone of the entity's skin in its
-   * local frame; every sample is also forwarded via {@link onNodeTransform}.
+   * local frame.
    */
   nodes?: Record<string, PlayCanvasReplayNode | (() => PlayCanvasReplayNode | null | undefined)>;
-  /**
-   * Called for **every** replayed `node_transform` (Tier 1 and Tier 2), after any
-   * node drive-back. The position/rotation are converted into PlayCanvas'
-   * right-handed frame; `boneId` is set for Tier-2 samples.
-   */
-  onNodeTransform?: (
-    nodeId: string,
-    transform: {
-      boneId: string | undefined;
-      childPath: string | undefined;
-      position: [number, number, number];
-      rotation: [number, number, number, number];
-      scale: [number, number, number] | undefined;
-    },
-    ts: number,
-  ) => void;
-  /**
-   * Called for each replayed developer-defined `custom` event. The driver can't
-   * know how to render an arbitrary domain event, so it forwards the name, props,
-   * and timestamp for the host to visualize (marker, toast, log, ...).
-   */
-  onCustom?: (name: string, props: Record<string, CustomPropValue> | undefined, ts: number) => void;
-  /**
-   * Called for each replayed `input_action` (discrete keyboard/gamepad action,
-   * ADR 0023). Forwarded with the action, raw `code`/`button`, source, and
-   * timestamp so a replay UI can annotate the timeline.
-   */
-  onInputAction?: (
-    input: {
-      action: string;
-      code: string | undefined;
-      button: number | undefined;
-      pressed: boolean | undefined;
-      source: string | undefined;
-    },
-    ts: number,
-  ) => void;
-  /**
-   * Called for each replayed browser/engine lifecycle event (viewport resize, tab
-   * visibility, window focus, GPU context loss/restore). The driver doesn't
-   * re-drive these — it forwards them so a replay UI can annotate the timeline.
-   */
-  onLifecycle?: (
-    event:
-      | { type: "viewport_resize"; width: number; height: number; dpr: number | undefined }
-      | { type: "visibility_change"; state: "visible" | "hidden" }
-      | { type: "focus_change"; focused: boolean }
-      | { type: "context_lost" }
-      | { type: "context_restored" },
-    ts: number,
-  ) => void;
-  /**
-   * Called for each replayed `runtime_error` event (opt-in capture, ADR 0013).
-   * Forwarded so a replay UI can mark where a JS error or unhandled rejection
-   * interrupted the session.
-   */
-  onError?: (
-    error: {
-      kind: "error" | "unhandledrejection";
-      message: string;
-      source: string | undefined;
-      lineno: number | undefined;
-      colno: number | undefined;
-      stack: string | undefined;
-    },
-    ts: number,
-  ) => void;
+}
+
+/** Show what a (canonical) sample shows. The setters take world coordinates, whatever the parent. */
+function moveCamera(entity: PlayCanvasReplayCamera, sample: CameraSampleEvent): void {
+  const [x, y, z] = fromCanonicalPosition(sample.position, "right");
+  const [dx, dy, dz] = fromCanonicalDirection(sample.direction, "right");
+  const [tx, ty, tz] = sample.target
+    ? fromCanonicalPosition(sample.target, "right")
+    : [x + dx, y + dy, z + dz];
+  entity.setPosition(x, y, z);
+  if (Math.hypot(tx - x, tz - z) > 1e-6 * Math.abs(ty - y)) {
+    entity.lookAt(tx, ty, tz);
+  } else {
+    // Straight down or up, where `lookAt` would need another up vector than its default.
+    entity.lookAt(tx, ty, tz, 0, 0, Math.sign(ty - y));
+  }
+
+  const { camera } = entity;
+  if (!camera || sample.fov === undefined) return;
+  // Events have the vertical field of view in radians. PlayCanvas takes degrees, and some cameras,
+  // such as those of `orbit-camera.js` on a phone, the horizontal one.
+  const halfFov = camera.horizontalFov
+    ? Math.atan(Math.tan(sample.fov / 2) * (camera.aspectRatio ?? 1))
+    : sample.fov / 2;
+  camera.fov = (halfFov * 360) / Math.PI;
 }
 
 /**
- * PlayCanvas replay driver. Re-drives camera pose (and surfaces pointer/mesh events
- * to host callbacks) in the user's own PlayCanvas app.
+ * PlayCanvas replay driver. Re-drives camera pose and scene actors, and passes every
+ * event to the host's callbacks.
  *
  * ## Coordinate frame (canonical → PlayCanvas)
  * Events arrive in the canonical **left-handed, y-up** frame (ADR 0018); PlayCanvas
@@ -207,166 +160,110 @@ export interface PlayCanvasReplayDriverOptions {
  * It only reads/writes the scene — it never emits analytics events (ADR 0006).
  */
 export function createPlayCanvasReplayDriver(options: PlayCanvasReplayDriverOptions): ReplayDriver {
+  const read = createFrameReader();
+
+  function applyToScene(event: AnyEvent): void {
+    if (event.type === "camera_sample") {
+      if (options.camera) moveCamera(options.camera, event);
+    } else if (event.type === "node_transform") {
+      const node = resolveReplayNode(options.nodes?.[event.nodeId]);
+      if (!node) return;
+      const position = fromCanonicalPosition(event.position, "right");
+      const rotation = fromCanonicalQuat(event.rotation, "right");
+      if (event.boneId !== undefined) {
+        // Tier 2: drive the named bone's parent-relative LOCAL pose. The
+        // canonical reflection conjugates a local transform the same way it
+        // does a world one, so the same convert applies (ADR 0027).
+        const bone = findEntityBone(node, event.boneId);
+        bone?.setLocalPosition?.(...position);
+        bone?.setLocalRotation?.(...rotation);
+        if (event.scale) bone?.setLocalScale?.(...event.scale);
+        return;
+      }
+      // Tier 1: the declared root (no childPath) or a subtree child resolved
+      // by its relative path (ADR 0033). Both carry a world-frame pose;
+      // `setPosition`/`setRotation` are world setters, correct for either.
+      const target =
+        event.childPath === undefined ? node : resolveChildByPath(node, event.childPath);
+      target?.setPosition?.(...position);
+      target?.setRotation?.(...rotation);
+      if (event.scale) target?.setLocalScale?.(...event.scale);
+    }
+  }
+
   return {
     reset() {
       // Camera state is fully determined by the next camera_sample, so there is
       // nothing to restore; host-rendered markers are the host's responsibility.
+      read.reset();
     },
-    apply(event: AnyEvent) {
-      switch (event.type) {
-        case "camera_sample": {
-          const cam = options.camera;
-          if (!cam) return;
-          // Position: canonical → PlayCanvas (Z-negated).
-          const [px, py, pz] = fromCanonicalPosition(event.position, "right");
-          cam.setPosition(px, py, pz);
-          // Look target: an explicit recorded target, else position + direction —
-          // both converted to PlayCanvas' frame. lookAt handles the forward axis.
-          let tx: number;
-          let ty: number;
-          let tz: number;
-          if (event.target) {
-            [tx, ty, tz] = fromCanonicalPosition(event.target, "right");
-          } else {
-            const [dx, dy, dz] = fromCanonicalDirection(event.direction, "right");
-            tx = px + dx;
-            ty = py + dy;
-            tz = pz + dz;
-          }
-          cam.lookAt(tx, ty, tz);
-          // PlayCanvas' camera FOV is in degrees; the wire carries radians.
-          if (cam.camera && typeof event.fov === "number") {
-            cam.camera.fov = (event.fov * 180) / Math.PI;
-          }
-          break;
-        }
-        case "pointer_move":
-        case "pointer_click":
-        case "pointer_down":
-        case "pointer_up": {
-          // Convert the world-space hit point back into PlayCanvas' frame so a host
-          // marker lands correctly; screen coords are engine-independent.
-          const hitPoint = event.hitPoint
-            ? fromCanonicalPosition(event.hitPoint, "right")
-            : undefined;
-          options.onPointer?.(event.screen, hitPoint, event.hitMesh, event.type);
-          break;
-        }
-        case "mesh_interaction": {
-          const point = event.point ? fromCanonicalPosition(event.point, "right") : undefined;
-          options.onMeshInteraction?.(event.mesh, event.kind, point);
-          break;
-        }
-        case "custom":
-          options.onCustom?.(event.name, event.props, event.ts);
-          break;
-        case "input_action":
-          options.onInputAction?.(
-            {
-              action: event.action,
-              code: event.code,
-              button: event.button,
-              pressed: event.pressed,
-              source: event.source,
-            },
-            event.ts,
-          );
-          break;
-        case "viewport_resize":
-          options.onLifecycle?.(
-            { type: "viewport_resize", width: event.width, height: event.height, dpr: event.dpr },
-            event.ts,
-          );
-          break;
-        case "visibility_change":
-          options.onLifecycle?.({ type: "visibility_change", state: event.state }, event.ts);
-          break;
-        case "focus_change":
-          options.onLifecycle?.({ type: "focus_change", focused: event.focused }, event.ts);
-          break;
-        case "context_lost":
-          options.onLifecycle?.({ type: "context_lost" }, event.ts);
-          break;
-        case "context_restored":
-          options.onLifecycle?.({ type: "context_restored" }, event.ts);
-          break;
-        case "runtime_error":
-          options.onError?.(
-            {
-              kind: event.kind,
-              message: event.message,
-              source: event.source,
-              lineno: event.lineno,
-              colno: event.colno,
-              stack: event.stack,
-            },
-            event.ts,
-          );
-          break;
-        case "camera_gesture":
-          // Derived navigation annotation (ADR 0025); the camera trajectory is
-          // reconstructed from camera_sample, so replay intentionally ignores it.
-          break;
-        case "node_transform": {
-          const node = resolveReplayNode(options.nodes?.[event.nodeId]);
-          if (node) {
-            if (event.boneId !== undefined) {
-              // Tier 2: drive the named bone's parent-relative LOCAL pose. The
-              // canonical reflection conjugates a local transform the same way it
-              // does a world one, so the same convert applies (ADR 0027).
-              const bone = findEntityBone(node, event.boneId);
-              if (bone) {
-                const [px, py, pz] = fromCanonicalPosition(event.position, "right");
-                bone.setLocalPosition?.(px, py, pz);
-                const [qx, qy, qz, qw] = fromCanonicalQuat(event.rotation, "right");
-                bone.setLocalRotation?.(qx, qy, qz, qw);
-                if (event.scale) {
-                  bone.setLocalScale?.(event.scale[0], event.scale[1], event.scale[2]);
-                }
-              }
-            } else {
-              // Tier 1: the declared root (no childPath) or a subtree child resolved
-              // by its relative path (ADR 0033). Both carry a world-frame pose;
-              // `setPosition`/`setRotation` are world setters, correct for either.
-              const target =
-                event.childPath === undefined ? node : resolveChildByPath(node, event.childPath);
-              if (target) {
-                const [px, py, pz] = fromCanonicalPosition(event.position, "right");
-                target.setPosition?.(px, py, pz);
-                const [qx, qy, qz, qw] = fromCanonicalQuat(event.rotation, "right");
-                target.setRotation?.(qx, qy, qz, qw);
-                if (event.scale) {
-                  target.setLocalScale?.(event.scale[0], event.scale[1], event.scale[2]);
-                }
-              }
-            }
-          }
-          // Forward the (frame-converted) sample so the host can render a proxy
-          // marker or annotate the timeline; `boneId` is set for Tier-2 samples,
-          // `childPath` for Tier-1 subtree children (ADR 0033).
-          const fwdPos = fromCanonicalPosition(event.position, "right") as [number, number, number];
-          const fwdRot = fromCanonicalQuat(event.rotation, "right") as [
-            number,
-            number,
-            number,
-            number,
-          ];
-          options.onNodeTransform?.(
-            event.nodeId,
-            {
-              boneId: event.boneId,
-              childPath: event.childPath,
-              position: fwdPos,
-              rotation: fwdRot,
-              scale: event.scale,
-            },
-            event.ts,
-          );
-          break;
-        }
-        default:
-          break;
-      }
+    apply(recorded: AnyEvent) {
+      const event = read(recorded);
+      applyToScene(event);
+      notifyHost(options, event, "right");
     },
   };
+}
+
+/**
+ * The options of `createReplaySession`, without the two parts that `replaySession` builds, and those of
+ * the driver. `onError` is the session's: following failed for good. An error that was recorded in the
+ * session arrives in `onEvent`, as a `runtime_error`.
+ */
+export interface PlayCanvasReplaySessionOptions
+  extends
+    Omit<ReplaySessionOptions, "driver" | "projector">,
+    Omit<PlayCanvasReplayDriverOptions, "onError"> {
+  app: AppBase;
+  /** The entity with the camera component your app renders with. */
+  camera: Entity;
+  /**
+   * What moves the camera in your app, on this or another entity: one or more scripts, or an object of
+   * your own with an `enabled` flag. It is off until `dispose()`, and then continues from where it was.
+   * Without it the replay still shows the right view, but your script may jump to another one afterwards.
+   */
+  controls?: PlayCanvasReplayControls | readonly PlayCanvasReplayControls[];
+}
+
+/**
+ * Load a session and play it in your PlayCanvas app, starting right away.
+ *
+ * The camera belongs to the replay until `dispose()`, which puts back the controls and the view your user
+ * had before.
+ *
+ * Rejects when the session can't be loaded. The camera has been given back by then.
+ */
+export async function replaySession(
+  options: PlayCanvasReplaySessionOptions,
+): Promise<ReplaySession> {
+  const { app, onError, controls, ...rest } = options;
+  const { camera } = options;
+  const projector = options.overlay && createPlayCanvasProjector(options);
+  const giveBack = takePlayCanvasCamera(camera, controls);
+  const driver = createPlayCanvasReplayDriver(rest);
+
+  // Applied again before each render: a moving parent takes the camera along between two samples, and so
+  // does a script that isn't in `controls`.
+  let sample: CameraSampleEvent | undefined;
+  const holdView = (): void => {
+    if (sample) moveCamera(camera, sample);
+  };
+  app.on("prerender", holdView);
+
+  return createReplaySession({
+    ...rest,
+    onError,
+    projector,
+    driver: {
+      ...driver,
+      apply(event) {
+        if (event.type === "camera_sample") sample = event;
+        driver.apply(event);
+      },
+      dispose() {
+        app.off("prerender", holdView);
+        giveBack();
+      },
+    },
+  });
 }

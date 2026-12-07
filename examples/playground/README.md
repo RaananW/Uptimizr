@@ -234,12 +234,12 @@ The suite covers the stack, including:
   walked-path trajectory, and that the camera-mode filter lists it under
   first-person but not viewer.
 - **`live-in-scene.spec.ts`** — one browser visits while another follows that session live in its own scene
-  with `replaySession`, on Babylon.js and three.js: the same view, the pointer and clicks drawn in the right
+  with `replaySession`, on Babylon.js, three.js and PlayCanvas: the same view, the pointer and clicks drawn in the right
   places, nothing recorded meanwhile, and camera and capture back after **Close replay**.
 - **`replay-controls.spec.ts`** — `<uptimizr-replay-controls>`: scrubbing, speed and closing in a Babylon.js and
   a three.js scene, following and returning to live, and the keyboard, a strict Content-Security-Policy and a
   long session at a narrow width on a page of its own.
-- **`screen-heatmap.spec.ts`** — clicks shown over the scene with `showScreenHeatmap`, on Babylon.js and three.js:
+- **`screen-heatmap.spec.ts`** — clicks shown over the scene with `showScreenHeatmap`, on Babylon.js, three.js and PlayCanvas:
   the heat is on the clicked box, stays there when the camera moves and doesn't affect the next click.
 - **`large-scene.spec.ts` / `expanse.spec.ts`** — the large-scene path (ADR 0040).
   `large-scene` drives a Babylon session and exercises the world-heatmap **stats**

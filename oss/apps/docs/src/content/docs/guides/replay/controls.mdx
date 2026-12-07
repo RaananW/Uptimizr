@@ -21,7 +21,7 @@ npm install @uptimizr/replay
   <TabItem label="JavaScript">
   ```ts
   import { createReplayControls } from "@uptimizr/replay/controls";
-  import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+  import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /playcanvas
 
   const replay = await replaySession({ scene, camera, renderer, controls, source, live: "auto" });
 
@@ -36,7 +36,7 @@ npm install @uptimizr/replay
 
   <script type="module">
     import { defineReplayControls } from "@uptimizr/replay/controls";
-    import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+    import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /playcanvas
 
     defineReplayControls();
 
