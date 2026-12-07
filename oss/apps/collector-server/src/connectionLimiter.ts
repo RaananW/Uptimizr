@@ -40,3 +40,39 @@ export function createConnectionLimiter(max: number): ConnectionLimiter {
     },
   };
 }
+
+/** Streams one session may have open through session tokens. */
+export const MAX_STREAMS_PER_SESSION = 20;
+
+/**
+ * What session tokens may take of the live budget (ADR 0058 §5). They are handed
+ * to visitors, so one visitor, or all of them, must not lock the project's own
+ * dashboard out: a quarter of the budget stays out of their reach.
+ */
+export interface SessionBudget {
+  /** Whether `key` may open another stream. */
+  hasRoom(key: string): boolean;
+  add(key: string): void;
+  remove(key: string): void;
+}
+
+/** Create the session tokens' share of a budget of `max` connections. */
+export function createSessionBudget(max: number): SessionBudget {
+  const ceiling = Math.ceil(max * 0.75);
+  const open = new Map<string, number>();
+  let total = 0;
+  return {
+    hasRoom: (key) => total < ceiling && (open.get(key) ?? 0) < MAX_STREAMS_PER_SESSION,
+    add(key) {
+      total += 1;
+      open.set(key, (open.get(key) ?? 0) + 1);
+    },
+    remove(key) {
+      const left = (open.get(key) ?? 0) - 1;
+      if (left < 0) return;
+      total -= 1;
+      if (left === 0) open.delete(key);
+      else open.set(key, left);
+    },
+  };
+}

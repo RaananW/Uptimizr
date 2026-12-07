@@ -133,6 +133,7 @@ test("raw session stream requires query:raw even with retention enabled", async 
   const refused = await get(request, `/api/v1/sessions/${sessionId}/events`, QUERY_ONLY_API_KEY);
   expect(refused.status()).toBe(403);
   expect((await refused.json()) as { error: string }).toEqual({
+    code: "missing_capability",
     error: "api key not permitted to read raw session data",
   });
 
@@ -171,6 +172,7 @@ test("the session narrative honours the same double gate and reads back the sess
   const refused = await get(request, `/api/v1/sessions/${sessionId}/narrative`, QUERY_ONLY_API_KEY);
   expect(refused.status()).toBe(403);
   expect((await refused.json()) as { error: string }).toEqual({
+    code: "missing_capability",
     error: "api key not permitted to read raw session data",
   });
 
@@ -242,6 +244,7 @@ test("the live per-session follow honours query:raw through the live token", asy
   );
   expect(refused.status()).toBe(403);
   expect((await refused.json()) as { error: string }).toEqual({
+    code: "missing_capability",
     error: "api key not permitted to read raw session data",
   });
 
@@ -256,6 +259,51 @@ test("the live per-session follow honours query:raw through the live token", asy
   expect(
     await sseStatus(`${COLLECTOR_URL}/api/v1/live/sessions/any-session?token=${rawToken}`),
   ).toBe(200);
+});
+
+test("a page reads one session with a token its backend minted", async ({ page, request }) => {
+  await enableAllCapture(page, "babylon");
+  const sessionId = await bootEngine(page, "babylon");
+  await waitForEventTypes(request, sessionId, ["session_start"]);
+
+  // The backend's part.
+  const minted = await request.post(`${COLLECTOR_URL}/api/v1/live/token`, {
+    headers: { "x-api-key": RAW_API_KEY },
+    data: { sessionId },
+  });
+  expect(minted.status()).toBe(200);
+  const { token, sessionId: covers } = (await minted.json()) as {
+    token: string;
+    sessionId: string;
+  };
+  expect(covers).toBe(sessionId);
+
+  // The page's part, from another origin than the collector, so CORS applies.
+  const read = (path: string) =>
+    page.evaluate(
+      async ([url, bearer]) => {
+        const controller = new AbortController();
+        const res = await fetch(url!, {
+          headers: { authorization: `Bearer ${bearer}` },
+          signal: controller.signal,
+        });
+        const isStream = res.headers.get("content-type")?.startsWith("text/event-stream");
+        const body: unknown = isStream ? null : await res.json();
+        controller.abort();
+        return { status: res.status, body };
+      },
+      [`${COLLECTOR_URL}/api/v1/${path}`, token],
+    );
+
+  const events = await read(`sessions/${sessionId}/events`);
+  expect(events.status).toBe(200);
+  expect((events.body as { sessionId: string }[])[0]).toMatchObject({ sessionId });
+  expect((await read(`live/sessions/${sessionId}`)).status).toBe(200);
+
+  for (const path of ["sessions/another/events", "live/sessions/another", "live/stream"]) {
+    expect(await read(path), path).toMatchObject({ status: 403, body: { code: "token_scope" } });
+  }
+  expect((await read("sessions?limit=5")).status).toBe(401);
 });
 
 test("an audit row appears after an agent query, and carries no key material", async ({

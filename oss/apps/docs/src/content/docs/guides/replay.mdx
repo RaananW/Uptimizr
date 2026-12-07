@@ -14,6 +14,9 @@ mesh, or annotate a timeline.
 Reading a session needs **both** `ENABLE_RAW_SESSION_RETENTION=true` on the collector and an API key
 holding `query:raw`. A `403` means one of the two is missing; the response body says which. The flag
 gates access, not storage: events are stored either way.
+
+That key reads every session, so don't ship it in a public page. [Give the browser a token for one
+session](/docs/guides/replay/security/) instead.
 :::
 
 ## Option A — npm

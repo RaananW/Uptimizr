@@ -2009,7 +2009,8 @@ has its own `format=json|ndjson`, and a stray `format=` on the other two is igno
 | `GET`  | `/api/v1/audit`               | The project's agent-audit trail, newest first (`since` / `until` / `limit`). Needs the ordinary `query` capability. See [API keys](#api-keys-capabilities-rate-limits-and-the-audit-log) above. |
 
 The live routes are Server-Sent Events, so they authenticate with a short-lived `?token=`
-from `POST /api/v1/live/token` (`{ token, expiresAt }`) rather than a header. A missing or expired
+from `POST /api/v1/live/token` (`{ token, expiresAt }`) rather than a key in a header. A client that
+can send headers may use `Authorization: Bearer <token>` instead. A missing or expired
 token is `401`, and a stream past `LIVE_MAX_CONNECTIONS` (default `200`) is `503`.
 
 | Method | Path                        | Purpose                                                                                                                     |
@@ -2022,7 +2023,42 @@ Without `ENABLE_RAW_SESSION_RETENTION` and a token minted by a `query:raw` key, 
 `/api/v1/live/stream` carries only `type`, `sessionId`, `ts` and `sceneId`. With both, it carries the
 full event.
 
-Their other settings are `LIVE_WINDOW_MS` (`30000`), `LIVE_TOKEN_SECRET` (defaults to
+#### Tokens for one session
+
+To replay in a browser without shipping an API key, have your backend mint a token for a single
+session. It needs a `query:raw` key and `ENABLE_RAW_SESSION_RETENTION`:
+
+```bash
+curl -X POST "$COLLECTOR/api/v1/live/token" -H "x-api-key: $RAW_KEY" \
+  -H "content-type: application/json" -d '{ "sessionId": "<id>" }'
+# { "token": "s1.…", "expiresAt": 1765000000000, "sessionId": "<id>" }
+
+curl -H "authorization: Bearer $TOKEN" "$COLLECTOR/api/v1/sessions/<id>/events"
+```
+
+The token reads that session's events and live tail, and presence reduced to that session. Every other
+route refuses it, including the project stream. Its live streams end when it expires, and one session can
+have 20 of them open.
+
+Before you mint, check that you have a `sessionId`. Before you pass the token on, check that the answer
+repeats it: an older collector ignores the body and returns a token for the whole project.
+
+#### Refusal codes
+
+Next to `error`, a `401` or `403` body has a `code` to branch on:
+
+| `code`               | Status | Meaning                                                            |
+| -------------------- | ------ | ------------------------------------------------------------------ |
+| `unauthorized`       | `401`  | No API key or token, or an unknown key.                            |
+| `token_invalid`      | `401`  | The token is malformed or not signed by this collector.            |
+| `token_expired`      | `401`  | The token has expired. Get a new one.                              |
+| `token_scope`        | `403`  | The token was minted for one session, and this isn't it.           |
+| `missing_capability` | `403`  | The key lacks the capability the route needs, such as `query:raw`. |
+| `retention_off`      | `403`  | The collector runs without `ENABLE_RAW_SESSION_RETENTION`.         |
+
+#### Live settings
+
+The live routes' other settings are `LIVE_WINDOW_MS` (`30000`), `LIVE_TOKEN_SECRET` (defaults to
 `VISITOR_HASH_SECRET`; set a value of its own in production), `LIVE_TOKEN_TTL_MS` (`900000`) and
 `LIVE_PRESENCE_INTERVAL_MS` (`2000`).
 

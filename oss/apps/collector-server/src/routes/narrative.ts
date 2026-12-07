@@ -35,7 +35,7 @@ import { NARRATIVE_LIMITS } from "@uptimizr/metrics";
 import type { AnyEvent } from "@uptimizr/schema";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
-import { requireCapability } from "../auth.js";
+import { allowRaw, requireCapability } from "../auth.js";
 
 interface Options {
   store: CollectorStore;
@@ -81,12 +81,7 @@ export const narrativeRoutes: FastifyPluginAsync<Options> = async (app, { store,
       // `/sessions/:id/events`.
       const resolved = await requireCapability(req, reply, store, "query");
       if (!resolved) return reply;
-      if (!config.enableRawSessionRetention) {
-        return reply.code(403).send({ error: "raw session retention is disabled" });
-      }
-      if (!resolved.capabilities.includes("query:raw")) {
-        return reply.code(403).send({ error: "api key not permitted to read raw session data" });
-      }
+      if (!allowRaw(reply, config, resolved.capabilities)) return reply;
 
       // Stream the session out of the store rather than buffering it in the
       // driver (ADR 0015), then compact it. The compaction is pure and lives in

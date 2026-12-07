@@ -1,6 +1,8 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { ApiKeyCapability, MetadataAuthorKind, ResolvedApiKey } from "@uptimizr/db";
+import type { CollectorConfig } from "./config.js";
 import type { CollectorStore } from "./store.js";
+import { readLiveToken, type LiveTokenClaims, type LiveTokenResult } from "./liveToken.js";
 
 /**
  * Request-boundary authentication and capability checks for the collector
@@ -122,6 +124,30 @@ export async function attachApiKey(request: FastifyRequest, store: CollectorStor
   }
 }
 
+/**
+ * Machine-readable reason in a 401 or 403 body, next to the human-readable
+ * `error` (ADR 0058 §6). Clients branch on this; `error` is for people.
+ */
+export const REFUSAL_CODES = [
+  "unauthorized",
+  "missing_capability",
+  "retention_off",
+  "token_invalid",
+  "token_expired",
+  "token_scope",
+] as const;
+export type RefusalCode = (typeof REFUSAL_CODES)[number];
+
+/** Answer 401 or 403 with both the text and the code. */
+export function refuse(
+  reply: FastifyReply,
+  status: 401 | 403,
+  code: RefusalCode,
+  error: string,
+): FastifyReply {
+  return reply.code(status).send({ error, code });
+}
+
 /** The 403 body for each capability a request can be refused for. */
 const CAPABILITY_REFUSALS: Record<ApiKeyCapability, string> = {
   query: "api key not permitted to read",
@@ -145,7 +171,7 @@ export async function requireCapability(
 ): Promise<ResolvedApiKey | null> {
   const header = request.headers["x-api-key"];
   if (typeof header !== "string" || header.length === 0) {
-    await reply.code(401).send({ error: "missing api key" });
+    await refuse(reply, 401, "unauthorized", "missing api key");
     return null;
   }
   // The `onRequest` hook has normally resolved this already; fall back to a
@@ -153,12 +179,81 @@ export async function requireCapability(
   if (!request.resolvedKey) await attachApiKey(request, store);
   const resolved = request.resolvedKey;
   if (!resolved) {
-    await reply.code(401).send({ error: "invalid api key" });
+    await refuse(reply, 401, "unauthorized", "invalid api key");
     return null;
   }
   if (!resolved.capabilities.includes(capability)) {
-    await reply.code(403).send({ error: CAPABILITY_REFUSALS[capability] });
+    await refuse(reply, 403, "missing_capability", CAPABILITY_REFUSALS[capability]);
     return null;
   }
   return resolved;
+}
+
+/**
+ * The two gates on raw per-session data (ADR 0003 / ADR 0051 §7): raw-session
+ * retention on the collector and `query:raw` on the key. Sends the 403 and
+ * returns `false` when either is missing.
+ */
+export function allowRaw(
+  reply: FastifyReply,
+  config: CollectorConfig,
+  capabilities: readonly ApiKeyCapability[],
+): boolean {
+  if (!config.enableRawSessionRetention) {
+    void refuse(reply, 403, "retention_off", "raw session retention is disabled");
+    return false;
+  }
+  if (!capabilities.includes("query:raw")) {
+    void refuse(reply, 403, "missing_capability", CAPABILITY_REFUSALS["query:raw"]);
+    return false;
+  }
+  return true;
+}
+
+/** The token in `Authorization: Bearer <token>`, if the request carries one. */
+export function bearerToken(request: FastifyRequest): string | undefined {
+  const match = /^Bearer[ \t]+(\S+)$/i.exec(request.headers.authorization?.trim() ?? "");
+  return match?.[1];
+}
+
+/**
+ * Verify a live token of **either** kind, for the few routes a session token may
+ * read. Sends the 401 and returns `null` when it is missing, invalid or expired.
+ * The caller must check `kind` and the session id; every other route uses
+ * {@link requireProjectToken}.
+ */
+export function requireAnyToken(
+  reply: FastifyReply,
+  config: CollectorConfig,
+  token: string | undefined,
+): Exclude<LiveTokenResult, { kind: "refused" }> | null {
+  if (!token) {
+    void refuse(reply, 401, "unauthorized", "missing live token");
+    return null;
+  }
+  const result = readLiveToken(token, config.liveTokenSecret);
+  if (result.kind === "refused") {
+    void refuse(reply, 401, result.code, "invalid or expired live token");
+    return null;
+  }
+  return result;
+}
+
+/** Verify a project token. A session token is refused with `token_scope`. */
+export function requireProjectToken(
+  reply: FastifyReply,
+  config: CollectorConfig,
+  token: string | undefined,
+): LiveTokenClaims | null {
+  const claims = requireAnyToken(reply, config, token);
+  if (claims?.kind === "session") {
+    refuseTokenScope(reply);
+    return null;
+  }
+  return claims;
+}
+
+/** Refuse a valid token on a route, or for a session, it does not cover. */
+export function refuseTokenScope(reply: FastifyReply): void {
+  void refuse(reply, 403, "token_scope", "this token does not cover this request");
 }

@@ -206,7 +206,10 @@ describe("requireCapability (the `annotate` guard #310 will use)", () => {
       headers: { "x-api-key": "query-key" },
     });
     expect(refused.statusCode).toBe(403);
-    expect(refused.json()).toEqual({ error: "api key not permitted to write metadata" });
+    expect(refused.json()).toEqual({
+      error: "api key not permitted to write metadata",
+      code: "missing_capability",
+    });
 
     const allowed = await app.inject({
       method: "GET",

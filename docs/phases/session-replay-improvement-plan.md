@@ -250,7 +250,9 @@ POST /api/v1/live/token              x-api-key: <query:raw key>
 | `GET /api/v1/live/stream`          | As today                | Refused (`token_scope`)            |
 | `GET /api/v1/subscriptions/stream` | As today                | Refused (`token_scope`)            |
 
-A token request without a body keeps returning today's project-wide token. 401 and 403 bodies on
+A token request without a body keeps returning today's project-wide token. A body must name a session,
+so an undefined `sessionId` is a 400. Streams opened with a session token end when it expires, and one
+session can have 20 of them open. Together they can use three quarters of `LIVE_MAX_CONNECTIONS`. 401 and 403 bodies on
 these routes gain `code`: `unauthorized`, `missing_capability`, `retention_off`, `token_invalid`,
 `token_expired` or `token_scope`.
 
