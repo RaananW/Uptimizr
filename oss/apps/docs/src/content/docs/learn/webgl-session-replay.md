@@ -50,7 +50,7 @@ npm install @uptimizr/replay
 ```
 
 ```ts
-import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /babylon-lite
 
 const replay = await replaySession({
   scene,
@@ -65,7 +65,7 @@ const replay = await replaySession({
 });
 ```
 
-This works in three.js and Babylon.js. Babylon Lite and PlayCanvas replay through a
+This works in three.js, Babylon.js and Babylon Lite. PlayCanvas replays through a
 [driver](/docs/guides/replay/#other-engines), without the drawing.
 
 ## What you need to know first

@@ -6,11 +6,27 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine.js";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode.js";
 import { Scene } from "@babylonjs/core/scene.js";
+import {
+  attachControl,
+  attachFreeControl,
+  createArcRotateCamera,
+  createFreeCamera,
+  createGeospatialCamera,
+  createNullEngine,
+  createSceneContext,
+  createTransformNode,
+  onBeforeRender,
+  runHeadlessSteps,
+  setCameraLimits,
+  type Camera as LiteCamera,
+  type ObservableVec3,
+} from "@babylonjs/lite";
 import type { AnyEvent } from "@uptimizr/schema";
 import { PerspectiveCamera, Scene as ThreeScene, Vector3 as ThreeVector3 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replaySession as replayInBabylon } from "../drivers/babylon.js";
+import { replaySession as replayInLite } from "../drivers/babylon-lite.js";
 import { replaySession as replayInThree } from "../drivers/three.js";
 import type { ReplaySession } from "../session.js";
 import type { ReplaySource } from "../source/types.js";
@@ -57,6 +73,11 @@ const withoutTarget = { ...view, target: undefined } as AnyEvent;
 
 function normalize(v: number[]): number[] {
   return v.map((n) => n / Math.hypot(...v));
+}
+/** Turned around the y-axis, clockwise from above in a left-handed world. */
+function rotateY([x, y, z]: Vec3, angle: number): Vec3 {
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  return [x * cos + z * sin, y, z * cos - x * sin];
 }
 function expectNear(actual: ArrayLike<number>, expected: ArrayLike<number>): void {
   expect(actual).toHaveLength(expected.length);
@@ -321,6 +342,168 @@ describe("Babylon.js", () => {
     expectNear(marks.at(-1)!, [WIDTH / 2, HEIGHT / 2]);
     expectNear(onEvent.mock.lastCall![0].hitPoint, LOOKED_AT);
     expectNear(onPointer.mock.lastCall![1], rightHanded ? flip(LOOKED_AT) : LOOKED_AT);
+  });
+});
+
+describe("Babylon Lite", () => {
+  function setup() {
+    const canvas = makeCanvas();
+    const pointerCapture = { setPointerCapture: () => {}, releasePointerCapture: () => {} };
+    Object.assign(canvas, { width: WIDTH, height: HEIGHT, ...pointerCapture });
+    const engine = Object.assign(createNullEngine(), { canvas });
+    const scene = createSceneContext(engine, { defaultRenderTask: false });
+    const orbit = () => createArcRotateCamera(1, 1.2, 10, { x: 1, y: 2, z: 3 });
+    const free = () => createFreeCamera({ x: 5, y: 2, z: -8 }, { x: 0, y: 1, z: 4 });
+    const frames = (n: number): void => runHeadlessSteps(engine, scene, n);
+    /** Press at the center and move: every Lite control turns its camera for that. */
+    const drag = (): void => {
+      for (const [type, clientX] of Object.entries({ pointerdown: 400, pointermove: 500 })) {
+        canvas.dispatchEvent(new MouseEvent(type, { clientX, clientY: 200, button: 0 }));
+      }
+    };
+    return { scene, canvas, orbit, free, frames, drag };
+  }
+  const look = (camera: LiteCamera) => [
+    ...(camera.worldMatrix as unknown as Iterable<number>),
+    camera.fov,
+  ];
+  /** From the world matrix, which is what Lite renders with. */
+  const expectView = (camera: LiteCamera): void => {
+    const world = look(camera);
+    expectNear(world.slice(12, 15), EYE);
+    expectNear(world.slice(8, 11), (view as never)["direction"]);
+    expect(camera.fov).toBe(FOV);
+  };
+
+  it("takes an orbit camera over and gives it back as it was", async () => {
+    const { scene, canvas, orbit, frames, drag } = setup();
+    const camera = (scene.camera = orbit());
+    attachControl(camera, canvas, scene);
+    onBeforeRender(scene, () => (camera.alpha += 0.01)); // an app's own auto-rotation
+    setCameraLimits(camera, { lowerRadiusLimit: 2, upperRadiusLimit: 50 });
+    camera.inertialRadiusOffset = 0.5; // still zooming
+    frames(1);
+    const before = look(camera);
+    const properties = () => {
+      const { alpha, fov, target, parent } = Object.getOwnPropertyDescriptors(camera);
+      return { alpha, fov, target, parent };
+    };
+    const untouched = properties();
+    const { target } = camera;
+
+    const replay = track(
+      await replayInLite({ scene, source: sourceOf(view), overlay: { cursor: true } }),
+    );
+    drag();
+    canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: 500 }));
+    frames(2);
+    expect(look(camera)).toEqual(before);
+    await vi.advanceTimersByTimeAsync(100);
+    drag();
+    target.x = 9;
+    (target as ObservableVec3).copyFrom({ x: 9, y: 9, z: 9 });
+    camera.target = { x: 9, y: 9, z: 9 };
+    frames(3);
+    expectView(camera);
+    expectNear([camera.target.x, camera.target.y, camera.target.z], LOOKED_AT);
+
+    replay.dispose();
+    expect(look(camera)).toEqual(before);
+    expect(camera).toMatchObject({ alpha: 1.01, beta: 1.2, inertialRadiusOffset: 0 });
+    expect(camera.target).toBe(target);
+    expect(Object.getOwnPropertyNames(target)).not.toContain("x");
+    expect(properties()).toEqual(untouched);
+    frames(1);
+    expect(camera.alpha).toBeCloseTo(1.02);
+    drag();
+    frames(1);
+    expect(camera.alpha).toBeLessThan(1);
+  });
+
+  it("does the same with a first-person camera, also one with a parent", async () => {
+    const { scene, canvas, free, frames, drag } = setup();
+    const camera = (scene.camera = free());
+    camera.parent = createTransformNode("car", 20, 0, 5);
+    attachFreeControl(camera, canvas, scene);
+    drag();
+    frames(30);
+    canvas.dispatchEvent(new MouseEvent("pointerup"));
+    frames(60); // comes to rest
+    const before = look(camera);
+
+    const replay = track(await replayInLite({ scene, source: sourceOf(withoutTarget) }));
+    await vi.advanceTimersByTimeAsync(100);
+    drag();
+    frames(3);
+    expectView(camera);
+    canvas.dispatchEvent(new MouseEvent("pointerup"));
+    frames(60);
+
+    replay.dispose();
+    expect(look(camera)).toEqual(before);
+    frames(1);
+    expect(look(camera)).toEqual(before);
+    // The controls go on from that view, not from where the drag during the replay would have led.
+    drag();
+    frames(1);
+    const turned = look(camera);
+    expect(turned).not.toEqual(before);
+    expectNear(turned.slice(8, 11), rotateY(before.slice(8, 11) as Vec3, 100 / 2000));
+  });
+
+  it("draws through the scene's camera, and gives it back when the load fails", async () => {
+    const { scene, orbit, frames } = setup();
+    const camera = (scene.camera = orbit());
+    const click = event(0, "pointer_click", { hitPoint: LOOKED_AT, button: 0 });
+    const replay = track(
+      await replayInLite({ scene, source: sourceOf(view, click), overlay: { clicks: true } }),
+    );
+    await vi.advanceTimersByTimeAsync(20);
+    frames(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expectNear(marks.at(-1)!, [WIDTH / 2, HEIGHT / 2]);
+    replay.dispose();
+
+    const loading = replayInLite({ scene, source: failing(), overlay: { cursor: true } });
+    camera.alpha = 2;
+    expect(camera.alpha).toBe(1);
+    await expect(loading).rejects.toThrow("refused");
+    camera.alpha = 2;
+    expect(camera.alpha).toBe(2);
+    expect(document.querySelector("[data-uptimizr-overlay]")).toBeNull();
+  });
+
+  it("leaves the camera movable when two replays overlap, or one ends in a callback", async () => {
+    const { scene, orbit } = setup();
+    const camera = (scene.camera = orbit());
+    const first = track(await replayInLite({ scene, source: sourceOf(view) }));
+    const onEvent = (): void => second.dispose();
+    const second = track(await replayInLite({ scene, source: sourceOf(view), onEvent }));
+    first.dispose();
+    camera.alpha = 2;
+    expect(camera.alpha).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    camera.alpha = 2;
+    expect(camera.alpha).toBe(2);
+  });
+
+  it("warns once about a missing camera and one it can't move", async () => {
+    const { scene } = setup();
+    const onWarning = vi.fn();
+    const onEvent = vi.fn();
+    const source = sourceOf(view);
+    track(await replayInLite({ scene, source, onWarning, onEvent }));
+    expect(onWarning.mock.calls).toEqual([[expect.stringContaining("no camera")]]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onEvent.mock.calls).toEqual([[view]]);
+
+    const camera = createGeospatialCamera({ planetRadius: 10 });
+    const before = look(camera);
+    onWarning.mockClear();
+    track(await replayInLite({ scene, camera, source, onWarning, overlay: { cursor: true } }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(onWarning.mock.calls).toEqual([[expect.stringContaining("can't move this kind")]]);
+    expect(look(camera)).toEqual(before);
   });
 });
 

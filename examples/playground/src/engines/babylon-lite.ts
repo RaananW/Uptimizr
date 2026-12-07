@@ -167,30 +167,20 @@ async function mount(ctx: EngineMountContext): Promise<EngineInstance> {
   canvas.addEventListener("pointerdown", onPress);
   canvas.addEventListener("click", onClick);
 
-  // The Lite replay driver is imported lazily so it only ships when replay runs.
-  const { createBabylonLiteReplayDriver } = await import("@uptimizr/replay/babylon-lite");
+  const { replaySession } = await import("@uptimizr/replay/babylon-lite");
 
   return {
     client,
     flashMesh,
-    createReplayDriver(hooks) {
-      return createBabylonLiteReplayDriver({
-        camera,
-        onPointer: (screen, _hitPoint, hitMesh, type) => {
-          if (screen) hooks.showCursor(screen, type);
-          if (type === "pointer_click" && hitMesh) flashMesh(hitMesh);
-        },
-        onMeshInteraction: (mesh, kind) => {
-          flashMesh(mesh);
-          hooks.setStatus(`replay: ${kind} → ${mesh}`);
-        },
-        onCustom: (name, props) => {
-          const box = props?.box;
-          if (typeof box === "string") flashMesh(box);
-          hooks.setStatus(`replay: custom "${name}" ${props ? JSON.stringify(props) : ""}`);
-        },
-      });
+    cameraView() {
+      // By column: right, up, forward, position.
+      const world = Array.from(camera.worldMatrix as unknown as ArrayLike<number>);
+      return {
+        position: world.slice(12, 15) as [number, number, number],
+        direction: world.slice(8, 11) as [number, number, number],
+      };
     },
+    replaySession: (request) => replaySession({ ...request, scene, camera }),
     async showHeatmap(sceneId) {
       return showWorldHeatmap({
         scene,

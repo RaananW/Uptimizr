@@ -19,11 +19,12 @@ pnpm add @uptimizr/replay
 
 ## Canonical usage
 
-For Babylon.js and three.js, `replaySession` loads, plays, follows and draws (ADR 0058). Prefer it over wiring
-a source, a driver and a player by hand.
+For Babylon.js, three.js and Babylon Lite, `replaySession` loads, plays, follows and draws (ADR 0058). Prefer it
+over wiring a source, a driver and a player by hand.
 
 ```ts
-import { replaySession } from "@uptimizr/replay/babylon"; // three: /three, plus camera, renderer, controls
+import { replaySession } from "@uptimizr/replay/babylon"; // or /babylon-lite
+// three: /three, plus camera, renderer, controls
 
 const replay = await replaySession({
   scene,
@@ -39,7 +40,8 @@ replay.dispose();
 - It starts playing by itself and returns a `ReplaySession`: the `ReplayController` controls plus `status`
   and `dispose()`. `source` takes the options of `createCollectorSource` or any `ReplaySource`.
 - It holds the camera and its controls from the call until `dispose()`, then restores them and the view.
-  In three.js that needs the host's `controls`.
+  In three.js that needs the host's `controls`. In Babylon Lite the camera must be an `ArcRotateCamera` or a
+  `FreeCamera`; any other stays still, with a warning.
 - `onError` means that following failed. A recorded `runtime_error` arrives in `onEvent`.
 - Dispose a session before starting another in the same scene.
 - Pass `signal` when the host can go away during the load, e.g. from a React effect.
@@ -123,7 +125,9 @@ animations, so a backdrop can't take over the host's view.
   (ADR 0058 §3).
 - A callback may use the player's controls: after each `apply()`, a step checks whether it has been replaced.
 - Plain drivers must not touch the host's camera controls. Only `replaySession` takes them
-  (`src/drivers/{babylon,three}Camera.ts`), and everything it takes it gives back.
+  (`src/drivers/{babylon,three,babylonLite}Camera.ts`), and everything it takes it gives back.
+- Babylon Lite controls can't be detached from outside, so `babylonLiteCamera.ts` makes the camera ignore
+  writes instead. Write to a taken camera only inside `move()`.
 - Drivers and the session read events through `createFrameReader()`, which converts the sessions that old
   `@uptimizr/babylon` versions recorded in right-handed coordinates. Reading twice converts once.
 - Overlay layers (`src/overlay`) only remember events in `apply()` and do their work in `draw()`: a seek
@@ -137,7 +141,7 @@ animations, so a backdrop can't take over the host's view.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
 - Never put a key or token in an error message, or a session-scoped token in a URL.
-- Treat `@babylonjs/core` as an optional peer dependency.
+- Treat every engine as an optional peer dependency.
 
 ## More
 

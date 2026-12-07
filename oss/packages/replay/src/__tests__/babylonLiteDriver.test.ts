@@ -53,11 +53,40 @@ describe("createBabylonLiteReplayDriver — camera", () => {
     expect(camera.fov).toBeCloseTo(Math.PI / 2, 5);
   });
 
-  it("skips pose re-drive for non-ArcRotate cameras", () => {
+  it("places a first-person camera, with the target or the direction", () => {
+    const camera = { position: { x: 0, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 }, fov: 1 };
+    const driver = createBabylonLiteReplayDriver({ camera });
+    driver.apply(cameraEvent({ target: [1, 2, 3], fov: 0.5 }));
+    expect(camera).toEqual({
+      position: { x: 5, y: 6, z: 7 },
+      target: { x: 1, y: 2, z: 3 },
+      fov: 0.5,
+    });
+    driver.apply(cameraEvent());
+    expect(camera.target).toEqual({ x: 5, y: 6, z: 8 });
+  });
+
+  it("warns once about a camera it can't move, and leaves it alone", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const camera = { fov: 1 };
     const driver = createBabylonLiteReplayDriver({ camera });
-    // Should not throw nor mutate anything it can't.
-    expect(() => driver.apply(cameraEvent({ target: [1, 2, 3] }))).not.toThrow();
+    driver.apply(cameraEvent({ target: [1, 2, 3], fov: 0.5 }));
+    driver.apply(cameraEvent({ target: [1, 2, 3] }));
+    expect(camera).toEqual({ fov: 1 });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("can't move this kind"));
+    warn.mockRestore();
+  });
+
+  it("converts an old session from a right-handed Babylon.js scene", () => {
+    const camera = makeArcCamera();
+    const driver = createBabylonLiteReplayDriver({ camera });
+    const connector = { name: "babylon", coordinateSystem: { handedness: "right" } };
+    driver.apply(cameraEvent({ type: "session_start", connector } as never));
+    driver.apply(cameraEvent({ target: [1, 2, 3] }));
+    expect(camera.target).toEqual({ x: 1, y: 2, z: -3 });
+    driver.reset();
+    driver.apply(cameraEvent({ target: [1, 2, 3] }));
+    expect(camera.target).toEqual({ x: 1, y: 2, z: 3 });
   });
 });
 
@@ -203,20 +232,23 @@ describe("createBabylonLiteReplayDriver — node_transform (ADR 0027)", () => {
     expect(positionSet).toHaveBeenCalledWith(1, 2, 3);
   });
 
-  it("does not drive the node for a Tier-2 bone sample but still forwards it", () => {
-    const { node, positionSet } = makeNode();
-    const onNodeTransform = vi.fn();
-    const driver = createBabylonLiteReplayDriver({
-      camera: makeArcCamera(),
-      nodes: { hero: node },
-      onNodeTransform,
-    });
+  it.each([{ boneId: "Spine" }, { childPath: "arm/hand" }])(
+    "does not drive the node for a sample of its %o but still forwards it",
+    (part) => {
+      const { node, positionSet } = makeNode();
+      const onNodeTransform = vi.fn();
+      const driver = createBabylonLiteReplayDriver({
+        camera: makeArcCamera(),
+        nodes: { hero: node },
+        onNodeTransform,
+      });
 
-    driver.apply(nodeEvent({ boneId: "Spine" }));
+      driver.apply(nodeEvent(part));
 
-    expect(positionSet).not.toHaveBeenCalled();
-    expect(onNodeTransform.mock.calls[0]![1].boneId).toBe("Spine");
-  });
+      expect(positionSet).not.toHaveBeenCalled();
+      expect(onNodeTransform.mock.calls[0]![1]).toMatchObject(part);
+    },
+  );
 
   it("ignores an unknown nodeId but still forwards the sample", () => {
     const onNodeTransform = vi.fn();

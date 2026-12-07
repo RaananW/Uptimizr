@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
 import { createBabylonReplayDriver } from "../drivers/babylon.js";
+import { createBabylonLiteReplayDriver } from "../drivers/babylon-lite.js";
 import type { ReplayCallbackOptions } from "../drivers/callbacks.js";
 import { createThreeReplayDriver } from "../drivers/three.js";
 
@@ -61,11 +62,13 @@ describe("the drivers' callbacks", () => {
       createThreeReplayDriver({ scene: {}, camera: undefined as never, ...options }),
     Babylon: (options: ReplayCallbackOptions) =>
       createBabylonReplayDriver({ scene: {} as never, ...options }),
+    "Babylon Lite": createBabylonLiteReplayDriver,
   };
 
   it.each([
     ["three", [1, 2, -3], [-0.1, -0.2, 0.3, 0.9]],
     ["Babylon", [1, 2, 3], [0.1, 0.2, 0.3, 0.9]],
+    ["Babylon Lite", [1, 2, 3], [0.1, 0.2, 0.3, 0.9]],
   ] as const)("calls the positional ones in the frame of %s", (engine, point, rotation) => {
     const { calls, callbacks } = record();
     const driver = drivers[engine](callbacks);
@@ -93,7 +96,7 @@ describe("the drivers' callbacks", () => {
     ]);
   });
 
-  it.each(["three", "Babylon"] as const)(
+  it.each(["three", "Babylon", "Babylon Lite"] as const)(
     "hands onEvent of %s the recorded event, also without a camera",
     (engine) => {
       const onEvent = vi.fn();

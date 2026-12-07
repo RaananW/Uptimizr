@@ -1,6 +1,6 @@
 ---
 title: Draw marks over a scene
-description: Draw dots, ripples, labels and heat at world positions over a Babylon.js or three.js scene with @uptimizr/overlay.
+description: Draw dots, ripples, labels and heat at world positions over a Babylon.js, three.js or Babylon Lite scene with @uptimizr/overlay.
 lastUpdated: 2026-12-07
 ---
 
@@ -46,7 +46,15 @@ import { createBabylonProjector } from "@uptimizr/overlay/babylon";
 const projector = createBabylonProjector({ scene });
 ```
 
-It follows the camera the scene renders with. Pass `camera` to use a specific one.
+The same goes for Babylon Lite:
+
+```ts
+import { createBabylonLiteProjector } from "@uptimizr/overlay/babylon-lite";
+
+const projector = createBabylonLiteProjector({ scene });
+```
+
+Both follow the camera the scene renders with. Pass `camera` to use a specific one.
 
 ## Positions
 

@@ -127,7 +127,7 @@ position heatmap and per-session walked-path view.
 
 ### Following a session live
 
-On Babylon.js and three.js the replay control can follow a session that is still going, with the visitor's
+On Babylon.js, three.js and Babylon Lite the replay control can follow a session that is still going, with the visitor's
 pointer, clicks and heat drawn over the scene. Copy the session id from the controls of one window, paste it in
 another, tick **Follow it if it is live** and replay. `?follow=<sessionId>` does that when the page opens.
 
@@ -228,7 +228,7 @@ The suite covers the stack, including:
   walked-path trajectory, and that the camera-mode filter lists it under
   first-person but not viewer.
 - **`live-in-scene.spec.ts`** — one browser visits while another follows that session live in its own scene
-  with `replaySession`, on Babylon.js and three.js: the same view, the pointer and clicks drawn in the right
+  with `replaySession`, on Babylon.js, three.js and Babylon Lite (in the `chromium-webgpu` project): the same view, the pointer and clicks drawn in the right
   places, nothing recorded meanwhile, and camera and capture back after **Stop replay**.
 - **`large-scene.spec.ts` / `expanse.spec.ts`** — the large-scene path (ADR 0040).
   `large-scene` drives a Babylon session and exercises the world-heatmap **stats**

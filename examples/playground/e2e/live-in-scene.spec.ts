@@ -6,7 +6,7 @@ import { bootEngine, openControls, readSessionEvents } from "./helpers/capture.j
 
 /**
  * Follow a visitor live in one's own scene, with `replaySession` from
- * `@uptimizr/replay/babylon` and `/three` (ADR 0058).
+ * `@uptimizr/replay/babylon`, `/three` and `/babylon-lite` (ADR 0058).
  *
  * One browser visits the playground. A second one opens the same scene with `?follow=<sessionId>`, reads
  * the session with a token for just that session, and must show what the visitor sees, draw their
@@ -97,17 +97,27 @@ function recordRipples(): void {
 const ripples = (page: Page): Promise<number[][]> =>
   page.evaluate(() => (window as unknown as { ripples: number[][] }).ripples);
 
-for (const engine of ["babylon", "three"] as const) {
+for (const engine of ["babylon", "three", "babylon-lite"] as const) {
   test(`[${engine}] a second browser follows a visitor live in its own scene`, async ({
     page: visitor,
     request,
-  }) => {
+    launchOptions,
+  }, { project }) => {
+    test.skip(
+      (engine === "babylon-lite") !== (project.name === "chromium-webgpu"),
+      "Babylon Lite needs WebGPU, and runs in the Playwright project that has it.",
+    );
     test.setTimeout(120_000);
+    if (engine === "babylon-lite") {
+      // WebGPU renders in software here, and two pages of the usual size are too slow for CI.
+      test.setTimeout(240_000);
+      await visitor.setViewportSize({ width: 800, height: 600 });
+    }
     const sessionId = await bootEngine(visitor, engine);
     const home = await settledView(visitor);
 
-    // Its own browser, so that the two WebGL pages don't wait for each other.
-    const browser = await chromium.launch();
+    // Its own browser, so that the two pages don't wait for each other.
+    const browser = await chromium.launch(launchOptions);
     try {
       const follower = await browser.newPage({ viewport: visitor.viewportSize() });
       await follower.addInitScript(recordRipples);

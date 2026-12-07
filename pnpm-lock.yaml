@@ -628,6 +628,9 @@ importers:
       '@babylonjs/core':
         specifier: ^9.38.0
         version: 9.38.0
+      '@babylonjs/lite':
+        specifier: ^1.42.0
+        version: 1.42.0(@webgpu/types@0.1.74)
       '@uptimizr/sdk-core':
         specifier: workspace:*
         version: link:../sdk-core

@@ -8,14 +8,14 @@
 - [Package reference](./README.md): usage, the `ReplayPlayer` / `ReplayDriver` design, Babylon driver.
 - [Agent guide](./AGENTS.md): rules and canonical usage for AI agents.
 - [Integration & API reference](https://github.com/RaananW/Uptimizr/blob/main/docs/integration.md): the replay event stream and endpoints.
-- [Replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call): `replaySession` with complete Babylon.js and three.js examples, and `createReplaySession` for other engines.
+- [Replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call): `replaySession` with complete Babylon.js, three.js and Babylon Lite examples, and `createReplaySession` for other engines.
 - [Follow a live session](https://www.uptimizr.com/docs/guides/replay/live/): a complete example, authentication, errors.
 - [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): replay on the user's own infra (0006), NDJSON streaming (0015).
 
 ## Key exports
 
-- `replaySession(options)` (subpaths `./babylon` and `./three`) — load a session, play it in your scene, follow
-  it while it is live (`live: "auto"`) and draw cursor, clicks, mesh label and heat over it. Holds the camera
+- `replaySession(options)` (subpaths `./babylon`, `./three` and `./babylon-lite`) — load a session, play it in your
+  scene, follow it while it is live (`live: "auto"`) and draw cursor, clicks, mesh label and heat over it. Holds the camera
   controls and pauses your SDK client until `dispose()`. Returns the player controls plus `status` and
   `dispose()`. Start here.
 - `createReplaySession(options)` — the same for any engine: pass a `driver`, and a `projector` from
@@ -28,6 +28,6 @@
   `backfill()`, `isLive()`, `follow(onEvents, hooks?)`. May deliver events more than once.
 - `ReplayAccessError` — thrown when a session can't be read; has `reason`, `hint` and `status`.
 - `createBabylonReplayDriver(options)` (subpath `./babylon`), `createThreeReplayDriver(options)` (subpath
-  `./three`) — the engine drivers on their own. `onEvent(event)` gets every replayed event.
+  `./three`), `createBabylonLiteReplayDriver(options)` (subpath `./babylon-lite`) — the engine drivers on their own. `onEvent(event)` gets every replayed event.
 - `loadSceneBackdrop(scene, source, options?)` (subpaths `./babylon` and `./babylon-lite`) — load a
   `.glb`/`.gltf` (URL or `File`) as a replay backdrop; `dispose()` removes it.

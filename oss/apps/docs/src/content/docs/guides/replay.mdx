@@ -26,7 +26,7 @@ npm install @uptimizr/replay
 
 ### Load, play and follow in one call
 
-In a Babylon.js or three.js scene, `replaySession` does all of it. For PlayCanvas, Babylon Lite or your own
+In a Babylon.js, three.js or Babylon Lite scene, `replaySession` does all of it. For PlayCanvas or your own
 engine, see [other engines](#other-engines).
 
 <Tabs syncKey="engine">
@@ -99,6 +99,39 @@ engine, see [other engines](#other-engines).
   }
   ```
   </TabItem>
+  <TabItem label="Babylon Lite">
+  ```ts
+  import { ReplayAccessError } from "@uptimizr/replay";
+  import { replaySession } from "@uptimizr/replay/babylon-lite";
+
+  try {
+    const replay = await replaySession({
+      scene, // replays with `scene.camera`, unless you pass a `camera`
+      source: {
+        endpoint: "https://collect.example.com",
+        sessionId,
+        // Your backend mints a token for this one session.
+        getToken: async () => {
+          const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
+          if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+          return res.text();
+        },
+      },
+      live: "auto", // follow the session if it is live right now
+      overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+      client, // your app's own Uptimizr client, if it has one
+    });
+
+    // Playback has started. These are the controls of ReplayPlayer, plus dispose().
+    pauseButton.onclick = () => (replay.isPlaying ? replay.pause() : replay.play());
+    liveButton.onclick = () => replay.goLive();
+    closeButton.onclick = () => replay.dispose(); // your scene is as it was before
+  } catch (error) {
+    if (error instanceof ReplayAccessError) console.error(error.reason, error.hint);
+    else throw error;
+  }
+  ```
+  </TabItem>
 </Tabs>
 
 [Replay in a browser, safely](/docs/guides/replay/security/) has the backend code for `getToken`. To try
@@ -106,7 +139,7 @@ replay on your own machine, pass `apiKey` in its place.
 
 | Option            | What it does                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------ |
-| `scene`, `camera` | Where to replay. In Babylon.js `camera` is optional: the default is the first of `scene.activeCameras`, or `scene.activeCamera`. |
+| `scene`, `camera` | Where to replay. `camera` is optional in Babylon.js, where the default is the first of `scene.activeCameras`, or `scene.activeCamera`, and in Babylon Lite, where it is `scene.camera`. |
 | `renderer`, `controls` | three.js only. `renderer` is required. `controls` is what moves [your camera](#your-camera-during-a-replay). |
 | `source`          | The options of [`createCollectorSource`](/docs/guides/replay/live/), or a source of your own. |
 | `live`            | `false` (default) plays what is stored. `"auto"` follows the session if it is live right now. `true` follows it without asking, for example because it is about to start. |
@@ -119,7 +152,7 @@ replay on your own machine, pass `apiKey` in its place.
 | `onEvent`         | Called with [each event](#reacting-to-events) as it plays. |
 | `onStatus`        | The live connection changed. `replay.status` has the [current value](/docs/guides/replay/live/#status). |
 | `onError`         | Following failed for good. Playback finishes the events it has. Default: `console.error`. |
-| `onWarning`       | Explains why nothing seems to happen: no events, none that move the camera, or no camera. Default: `console.warn`. |
+| `onWarning`       | Explains why nothing seems to happen: no events, none that move the camera, no camera, or one that can't be moved. Default: `console.warn`. |
 
 - **Playback starts by itself.** To start paused, call `replay.pause()` right after the `await`.
 - **If loading fails,** the promise rejects with a [`ReplayAccessError`](/docs/guides/replay/live/#errors).
@@ -140,14 +173,17 @@ had, including the field of view, and everything that was turned off:
 - **Babylon.js:** the camera's controls, its behaviors such as auto-rotation, and its locked target.
 - **three.js:** the `controls` you pass, such as `OrbitControls`. They don't react to input, and their
   `update()` does nothing, so your render loop can keep calling it.
+- **Babylon Lite:** nothing is turned off. The camera ignores its controls and your own code, and it has no
+  parent meanwhile. This works with an `ArcRotateCamera` and a `FreeCamera`. Other cameras, such as a
+  `GeospatialCamera`, stay where they are, and `onWarning` tells you.
 
 Your own code may have to help:
 
-- If it moves the camera on each frame, skip that while a session replays.
+- If it moves the camera on each frame, skip that while a session replays. Babylon Lite doesn't need this.
 - If it renders only when something changes, render while a session replays too:
   `replay.on("progress", render)`.
 - If the camera is a child of an object, take it out while a session replays. Recorded positions are world
-  positions, and they are applied as if the camera had no parent.
+  positions, and they are applied as if the camera had no parent. Babylon Lite doesn't need this either.
 - Actors that you pass in `nodes` stay where the replay left them. Put them back yourself after
   `dispose()`.
 
@@ -185,8 +221,8 @@ don't ripple.
 
 Clicks, labels and heat stay on the point of the scene that was hit, so they are right on every screen
 size. The cursor stays where the pointer was on the screen, corrected for a different aspect ratio. That
-needs the visitor's aspect ratio, which the connectors for Babylon.js, three.js, react-three-fiber and A-Frame
-record. In a session without it, for example from an older version, the cursor is drawn at the point it hit, so
+needs the visitor's aspect ratio, which the connectors for Babylon.js, Babylon Lite, three.js, react-three-fiber
+and A-Frame record. In a session without it, for example from an older version, the cursor is drawn at the point it hit, so
 it moves with the scene until the next pointer event.
 
 Marks are drawn on top of everything, also when an object is in front of them. On long sessions, nearby heat
@@ -198,7 +234,7 @@ To draw marks of your own, or to read about the limits of the overlay canvas, se
 ### Other engines
 
 `createReplaySession` is the same for every engine. In place of a scene and a camera it takes a **driver**,
-which applies events to your scene. There is one for PlayCanvas and one for Babylon Lite:
+which applies events to your scene. There is one for PlayCanvas:
 
 <Tabs syncKey="engine">
   <TabItem label="PlayCanvas">
@@ -208,19 +244,6 @@ which applies events to your scene. There is one for PlayCanvas and one for Baby
 
   const replay = await createReplaySession({
     driver: createPlayCanvasReplayDriver({ camera: cameraEntity }),
-    source: { endpoint, sessionId, getToken },
-    live: "auto",
-    client,
-  });
-  ```
-  </TabItem>
-  <TabItem label="Babylon Lite">
-  ```ts
-  import { createReplaySession } from "@uptimizr/replay";
-  import { createBabylonLiteReplayDriver } from "@uptimizr/replay/babylon-lite";
-
-  const replay = await createReplaySession({
-    driver: createBabylonLiteReplayDriver({ camera }), // Lite's ArcRotateCamera
     source: { endpoint, sessionId, getToken },
     live: "auto",
     client,
@@ -250,10 +273,10 @@ which applies events to your scene. There is one for PlayCanvas and one for Baby
 `source`, `live`, `liveDelayMs`, `speed`, `client`, `signal`, `onStatus`, `onError` and `onWarning` work as
 above. Two things are up to you:
 
-- **Camera controls.** These drivers don't turn them off. Do it before the replay, and turn them on again
+- **Camera controls.** A driver doesn't turn them off. Do it before the replay, and turn them on again
   after `dispose()`.
 - **`overlay`** needs a `projector`, which finds the place on the canvas for a point of the scene. There is
-  none for PlayCanvas and Babylon Lite yet. For your own engine, implement the `SceneProjector` interface of
+  none for PlayCanvas yet. For your own engine, implement the `SceneProjector` interface of
   [`@uptimizr/overlay`](/docs/guides/screen-overlay/).
 
 ### A driver and a player
@@ -317,10 +340,9 @@ you already have the events. The driver applies events, and `ReplayPlayer` is th
   import { createBabylonLiteReplayDriver } from "@uptimizr/replay/babylon-lite";
 
   const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
-  // `camera` is the Lite ArcRotateCamera to re-drive.
   const driver = createBabylonLiteReplayDriver({
-    camera, // required
-    onPointer: (screen, hitPoint, hitMesh, type) => { /* draw cursor / flash */ },
+    camera, // an ArcRotateCamera or a FreeCamera
+    onEvent: (event) => { /* draw a cursor, highlight a mesh, … */ },
   });
 
   const player = new ReplayPlayer(events, driver, { speed: 1 });
@@ -329,10 +351,10 @@ you already have the events. The driver applies events, and `ReplayPlayer` is th
   </TabItem>
 </Tabs>
 
-Every driver takes `nodes` and callbacks. The Babylon.js and three.js drivers call
-[`onEvent`](#reacting-to-events). The PlayCanvas and Babylon Lite drivers have one callback per kind of
-event: `onPointer`, `onMeshInteraction`, `onNodeTransform`, `onCustom`, `onInputAction`, `onLifecycle` and
-`onError`. Those also work in the other two, where they are deprecated.
+Every driver takes `nodes` and callbacks. The Babylon.js, three.js and Babylon Lite drivers call
+[`onEvent`](#reacting-to-events). The PlayCanvas driver has one callback per kind of event: `onPointer`,
+`onMeshInteraction`, `onNodeTransform`, `onCustom`, `onInputAction`, `onLifecycle` and `onError`. Those also
+work in the other three, where they are deprecated.
 
 A driver on its own leaves your camera controls and your client alone.
 
@@ -424,7 +446,7 @@ const replay = await replaySession({
 
 The Babylon, three, and PlayCanvas drivers re-apply Tier-1 root transforms **and** Tier-2 skeleton bones
 (matching each bone by name on the node's skeleton). The `babylon-lite` driver drives the Tier-1 root
-and passes bone samples to its `onNodeTransform` callback only. Unknown `nodeId` / `boneId` are skipped without error
+and passes samples of bones and of an actor's children to `onEvent` only. Unknown `nodeId` / `boneId` are skipped without error
 (forward/back-compatible).
 
 ### Rigid subtree reconstruction

@@ -1187,14 +1187,14 @@ npm install @uptimizr/replay
 
 #### In one call (`replaySession`)
 
-For Babylon.js and three.js. It loads a session, plays it, and follows it while it is live (ADR 0058):
+For Babylon.js, three.js and Babylon Lite. It loads a session, plays it, and follows it while it is live (ADR 0058):
 
 ```ts
-import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /babylon-lite
 
 const replay = await replaySession({
   scene,
-  camera, // Babylon.js: optional, the default is the camera the scene renders with
+  camera, // Babylon.js and Babylon Lite: optional, the default is the camera the scene renders with
   renderer, // three.js only
   controls, // three.js only: your OrbitControls or similar, if any
   source: { endpoint, sessionId, getToken }, // your backend mints a token for this session
@@ -1214,9 +1214,12 @@ replay.dispose(); // the scene is as it was before
 
 - **The camera belongs to the replay until `dispose()`.** In Babylon.js its controls, behaviors and
   locked target are off. In three.js the `controls` you pass are off, and their `update()` does nothing.
+  In Babylon Lite the camera ignores its controls and your code, and has no parent meanwhile. That works with an
+  `ArcRotateCamera` and a `FreeCamera`; other cameras stay still, with a warning.
   `dispose()` restores them and the view your user had, including the field of view.
 - **Your own code** must not move the camera meanwhile, and must keep rendering. If you render on demand,
-  use `replay.on("progress", render)`. The camera must not have a parent that moves. Actors passed
+  use `replay.on("progress", render)`. The camera must not have a parent that moves.
+  Babylon Lite takes care of both the camera's movement and its parent. Actors passed
   in `nodes` stay where the replay left them.
 - **`onError`** means that following failed for good, as in `createReplaySession`. An error that was recorded
   in the session is a `runtime_error` in `onEvent`.
@@ -1251,9 +1254,9 @@ player.play();
 A driver on its own leaves your camera controls and your client alone. You can use the player's controls in
 any callback. `pause()` stops the playback at the event that called it, but doesn't cut a seek short.
 
-The Babylon.js and three.js drivers call `onEvent`. The positional callbacks `onPointer`,
+The Babylon.js, three.js and Babylon Lite drivers call `onEvent`. The positional callbacks `onPointer`,
 `onMeshInteraction`, `onNodeTransform`, `onCustom`, `onInputAction`, `onLifecycle` and `onError` still work
-there, but are deprecated. The PlayCanvas and Babylon Lite drivers have only those.
+there, but are deprecated. The PlayCanvas driver has only those.
 
 The player can also follow a session that is **still being recorded** (ADR 0058). Pass `live: true` and
 hand it new events with `append()`:
@@ -1279,7 +1282,7 @@ driver. The Babylon, three, and PlayCanvas drivers
 re-apply Tier-1 root transforms **and** Tier-2 skeleton bones (finding each bone
 by name on the node's skeleton — three's `SkinnedMesh.skeleton.bones`, PlayCanvas'
 `skinInstance.bones`). The `babylon-lite` driver drives the Tier-1 root and
-passes bone samples to its `onNodeTransform` callback only (no named-bone API):
+passes samples of bones and of an actor's children to `onEvent` only (no named-bone API):
 
 ```ts
 const driver = createBabylonReplayDriver({
@@ -1306,10 +1309,10 @@ const driver = createThreeReplayDriver({
 
 The same `fetchSessionEvents` + `ReplayPlayer` drive it; only the driver differs.
 
-PlayCanvas and Babylon Lite follow the same shape, with `camera` required:
+PlayCanvas and Babylon Lite follow the same shape:
 `createPlayCanvasReplayDriver({ camera: cameraEntity, … })` from
 `@uptimizr/replay/playcanvas`, and `createBabylonLiteReplayDriver({ camera, … })` from
-`@uptimizr/replay/babylon-lite` (Lite's `ArcRotateCamera`).
+`@uptimizr/replay/babylon-lite` (Lite's `ArcRotateCamera` or `FreeCamera`).
 
 `fetchSessionEventsStream` takes the same options as `fetchSessionEvents` (plus
 `onMalformedLine(count)`) and yields events as they arrive, over NDJSON when the
@@ -1587,12 +1590,13 @@ For a no-bundler page, the package also ships an ESM build
 
 ### Marks over the scene (`@uptimizr/overlay`)
 
-`@uptimizr/overlay` draws dots, ripples, labels and heat on a transparent 2D canvas over a Babylon.js or
-three.js scene (ADR 0058). The marks stay on their world position, and the scene isn't changed:
+`@uptimizr/overlay` draws dots, ripples, labels and heat on a transparent 2D canvas over a Babylon.js,
+three.js or Babylon Lite scene (ADR 0058). The marks stay on their world position, and the scene isn't changed:
 
 ```ts
 import { createRippleLayer, createScreenOverlay } from "@uptimizr/overlay";
-import { createThreeProjector } from "@uptimizr/overlay/three"; // or createBabylonProjector from /babylon
+import { createThreeProjector } from "@uptimizr/overlay/three";
+// or createBabylonProjector from /babylon, createBabylonLiteProjector from /babylon-lite
 
 const projector = createThreeProjector({ scene, camera, renderer });
 const overlay = createScreenOverlay(projector);
