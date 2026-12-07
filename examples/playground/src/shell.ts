@@ -826,7 +826,8 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
     const replayButton = requireElement("replayButton", HTMLButtonElement);
     const replayInput = requireElement("replayInput", HTMLInputElement);
     const replayLive = requireElement("replayLive", HTMLInputElement);
-    setHidden("replayLiveLine", !withOverlay);
+    // The in-browser demo has no collector URL, and its collector has no live routes.
+    setHidden("replayLiveLine", !withOverlay || !COLLECTOR_URL);
     const replayFromInput = (): void =>
       void replaySession(replayInput.value.trim(), replayLive.checked);
     replayButton.addEventListener("click", replayFromInput);
