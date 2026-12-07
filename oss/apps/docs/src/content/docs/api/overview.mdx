@@ -1,7 +1,7 @@
 ---
 title: HTTP API — overview & auth
 description: How to authenticate against the collector's ingestion and query API, and the shared parameters.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-07
 ---
 
 The collector exposes one **ingestion** endpoint and a set of **read** endpoints. Read requests
@@ -45,6 +45,22 @@ npx -p @uptimizr/collector-server uptimizr new-key <projectId> \
   body names the missing permission (`api key not permitted to read raw session data`, …).
 - `query:raw` is honoured only when the collector also runs with `ENABLE_RAW_SESSION_RETENTION`;
   both halves are required, and either one missing is a `403`.
+
+### Refusal codes
+
+A `401` or `403` body has an `error` for people and a `code` for your code to branch on:
+
+| `code`               | Status | Meaning                                                              |
+| -------------------- | ------ | -------------------------------------------------------------------- |
+| `unauthorized`       | `401`  | No API key or token, or an unknown key.                              |
+| `token_invalid`      | `401`  | The token is malformed or not signed by this collector.              |
+| `token_expired`      | `401`  | The token has expired. Get a new one.                                |
+| `token_scope`        | `403`  | The token was minted for one session, and this isn't it.             |
+| `missing_capability` | `403`  | The key lacks the capability the route needs, such as `query:raw`.   |
+| `retention_off`      | `403`  | The collector runs without `ENABLE_RAW_SESSION_RETENTION`.           |
+
+To let a browser read one session without an API key, see
+[Replay in a browser, safely](/docs/guides/replay/security/).
 
 ### `GET /api/v1/whoami`
 

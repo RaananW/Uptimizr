@@ -265,7 +265,8 @@ Live endpoints:
 - `POST /api/v1/live/token` — exchange a query API key for a short-lived live
   token. The key's capability set is carried inside the signed token, so the
   per-session follow can enforce `query:raw` without a header `EventSource`
-  cannot send.
+  cannot send. With `{ "sessionId": "…" }` (needs `query:raw`), the token reads
+  that one session only, so a backend can give it to a browser.
 - `GET /api/v1/live/presence`, `/live/stream`, `/live/sessions/:id` — SSE streams
   authenticated with `?token=...`; the per-session follow is gated by
   `ENABLE_RAW_SESSION_RETENTION` **and** `query:raw`, exactly like the replay

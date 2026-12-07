@@ -263,9 +263,10 @@ describe("GET /api/v1/openapi.json", () => {
         "/api/v1/live/sessions/{id}",
       ]) {
         const operation = paths[path]!.get!;
-        expect(operation.security, path).toEqual([]);
+        // The token travels in the URL or as a bearer header, so neither is required.
+        expect(operation.security, path).toEqual([{}, { liveToken: [] }]);
         const token = operation.parameters?.find((p) => p.name === "token");
-        expect(token, path).toMatchObject({ in: "query", required: true });
+        expect(token, path).toMatchObject({ in: "query", required: false });
         expect(String((token as { description?: string }).description), path).toContain(
           "/api/v1/live/token",
         );

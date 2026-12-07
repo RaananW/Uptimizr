@@ -107,6 +107,7 @@ export default defineConfig({
                 "guides/performance",
                 "guides/replay",
                 "guides/replay/live",
+                "guides/replay/security",
                 "guides/overlays",
                 "guides/custom-panels",
               ],
@@ -231,6 +232,7 @@ export default defineConfig({
           items: [
             { label: "Session replay", slug: "guides/replay" },
             { label: "Follow a live session", slug: "guides/replay/live" },
+            { label: "Replay in a browser, safely", slug: "guides/replay/security" },
             { label: "In-scene heatmap overlays", slug: "guides/overlays" },
             { label: "Custom dashboard panels", slug: "guides/custom-panels" },
           ],

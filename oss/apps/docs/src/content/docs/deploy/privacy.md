@@ -1,7 +1,7 @@
 ---
 title: Privacy & configuration
 description: Uptimizr's privacy model and the configuration that controls raw session access, event retention, CORS, and opt-in capture.
-lastUpdated: 2026-12-06
+lastUpdated: 2026-12-07
 ---
 
 Uptimizr is privacy-first by architecture: the responsible default is the easy default.
@@ -65,6 +65,11 @@ key could read the raw stream. Existing keys keep working for every aggregate en
 drives replay or live-follow must be re-minted with
 `uptimizr new-key <projectId> --capabilities query,query:raw`.
 :::
+
+A backend holding a `query:raw` key can also mint a short-lived token that reads **one** session, and
+give it to a browser. The token can't read any other session or the project's aggregates. The mint is
+recorded in the [audit trail](#agent-activity-is-audited) with its session id; the reads made with it
+are not. See [Replay in a browser, safely](/docs/guides/replay/security/).
 
 ### What a session narrative shows
 

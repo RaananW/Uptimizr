@@ -69,7 +69,7 @@ import {
   type QueryTier,
 } from "@uptimizr/metrics";
 import type { CollectorStore } from "../store.js";
-import { requireCapability } from "../auth.js";
+import { refuse, requireCapability } from "../auth.js";
 import { computeSpatialCellSize, isRegionError, resolveRegionFilter } from "./query.js";
 
 interface Options {
@@ -378,7 +378,7 @@ async function runQuery(
   }
 
   const projectId = request.resolvedKey?.projectId;
-  if (projectId == null) return reply.code(401).send({ error: "missing or unknown API key" });
+  if (projectId == null) return refuse(reply, 401, "unauthorized", "missing or unknown API key");
 
   const resolved = await resolveQuery(store, projectId, query);
   if ("error" in resolved) return reply.code(400).send({ error: resolved.error });
