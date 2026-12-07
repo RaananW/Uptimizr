@@ -85,13 +85,13 @@ on a mesh, or leaves one, is always resolved. Each episode is timed from the mov
 
 ## Lite-specific options
 
-| Option           | Accepted by                   | Default          | Effect                                                                                   |
-| ---------------- | ----------------------------- | ---------------- | ---------------------------------------------------------------------------------------- |
-| `pickPixelRatio` | `trackScene`, `liteCollector` | `1`              | Multiplies CSS-pixel pointer coordinates before picking. Pass `window.devicePixelRatio`. |
-| `picker`         | `trackScene`, `liteCollector` | GPU picker       | Override the async probe, a `LitePickProbe`.                                             |
-| `graphics`       | `trackScene`                  | sync baseline    | Pre-resolved `Graphics` block, e.g. `await readGraphicsAsync()`.                         |
-| `connector`      | `trackScene`                  | `babylon-lite`   | Override the provenance `{ name?, version? }`.                                           |
-| `frameHook`      | `liteCollector`               | `onBeforeRender` | Override the per-frame hook registration, `(scene, cb) => void`.                         |
+| Option           | Accepted by                   | Default          | Effect                                                                                  |
+| ---------------- | ----------------------------- | ---------------- | --------------------------------------------------------------------------------------- |
+| `pickPixelRatio` | `trackScene`, `liteCollector` | `1`              | Multiplies the CSS-pixel coordinates given to your own `picker`. No effect without one. |
+| `picker`         | `trackScene`, `liteCollector` | GPU picker       | Override the async probe, a `LitePickProbe`.                                            |
+| `graphics`       | `trackScene`                  | sync baseline    | Pre-resolved `Graphics` block, e.g. `await readGraphicsAsync()`.                        |
+| `connector`      | `trackScene`                  | `babylon-lite`   | Override the provenance `{ name?, version? }`.                                          |
+| `frameHook`      | `liteCollector`               | `onBeforeRender` | Override the per-frame hook registration, `(scene, cb) => void`.                        |
 
 `createScenePicker(scene)` returns the default `LitePickProbe`: `pick(pixelX, pixelY)` resolves to
 `{ point, mesh }` or `undefined`, and `dispose()` releases the GPU picker.

@@ -585,11 +585,9 @@ export interface LiteCollectorOptions {
    */
   frameHook?: (scene: SceneContext, cb: (deltaMs: number) => void) => void;
   /**
-   * Multiply CSS-pixel pointer coordinates by this factor before handing them to
-   * the GPU picker. Lite's swapchain backing store defaults to
-   * `devicePixelRatio`-scaled, so pass `window.devicePixelRatio` when the host
-   * renders at native resolution. Default `1` (CSS pixels), which is correct when
-   * the surface's `maxDevicePixelRatio` is `1`.
+   * Multiply the CSS-pixel coordinates given to your own {@link picker} by this factor, for
+   * example `window.devicePixelRatio` if it works in canvas pixels. Default `1`. Without a
+   * `picker` it has no effect: Lite's GPU picker takes CSS pixels at any resolution.
    */
   pickPixelRatio?: number;
 }
@@ -632,8 +630,9 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
     perfFpsThreshold = 1,
     capture = {},
     sampling = {},
-    pickPixelRatio = 1,
   } = options;
+  // Lite converts CSS pixels itself, so scaling them for its own picker would pick somewhere else.
+  const pickPixelRatio = options.picker ? (options.pickPixelRatio ?? 1) : 1;
   // Resolve each continuous channel's cadence (ADR 0012). An explicit `sampling`
   // entry wins; otherwise we fall back to the legacy ms knob.
   const cameraCadence = resolveCadence(sampling.camera, sampleCameraMs);
@@ -1025,8 +1024,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         return [clamp01((ev.clientX - rect.left) / w), clamp01((ev.clientY - rect.top) / h)];
       };
 
-      // Pixel coordinates on the canvas for the GPU picker. CSS pixels by default;
-      // scaled by `pickPixelRatio` when the swapchain is DPR-scaled.
+      // Coordinates on the canvas for the picker, in CSS pixels unless a custom one wants others.
       const pixelOf = (ev: PointerEventView): [number, number] => {
         const rect = rectOf();
         return [
