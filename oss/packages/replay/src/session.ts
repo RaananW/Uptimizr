@@ -11,6 +11,7 @@ import { createCollectorSource } from "./source/collectorSource.js";
 import { unlessAborted } from "./source/follow.js";
 import type { CollectorSourceOptions, LiveStatus, ReplaySource } from "./source/types.js";
 import type { ReplayController, ReplayDriver } from "./types.js";
+import { createFrameReader } from "./worldFrame.js";
 
 export interface ReplaySessionOptions {
   /** Applies the events to your scene. The session disposes it. */
@@ -70,6 +71,11 @@ export interface ReplaySession extends ReplayController {
 }
 
 const LOG_PREFIX = "[UptimizrReplay]";
+
+/** The default {@link ReplaySessionOptions.onWarning}. */
+export function warnInConsole(message: string): void {
+  console.warn(`${LOG_PREFIX} ${message}`);
+}
 
 interface Loaded {
   events: AnyEvent[];
@@ -140,8 +146,14 @@ function warningsFor({ events, live, liveError }: Loaded): string[] {
  * refused. Everything is cleaned up by then, the same way `dispose()` does it.
  */
 export async function createReplaySession(options: ReplaySessionOptions): Promise<ReplaySession> {
-  const { driver, client, projector, signal, live = false } = options;
-  const warn = options.onWarning ?? ((message: string) => console.warn(`${LOG_PREFIX} ${message}`));
+  const {
+    driver,
+    client,
+    projector,
+    signal,
+    live = false,
+    onWarning: warn = warnInConsole,
+  } = options;
 
   let disposed = false;
   let status: LiveStatus = "idle";
@@ -187,16 +199,19 @@ export async function createReplaySession(options: ReplaySessionOptions): Promis
     signal?.throwIfAborted();
 
     let overlay: ReplayOverlay | undefined;
+    const read = createFrameReader();
     const player = new ReplayPlayer(
       loaded.events,
       {
         reset() {
+          read.reset();
           driver.reset();
           overlay?.reset();
         },
-        apply(event) {
+        apply(recorded) {
           // A callback in the middle of a step may have disposed the session.
           if (disposed) return;
+          const event = read(recorded);
           driver.apply(event);
           overlay?.apply(event);
         },

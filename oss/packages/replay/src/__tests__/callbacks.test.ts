@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
 import { createBabylonReplayDriver } from "../drivers/babylon.js";
-import { notifyHost, type ReplayCallbackOptions } from "../drivers/callbacks.js";
+import type { ReplayCallbackOptions } from "../drivers/callbacks.js";
 import { createThreeReplayDriver } from "../drivers/three.js";
 
 const at = (ts: number, type: string, fields = {}): AnyEvent =>
@@ -31,6 +31,7 @@ const events: AnyEvent[] = [
   at(14, "context_restored"),
   at(15, "runtime_error", { kind: "error", message: "m", source: "a.js", lineno: 1, colno: 2 }),
   at(16, "camera_gesture", { kind: "orbit" }),
+  at(17, "camera_sample", { position: [1, 2, 3], direction: [0, 0, 1] }),
 ];
 
 /** Every positional callback, writing its arguments to one list. */
@@ -54,35 +55,52 @@ function record(): { calls: unknown[]; callbacks: Omit<ReplayCallbackOptions, "o
   };
 }
 
-describe("notifyHost", () => {
+describe("the drivers' callbacks", () => {
+  const drivers = {
+    three: (options: ReplayCallbackOptions) =>
+      createThreeReplayDriver({ scene: {}, camera: undefined as never, ...options }),
+    Babylon: (options: ReplayCallbackOptions) =>
+      createBabylonReplayDriver({ scene: {} as never, ...options }),
+  };
+
   it.each([
-    [
-      "three",
-      "right",
-      (callbacks: ReplayCallbackOptions) =>
-        createThreeReplayDriver({ scene: {}, camera: {} as never, ...callbacks }),
-    ],
-    [
-      "Babylon",
-      "left",
-      (callbacks: ReplayCallbackOptions) =>
-        createBabylonReplayDriver({ scene: {} as never, ...callbacks }),
-    ],
-  ] as const)("calls the positional callbacks exactly as the %s driver does", (_, side, create) => {
-    const today = record();
-    const driver = create(today.callbacks);
+    ["three", [1, 2, -3], [-0.1, -0.2, 0.3, 0.9]],
+    ["Babylon", [1, 2, 3], [0.1, 0.2, 0.3, 0.9]],
+  ] as const)("calls the positional ones in the frame of %s", (engine, point, rotation) => {
+    const { calls, callbacks } = record();
+    const driver = drivers[engine](callbacks);
     for (const e of events) driver.apply(e);
 
-    const shared = record();
-    for (const e of events) notifyHost(shared.callbacks, e, side);
-    expect(shared.calls).toEqual(today.calls);
-    expect(shared.calls).toHaveLength(events.length - 1); // none for camera_gesture
+    const child = { boneId: undefined, childPath: "a/b", position: point, rotation };
+    const key = { action: "jump", code: "Space", button: undefined, pressed: true };
+    const error = { kind: "error", message: "m", source: "a.js", lineno: 1, colno: 2 };
+    expect(calls).toEqual([
+      ["onPointer", [0.1, 0.2], point, "door", "pointer_move"],
+      ["onPointer", [0.1, 0.2], point, "door", "pointer_click"],
+      ["onPointer", [0.1, 0.2], undefined, undefined, "pointer_down"],
+      ["onPointer", undefined, point, undefined, "pointer_up"],
+      ["onMeshInteraction", "door", "pick", point],
+      ["onMeshInteraction", "door", "hover", undefined],
+      ["onNodeTransform", "n", { ...child, scale: [1, 1, 2] }, 7],
+      ["onCustom", "buy", { n: 1 }, 8],
+      ["onInputAction", { ...key, source: "keyboard" }, 9],
+      ["onLifecycle", { type: "viewport_resize", width: 10, height: 20, dpr: 2 }, 10],
+      ["onLifecycle", { type: "visibility_change", state: "hidden" }, 11],
+      ["onLifecycle", { type: "focus_change", focused: false }, 12],
+      ["onLifecycle", { type: "context_lost" }, 13],
+      ["onLifecycle", { type: "context_restored" }, 14],
+      ["onError", { ...error, stack: undefined }, 15],
+    ]);
   });
 
-  it("hands onEvent the recorded event, of every type and in the canonical frame", () => {
-    const onEvent = vi.fn();
-    for (const e of events) notifyHost({ onEvent }, e, "right");
-    expect(onEvent.mock.calls.map(([e]) => e)).toEqual(events);
-    expect(onEvent.mock.calls[0]![0]).toBe(events[0]);
-  });
+  it.each(["three", "Babylon"] as const)(
+    "hands onEvent of %s the recorded event, also without a camera",
+    (engine) => {
+      const onEvent = vi.fn();
+      const driver = drivers[engine]({ onEvent });
+      for (const e of events) driver.apply(e);
+      expect(onEvent).toHaveBeenCalledTimes(events.length);
+      events.forEach((e, i) => expect(onEvent.mock.calls[i]![0]).toBe(e));
+    },
+  );
 });

@@ -9,6 +9,7 @@
 export { createReplaySession } from "./session.js";
 export type { ReplaySession, ReplaySessionOptions } from "./session.js";
 export type { ReplayOverlayOptions } from "./overlay/replayOverlay.js";
+export type { ReplayCallbackOptions } from "./drivers/callbacks.js";
 export { ReplayPlayer } from "./player.js";
 export { fetchSessionEvents, fetchSessionEventsStream } from "./fetchSession.js";
 export type { FetchSessionOptions, StreamSessionOptions } from "./fetchSession.js";
