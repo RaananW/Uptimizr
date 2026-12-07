@@ -52,7 +52,7 @@ oss/packages/schema         @uptimizr/schema     (Zod contracts + types) — bui
 oss/packages/sdk-core       @uptimizr/sdk-core   (session, batch, beacon, cookieless)
 oss/packages/replay         @uptimizr/replay     (re-drive a session in the user's scene)
 oss/packages/heatmap        @uptimizr/heatmap    (in-scene heatmap overlays)
-oss/packages/overlay        @uptimizr/overlay    (PRIVATE until first published — 2D marks over the scene canvas)
+oss/packages/overlay        @uptimizr/overlay    (2D marks over the scene canvas)
 oss/packages/react          @uptimizr/react      (embeddable panel catalog + CollectorApi)
 oss/packages/create-uptimizr create-uptimizr     (self-host scaffolder)
 

@@ -21,6 +21,7 @@ to be extractable into a standalone repository.
 - [`packages/replay`](./packages/replay) — `@uptimizr/replay`: re-drive a session in the user's own scene.
 - [`packages/react`](./packages/react) — `@uptimizr/react`: embeddable React analytics panels and shared collector client.
 - [`packages/heatmap`](./packages/heatmap) — `@uptimizr/heatmap`: framework-agnostic 3D heatmap overlay core.
+- [`packages/overlay`](./packages/overlay) — `@uptimizr/overlay`: dots, ripples, labels and heat on a 2D canvas over the scene.
 - [`packages/metrics`](./packages/metrics) — `@uptimizr/metrics`: semantic metric registry, the source of the agent tool catalog, OpenAPI and docs tables.
 - [`packages/agent-core`](./packages/agent-core) — `@uptimizr/agent-core`: generated read-tool catalog, LLM provider adapters and agent loop.
 - [`packages/mcp`](./packages/mcp) — `@uptimizr/mcp`: MCP server over the collector query API; events are read-only.

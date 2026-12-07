@@ -1,7 +1,6 @@
 {
   "name": "@uptimizr/overlay",
   "version": "0.1.0",
-  "private": true,
   "description": "Transparent 2D canvas over a 3D scene: dots, ripples, labels and heat at world positions. Engine-free core with Babylon.js and three.js projectors.",
   "keywords": [
     "uptimizr",
@@ -22,7 +21,7 @@
   "bugs": {
     "url": "https://github.com/RaananW/Uptimizr/issues"
   },
-  "homepage": "https://github.com/RaananW/Uptimizr/tree/main/oss/packages/overlay",
+  "homepage": "https://www.uptimizr.com/docs/guides/screen-overlay/",
   "author": "Raanan Weber (https://github.com/RaananW)",
   "publishConfig": {
     "access": "public"
