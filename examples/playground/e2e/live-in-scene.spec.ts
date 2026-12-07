@@ -2,7 +2,7 @@ import { chromium, expect, test, type Page } from "@playwright/test";
 
 import type { CameraView, PlaygroundTestControl } from "../src/engine.js";
 import { PLAYGROUND_URL } from "./constants.js";
-import { bootEngine, matchProject, readSessionEvents } from "./helpers/capture.js";
+import { bootEngine, limitFrames, matchProject, readSessionEvents } from "./helpers/capture.js";
 
 /**
  * Follow a visitor live in one's own scene, with `replaySession` from
@@ -112,6 +112,7 @@ for (const engine of ["babylon", "three", "playcanvas", "babylon-lite"] as const
     const browser = await chromium.launch(launchOptions);
     try {
       const follower = await browser.newPage({ viewport: visitor.viewportSize() });
+      await limitFrames(follower, engine);
       await follower.addInitScript(recordRipples);
       const loaded = follower.waitForRequest((r) => r.url().includes(`/sessions/${sessionId}/`));
       // The session must be stored before anyone can open it.

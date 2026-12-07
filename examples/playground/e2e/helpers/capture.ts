@@ -56,7 +56,7 @@ export async function enableAllCapture(page: Page, engineId: string): Promise<vo
 /**
  * For specs that run in both Playwright projects. Babylon Lite needs WebGPU, so it runs only in
  * `chromium-webgpu`, and the other engines only in `chromium`. WebGPU renders in software there, so Lite gets a
- * smaller page and twice the time. Call it after `test.setTimeout()`.
+ * smaller page, fewer frames and twice the time. Call it after `test.setTimeout()`.
  */
 export async function matchProject(page: Page, engineId: string): Promise<void> {
   const { project, timeout } = test.info();
@@ -68,6 +68,39 @@ export async function matchProject(page: Page, engineId: string): Promise<void> 
   if (!isLite) return;
   test.setTimeout(2 * timeout);
   await page.setViewportSize({ width: 800, height: 600 });
+  await limitFrames(page, engineId);
+}
+
+/**
+ * Caps a Babylon Lite page at 20 frames per second. Software rendering takes every core it gets, and on a CI
+ * runner that leaves the collector and the dev server without any: a request then takes up to a minute.
+ * Call it before the page loads.
+ */
+export async function limitFrames(page: Page, engineId: string): Promise<void> {
+  if (engineId !== "babylon-lite") return;
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    const frames = new Map<number, number>(); // by timer, the frame it has asked for
+    window.requestAnimationFrame = (callback) => {
+      const id = window.setTimeout(() => {
+        frames.set(
+          id,
+          request((now) => {
+            frames.delete(id);
+            callback(now);
+          }),
+        );
+      }, 50);
+      return id;
+    };
+    const cancel = window.cancelAnimationFrame.bind(window);
+    window.cancelAnimationFrame = (id) => {
+      window.clearTimeout(id);
+      const frame = frames.get(id);
+      if (frame !== undefined) cancel(frame);
+      frames.delete(id);
+    };
+  });
 }
 
 /** Boot the playground for an engine and return its stamped session id. */
