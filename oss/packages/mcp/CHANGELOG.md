@@ -1,5 +1,14 @@
 # @uptimizr/mcp
 
+## 1.2.5
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/agent-core@1.3.1
+  - @uptimizr/metrics@0.2.3
+
 ## 1.2.4
 
 ### Patch Changes

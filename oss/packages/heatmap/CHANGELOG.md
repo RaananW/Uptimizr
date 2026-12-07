@@ -1,5 +1,12 @@
 # @uptimizr/heatmap
 
+## 1.0.4
+
+### Patch Changes
+
+- 1a3976f: Draw overlays correctly in right-handed Babylon scenes (`useRightHandedSystem = true`). `showWorldHeatmap`, `showGazeDome`, `showGazeSkydome` and `createBabylonHeatmapDriver` now convert the collector's left-handed data back to the scene's frame. Update together with `@uptimizr/babylon`: data that older versions recorded in a right-handed scene appears mirrored. `showGazeSkydome` also painted the heat in the wrong direction in every scene, upside down and mirrored; it now matches `showGazeDome`.
+- 1a3976f: Fix Babylon overlays that were missing or white. `showGazeDome` and `showWorldHeatmap` disappeared whenever the world origin was outside the camera's view, and `showGazeSkydome` was washed out to white instead of showing the heat colors.
+
 ## 1.0.3
 
 ### Patch Changes

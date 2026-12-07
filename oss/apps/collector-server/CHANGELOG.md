@@ -1,5 +1,30 @@
 # @uptimizr/collector-server
 
+## 2.5.0
+
+### Minor Changes
+
+- cb9d168: Add tokens that read a single session. `POST /api/v1/live/token` with `{ "sessionId": "…" }` returns a short-lived token that a backend can give to a browser, so a page can replay or follow that session without an API key. It reads the session's events, its live tail and its own presence, and nothing else. The live routes now also accept tokens as `Authorization: Bearer`.
+
+  A token request with a JSON body must name a `sessionId`: `{}` is now a 400. Send no body for a project token.
+
+  Live streams no longer buffer without limit for a client that stopped reading.
+
+  401 and 403 responses also have a machine-readable `code`, such as `token_expired` or `retention_off`, next to the unchanged `error` text.
+
+### Patch Changes
+
+- c842371: Gate full events on `GET /api/v1/live/stream`. The stream sent complete events, including page URLs, visitor hashes and custom properties, to any key with the `query` capability, even with `ENABLE_RAW_SESSION_RETENTION` off. Full events now need that flag and a key holding `query:raw`, like every other raw read. Other readers get each event's `type`, `sessionId`, `ts` and `sceneId`, which is all the dashboard's live feed uses. Custom panels or clients that read other fields from the stream need both.
+- Updated dependencies [1a3976f]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/agent-core@1.3.1
+  - @uptimizr/db@2.2.2
+  - @uptimizr/db-clickhouse@2.2.2
+  - @uptimizr/db-mssql@2.2.2
+  - @uptimizr/db-postgres@2.2.2
+  - @uptimizr/mcp@1.2.5
+  - @uptimizr/metrics@0.2.3
+
 ## 2.4.2
 
 ### Patch Changes

@@ -1,5 +1,33 @@
 # @uptimizr/example-playground
 
+## 0.0.15
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+- Updated dependencies [1a3976f]
+- Updated dependencies [1a3976f]
+- Updated dependencies [04b1ca0]
+- Updated dependencies [db10263]
+- Updated dependencies [87139a7]
+- Updated dependencies [55ed00b]
+- Updated dependencies [0af5a86]
+- Updated dependencies [04b1ca0]
+- Updated dependencies [fe272ed]
+- Updated dependencies [1a3976f]
+  - @uptimizr/babylon@1.2.0
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/heatmap@1.0.4
+  - @uptimizr/replay@1.2.0
+  - @uptimizr/sdk-core@1.3.0
+  - @uptimizr/babylon-lite@1.0.13
+  - @uptimizr/three@1.1.0
+  - @uptimizr/godot@0.3.6
+  - @uptimizr/aframe@1.0.13
+  - @uptimizr/playcanvas@1.0.12
+  - @uptimizr/r3f@1.0.13
+  - @uptimizr/unity@0.3.6
+
 ## 0.0.14
 
 ### Patch Changes

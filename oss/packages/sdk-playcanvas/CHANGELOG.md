@@ -1,5 +1,14 @@
 # @uptimizr/playcanvas
 
+## 1.0.12
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+- Updated dependencies [fe272ed]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/sdk-core@1.3.0
+
 ## 1.0.11
 
 ### Patch Changes

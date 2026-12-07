@@ -1,5 +1,33 @@
 # @uptimizr/react
 
+## 1.6.1
+
+### Patch Changes
+
+- 55ed00b: The session replay panel follows a live session with `ReplayPlayer` and the live source of `@uptimizr/replay` instead of its own copies, which fixes several gaps:
+
+  - Events are no longer lost when more than 200 arrive before the live connection opens or while it is down, or when SDK batches arrive out of order.
+  - "Resume live" returns to the newest event. It used to return to where you had left it.
+  - The scrubber and the event timeline keep the same scale while you review a live session, and the timeline shows every event of a batch at once.
+  - The playhead no longer runs ahead after the dashboard was in a background tab.
+
+  `CollectorApi.liveSession` and `useSessionTail` work as before, with three additions. When a reconnection would leave a gap, they deliver the whole session after `onReset`. They close the connection and report `idle` when the session has ended. Events that don't match the schema are skipped.
+
+- Updated dependencies [1a3976f]
+- Updated dependencies [1a3976f]
+- Updated dependencies [1a3976f]
+- Updated dependencies [04b1ca0]
+- Updated dependencies [db10263]
+- Updated dependencies [87139a7]
+- Updated dependencies [55ed00b]
+- Updated dependencies [0af5a86]
+- Updated dependencies [04b1ca0]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/heatmap@1.0.4
+  - @uptimizr/replay@1.2.0
+  - @uptimizr/agent-core@1.3.1
+  - @uptimizr/metrics@0.2.3
+
 ## 1.6.0
 
 ### Minor Changes

@@ -1,5 +1,13 @@
 # @uptimizr/agent-core
 
+## 1.3.1
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/metrics@0.2.3
+
 ## 1.3.0
 
 ### Minor Changes
