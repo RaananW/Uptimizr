@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 
 /**
  * World coordinate-frame primitives shared by `session_start` (connector

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import type { AnyEvent } from "@uptimizr/schema";
 import { ReplayAccessError } from "../errors.js";
 import { readSessionResponse } from "../fetchSession.js";

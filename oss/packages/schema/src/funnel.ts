@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { EVENT_TYPES } from "./constants.js";
 import { LIMITS } from "./limits.js";
 

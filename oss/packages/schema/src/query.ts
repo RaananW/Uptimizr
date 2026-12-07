@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { aabbSchema } from "./sceneProxy.js";
 import { epochMsSchema, sceneIdSchema } from "./primitives.js";
 import { regionIdSchema } from "./sceneRegion.js";
