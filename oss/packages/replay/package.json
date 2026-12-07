@@ -32,6 +32,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./controls": {
+      "types": "./dist/controls/index.d.ts",
+      "import": "./dist/controls/index.js"
+    },
     "./babylon": {
       "types": "./dist/drivers/babylon.d.ts",
       "import": "./dist/drivers/babylon.js"

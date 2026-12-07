@@ -39,6 +39,8 @@ PlayCanvas: `createPlayCanvasProjector({ app, camera })` from `@uptimizr/overlay
   engines stay optional peer dependencies.
 - A projector leaves the host's scene as it found it after `dispose()`.
 - `project()` runs for every heat point on every redraw: no DOM reads and no extra allocations there.
+- The default color ramp lives here, and `@uptimizr/heatmap` re-exports it: a change to it changes every
+  heatmap.
 - `isDirty()` must not change state, and must stay `true` until the draw that removes the last mark.
 - A new projector shares `src/projectors/view.ts` and joins the test that puts one canonical point on
   the same pixel in every engine.

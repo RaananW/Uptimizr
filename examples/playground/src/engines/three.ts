@@ -1,6 +1,6 @@
 // three.js engine module: builds the demo scene, starts the `@uptimizr/three`
-// connector, and exposes replay + scene-proxy glue. No in-scene heatmap (there is
-// no three heatmap adapter yet). The shared shell owns the surrounding UI.
+// connector, and exposes replay, projector + scene-proxy glue. No voxel heatmap inside
+// the scene (there is no three adapter for it yet). The shared shell owns the surrounding UI.
 
 import {
   BoxGeometry,
@@ -22,6 +22,7 @@ import type { Object3D } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { createClickGuard } from "@uptimizr/sdk-core";
+import { createThreeProjector } from "@uptimizr/overlay/three";
 import type { ThreeReplayControls } from "@uptimizr/replay/three";
 import { scanSceneProxy, trackScene } from "@uptimizr/three";
 
@@ -388,6 +389,7 @@ export function createThreeEngineModule(options: ThreeEngineOptions): EngineModu
       }),
       replaySession: (request) =>
         replaySession({ ...request, scene, camera, renderer, controls: setup.controls }),
+      createProjector: () => createThreeProjector({ scene, camera, renderer }),
       async registerSceneProxy(sceneId) {
         const proxy = scanSceneProxy(scene, { sceneId });
         await putProxy(sceneId, proxy);

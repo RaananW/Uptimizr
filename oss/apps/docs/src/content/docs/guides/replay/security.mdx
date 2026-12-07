@@ -62,6 +62,10 @@ for await (const event of source.backfill()) events.push(event);
 new ReplayPlayer(events, driver).play();
 ```
 
+[`replaySession`](/docs/guides/replay/#load-play-and-follow-in-one-call) takes the same options as its
+`source`, and `replayInScene` in the [script-tag build](/docs/guides/replay/#option-b--script-tag) takes
+`getToken` in place of `apiKey`.
+
 To keep watching while the session is live, see [Follow a live session](/docs/guides/replay/live/). Without
 the package, send `Authorization: Bearer <token>` to the routes below.
 

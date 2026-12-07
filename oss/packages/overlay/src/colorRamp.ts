@@ -1,6 +1,6 @@
 /**
  * Maps an intensity from 0 (coldest) to 1 (hottest) to an RGB triple, each channel from 0 to 1.
- * The same type and default ramp as `@uptimizr/heatmap`.
+ * `@uptimizr/heatmap` uses the same type and default ramp.
  */
 export type ColorRamp = (t: number) => readonly [r: number, g: number, b: number];
 

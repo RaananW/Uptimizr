@@ -7,7 +7,7 @@
  */
 
 export { createReplaySession } from "./session.js";
-export type { ReplaySession, ReplaySessionOptions } from "./session.js";
+export type { ReplaySession, ReplaySessionEventMap, ReplaySessionOptions } from "./session.js";
 export type { ReplayOverlayOptions } from "./overlay/replayOverlay.js";
 export type { ReplayCallbackOptions } from "./drivers/callbacks.js";
 export { ReplayPlayer } from "./player.js";
@@ -20,6 +20,7 @@ export type {
   ReplayHandle,
   ReplayMode,
   ReplayOptions,
+  ReplayTimeline,
   PlayerEnv,
 } from "./types.js";
 export { reconstructRigidSubtree } from "./reconstruct.js";

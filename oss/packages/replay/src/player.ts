@@ -7,6 +7,7 @@ import type {
   ReplayEventMap,
   ReplayMode,
   ReplayOptions,
+  ReplayTimeline,
 } from "./types.js";
 
 function defaultEnv(): PlayerEnv {
@@ -34,9 +35,9 @@ const DEFAULT_LIVE_DELAY_MS = 6000;
  * `live`, {@link append} grows the session and the playhead stays `liveDelayMs`
  * behind its newest event.
  */
-export class ReplayPlayer implements ReplayController {
+export class ReplayPlayer implements ReplayController, ReplayTimeline {
   /** Sorted by `ts`. Everything before `cursor` has been applied, or came too late to be. */
-  private readonly events: AnyEvent[] = [];
+  private readonly held: AnyEvent[] = [];
   private cursor = 0;
   /** Time zero: the first loaded event. Fixed from then on. */
   private baseTs = 0;
@@ -60,6 +61,7 @@ export class ReplayPlayer implements ReplayController {
   private readonly listeners: { [K in keyof ReplayEventMap]: Set<ReplayEventMap[K]> } = {
     progress: new Set(),
     complete: new Set(),
+    playing: new Set(),
     mode: new Set(),
     append: new Set(),
   };
@@ -78,12 +80,20 @@ export class ReplayPlayer implements ReplayController {
     if (this.growing) this.elapsed = this.livePosition();
   }
 
+  get events(): readonly AnyEvent[] {
+    return this.held;
+  }
+
+  get startTs(): number {
+    return this.baseTs;
+  }
+
   get isPlaying(): boolean {
     return this.playing;
   }
 
   get durationMs(): number {
-    const newest = this.events[this.events.length - 1];
+    const newest = this.held[this.held.length - 1];
     return newest ? Math.max(this.rel(newest), this.grownMs) : 0;
   }
 
@@ -125,8 +135,8 @@ export class ReplayPlayer implements ReplayController {
     if (target < this.elapsed) this.rewind();
     const move = ++this.moves;
     this.elapsed = target; // a seek in a callback compares itself with it
-    while (this.cursor < this.events.length && this.rel(this.events[this.cursor]!) <= target) {
-      const event = this.events[this.cursor++]!;
+    while (this.cursor < this.held.length && this.rel(this.held[this.cursor]!) <= target) {
+      const event = this.held[this.cursor++]!;
       this.driver.apply(event);
       if (this.moves !== move) return;
       if (untilPaused && !this.playing) target = this.rel(event);
@@ -146,7 +156,7 @@ export class ReplayPlayer implements ReplayController {
     if (
       !this.completed &&
       !this.growing &&
-      this.cursor >= this.events.length &&
+      this.cursor >= this.held.length &&
       this.elapsed >= this.durationMs
     ) {
       this.completed = true;
@@ -165,7 +175,7 @@ export class ReplayPlayer implements ReplayController {
 
   /** Start playback. A live session without events yet starts with the first {@link append}. */
   play(): void {
-    if (this.playing || (this.events.length === 0 && !this.growing)) return;
+    if (this.playing || (this.held.length === 0 && !this.growing)) return;
     if (this.completed) {
       this.rewind();
       this.update(0);
@@ -174,6 +184,7 @@ export class ReplayPlayer implements ReplayController {
     this.playing = true;
     this.lastWall = this.env.now();
     this.schedule();
+    this.emit("playing", true);
   }
 
   /** Stop the clock. Leaves follow mode. */
@@ -198,6 +209,7 @@ export class ReplayPlayer implements ReplayController {
   goLive(): void {
     if (!this.growing) return;
     this.play();
+    if (!this.playing) return; // a callback paused it again
     this.setMode("follow");
     this.lastWall = this.env.now();
     // Never backward: a playhead already closer to the edge stays there.
@@ -207,7 +219,7 @@ export class ReplayPlayer implements ReplayController {
   end(): void {
     if (!this.growing) return;
     if (this.playing) this.advance();
-    const newest = this.events[this.events.length - 1];
+    const newest = this.held[this.held.length - 1];
     this.endTs = Math.min(this.endTs, newest?.ts ?? this.baseTs);
     // Nothing left to play, so no later frame or seek has to reach the end.
     if (this.elapsed >= this.endTs - this.baseTs) this.update(this.elapsed);
@@ -220,7 +232,7 @@ export class ReplayPlayer implements ReplayController {
 
     const fresh = this.withoutRepeats(events);
     if (fresh.length === 0) return;
-    const first = this.events.length === 0;
+    const first = this.held.length === 0;
     this.insert(fresh);
     if (this.currentMode === "follow" && (first || !this.playing)) {
       this.elapsed = Math.max(this.elapsed, this.livePosition());
@@ -261,11 +273,13 @@ export class ReplayPlayer implements ReplayController {
   }
 
   private halt(): void {
+    if (!this.playing) return;
     this.playing = false;
     if (this.rafId !== null) {
       this.env.cancelFrame(this.rafId);
       this.rafId = null;
     }
+    this.emit("playing", false);
   }
 
   private schedule(): void {
@@ -280,7 +294,7 @@ export class ReplayPlayer implements ReplayController {
 
   private tick(): void {
     this.advance();
-    if (this.events.length === 0) return;
+    if (this.held.length === 0) return;
     if (this.currentMode === "follow" && this.durationMs - this.elapsed > 2 * this.liveDelayMs) {
       this.elapsed = this.livePosition();
     }
@@ -295,7 +309,7 @@ export class ReplayPlayer implements ReplayController {
     const wall = this.env.now();
     const next = this.elapsed + (wall - this.lastWall) * this.speed;
     this.lastWall = wall;
-    if (this.events.length === 0) return;
+    if (this.held.length === 0) return;
     if (this.currentMode === "follow" && this.liveDelayMs === 0) {
       this.grownMs = Math.max(this.grownMs, next);
     }
@@ -315,8 +329,8 @@ export class ReplayPlayer implements ReplayController {
       if (event.ts !== ts) {
         ts = event.ts;
         keys = new Set();
-        for (let i = this.indexAfter(ts) - 1; i >= 0 && this.events[i]!.ts === ts; i--) {
-          keys.add(eventKey(this.events[i]!));
+        for (let i = this.indexAfter(ts) - 1; i >= 0 && this.held[i]!.ts === ts; i--) {
+          keys.add(eventKey(this.held[i]!));
         }
       }
       const key = eventKey(event);
@@ -330,30 +344,30 @@ export class ReplayPlayer implements ReplayController {
   /** Merge `sorted` into the session. Only the events newer than its first one move. */
   private insert(sorted: readonly AnyEvent[]): void {
     if (sorted.length === 0) return;
-    if (this.events.length === 0) this.baseTs = sorted[0]!.ts;
+    if (this.held.length === 0) this.baseTs = sorted[0]!.ts;
     const start = this.indexAfter(sorted[0]!.ts);
-    const newer = this.events.splice(start);
+    const newer = this.held.splice(start);
     const applied = this.cursor;
     let moved = 0;
     for (const event of sorted) {
       while (moved < newer.length && newer[moved]!.ts <= event.ts) {
-        this.events.push(newer[moved++]!);
+        this.held.push(newer[moved++]!);
       }
       // An event after this one has been applied already: too late for this pass.
       if (start + moved < applied) this.cursor++;
       if (event.type === "session_end") this.endTs = Math.min(this.endTs, event.ts);
-      this.events.push(event);
+      this.held.push(event);
     }
-    while (moved < newer.length) this.events.push(newer[moved++]!);
+    while (moved < newer.length) this.held.push(newer[moved++]!);
   }
 
   /** The index after the last event at or before `ts`. */
   private indexAfter(ts: number): number {
     let low = 0;
-    let high = this.events.length;
+    let high = this.held.length;
     while (low < high) {
       const mid = (low + high) >> 1;
-      if (this.events[mid]!.ts <= ts) low = mid + 1;
+      if (this.held[mid]!.ts <= ts) low = mid + 1;
       else high = mid;
     }
     return low;

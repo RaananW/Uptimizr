@@ -5,6 +5,7 @@
 import * as pc from "playcanvas";
 
 import { createClickGuard } from "@uptimizr/sdk-core";
+import { createPlayCanvasProjector } from "@uptimizr/overlay/playcanvas";
 import type { PlayCanvasReplayControls } from "@uptimizr/replay/playcanvas";
 import { createSceneRaycaster, scanSceneProxy, trackScene } from "@uptimizr/playcanvas";
 
@@ -399,6 +400,7 @@ export function createPlayCanvasEngineModule(options: PlayCanvasEngineOptions): 
       teleportCamera(x, y, z) {
         camera.setPosition(x, y, z);
       },
+      createProjector: () => createPlayCanvasProjector({ app, camera }),
       cameraView: () => {
         const position = camera.getPosition();
         const direction = camera.forward;

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { sceneIdSchema } from "./primitives.js";
 import { LIMITS } from "./limits.js";
 

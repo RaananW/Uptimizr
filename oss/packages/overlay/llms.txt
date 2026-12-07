@@ -18,3 +18,5 @@
 - `createThreeProjector({ scene, camera, renderer })` (subpath `./three`) — projector for three.js.
 - `createPlayCanvasProjector({ app, camera })` (subpath `./playcanvas`) — projector for PlayCanvas.
 - `defaultColorRamp` — the cold-to-hot color ramp used for heat.
+
+To show visitors' clicks from a collector as a heatmap, use `showScreenHeatmap` from `@uptimizr/heatmap/screen`.

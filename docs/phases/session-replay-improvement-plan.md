@@ -1,6 +1,6 @@
 # Session replay improvement plan
 
-- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done except for R8
+- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done
 - **Scope:** `@uptimizr/replay`, new `@uptimizr/overlay`, `@uptimizr/heatmap`, `@uptimizr/react`,
   `@uptimizr/sdk-core`, collector-server, docs
 - **Decision record:** [ADR 0058](../adr/0058-in-scene-live-replay.md)
@@ -272,6 +272,67 @@ export interface ReplayCallbackOptions {}
 - **Callbacks may use the player's controls.** A callback that moves the playhead replaces the running step.
   `pause()` stops normal playback at that event, and a seek still reaches its target.
 
+### Playback controls (R12)
+
+```ts
+// @uptimizr/replay/controls
+export function defineReplayControls(): void; // registers <uptimizr-replay-controls>
+export function createReplayControls(session?: ReplayController): ReplayControlsElement;
+
+// The element
+session: ReplayController | null; // null: hidden
+// event "close", cancelable: then the session is disposed (a bare player is stopped)
+
+// Added for it. ReplayPlayer and ReplaySession implement ReplayTimeline
+export interface ReplayTimeline {
+  readonly events: readonly AnyEvent[]; // grows with append()
+  readonly startTs: number; // time zero
+}
+// ReplayEventMap
+playing: (isPlaying: boolean) => void;
+// ReplaySession
+readonly isDisposed: boolean;
+on("dispose", () => void): () => void; // the last callback
+```
+
+- **Registration is a function call.** With `sideEffects: false` a bundler drops an import that only registers.
+- **`ReplayTimeline` is its own interface,** so code that implements `ReplayController` still compiles.
+- **The slider under the timeline keeps its value during playback while it has the keyboard focus,** because
+  screen readers speak every change.
+- **The global build** exports both functions.
+
+### Script tag (R8)
+
+```ts
+// window.UptimizrReplay
+type ReplayInSceneOptions = CollectorSourceOptions & // endpoint, sessionId, apiKey | getToken | getHeaders, …
+  Omit<BabylonReplaySessionOptions, "source" | "onError"> & {
+    onError?; // a recorded runtime_error, as before
+    onProgress?;
+    onComplete?;
+    debug?;
+    backdropUrl?;
+    backdropPluginExtension?;
+    loadBackdrop?;
+  };
+export function replayInScene(options: ReplayInSceneOptions): Promise<ReplaySession>;
+
+// Added to CollectorSourceOptions, for the warning about skipped events
+onMalformedLine?: (count: number) => void;
+```
+
+- **The host moves the camera whenever nothing plays:** paused, stopped and completed. Existing callers never
+  call `dispose()`, and their page must stay usable. The view stays where playback left it, as before. `play()`
+  and `goLive()` take the camera again, and `dispose()` restores the view from before the replay.
+- **A failure to follow** is `onStatus("idle")` and `console.error`, because `onError` was taken.
+- **The backdrop loads at the end of the backfill,** so after the session and before playback. `dispose()`, an
+  abort and a failed load remove it.
+- **Following starts one task after the session is returned,** so that `onComplete` isn't missed and can use the
+  session, also when the session is already over.
+- **Bundle size:** 549 KB before (118 KB gzipped), 231 KB after (68 KB), with the playback controls. All of Zod's translations were in it,
+  because esbuild can't shake `import { z }`. The connector bundles had the same problem and shrank from about
+  500 KB to 150 KB. An ESLint rule keeps it that way.
+
 ### Overlay (R5)
 
 ```ts
@@ -304,6 +365,37 @@ export interface ScreenOverlay {
 export function createScreenOverlay(projector: SceneProjector): ScreenOverlay;
 // Engine projectors at subpaths: @uptimizr/overlay/{babylon,three}, later {babylon-lite,playcanvas}
 ```
+
+### Screen heatmap (R13)
+
+```ts
+// @uptimizr/heatmap/screen
+export interface FetchScreenHeatmapOptions {
+  endpoint: string;
+  apiKey: string;
+  kind?: "clicks" | "pointer"; // default "clicks"
+  sceneId?: string; // and sessionId, source, since, until
+  cellSize?: number; // clicks, default 0.5
+  bins?: number; // pointer, default 100
+  fetchImpl?: typeof fetch;
+}
+export interface ShowScreenHeatmapOptions extends FetchScreenHeatmapOptions {
+  projector: SceneProjector; // disposed by the heatmap
+  style?: ScreenHeatmapStyle; // radius, opacity, max, colorRamp
+  onWarning?: (message: string) => void; // default console.warn
+}
+
+export function fetchScreenHeatmap(options): Promise<ScreenHeatmapData>; // { points, truncated? }
+export function showScreenHeatmap(options): Promise<ScreenHeatmapHandle>; // render, clear, setVisible, dispose
+```
+
+- **Ownership:** as in `createReplaySession`, the projector is disposed with the heatmap and when loading fails.
+- **No merging:** the click-rays endpoint returns at most 1,000 rows, about 1 ms per frame, so `heatPoints`
+  stays in replay. Heat made only of canvas positions isn't rebuilt when the camera moves.
+- **The 1,000 rows are per viewpoint and clicked spot,** so a busy scene with a free camera exceeds them soon.
+  The heatmap asks for the maximum and warns when it gets that many. Grouping by clicked spot alone
+  would need a new query in the collector.
+- **Aspect ratio:** pointer bins carry none, so they are stretched over the canvas, and the docs say so.
 
 ### Capture pause (R4)
 

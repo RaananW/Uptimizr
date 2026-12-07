@@ -157,13 +157,16 @@ replay on your own machine, pass `apiKey` in its place.
 | `onError`         | Following failed for good. Playback finishes the events it has. Default: `console.error`. |
 | `onWarning`       | Explains why nothing seems to happen: no events, none that move the camera, or no camera. Default: `console.warn`. |
 
+- **Your user needs buttons.** [`<uptimizr-replay-controls>`](/docs/guides/replay/controls/) is a ready-made
+  bar with a timeline. It controls what `replaySession` returns.
 - **Playback starts by itself.** To start paused, call `replay.pause()` right after the `await`.
 - **If loading fails,** the promise rejects with a [`ReplayAccessError`](/docs/guides/replay/live/#errors).
   By then your camera works again and your client captures again.
 - **`replay.dispose()` ends everything.** It stops the playback and the live connection, removes the
   overlay, gives your camera back and resumes your client. A client that was paused before stays paused.
   You can call it from any callback. The end of a session doesn't do this by itself, so that your user can
-  still look back: call it in `replay.on("complete", …)` if you want it to.
+  still look back: call it in `replay.on("complete", …)` if you want it to. Afterwards `replay.isDisposed` is true, and
+  `replay.on("dispose", …)` has told you so.
 - **One replay at a time.** Dispose the old one before you start another in the same scene.
 - **If your page can go away while a session loads,** pass a `signal` and abort it. Until the promise
   resolves there is nothing to dispose, and your camera and client are already on hold.
@@ -377,10 +380,11 @@ A driver on its own leaves your camera controls and your client alone.
 | `setSpeed(speed)`           | Change the speed at any time, also while playing. It must be a positive number.     |
 | `durationMs`, `elapsedMs`   | The length of the session and the current position.                                 |
 | `isPlaying`, `speed`        | The current state.                                                                  |
-| `on(type, callback)`        | Listen to `progress`, `complete`, `mode` or `append`. Returns an unsubscribe function. |
+| `events`, `startTs`         | The events held so far, and the `ts` at which the first one plays.                  |
+| `on(type, callback)`        | Listen to `progress`, `playing`, `complete`, `mode` or `append`. Returns an unsubscribe function. |
 
 The third constructor argument takes `speed`, `onProgress(elapsedMs, durationMs)` and `onComplete()`,
-plus the two live options below.
+plus the two live options below. [The ready-made controls](/docs/guides/replay/controls/) also take a player.
 
 ### Following a session that is still growing
 
@@ -517,41 +521,65 @@ a custom loader.
 
 ## Option B — `<script>` tag
 
-The global build exposes `window.UptimizrReplay`, with a one-call `replayInScene` convenience that
-fetches and plays a session:
+The global build is for Babylon.js pages without a bundler. It exposes `window.UptimizrReplay`, whose
+`replayInScene` is [`replaySession`](#load-play-and-follow-in-one-call) in one script:
 
 ```js
 const r = document.createElement("script");
 r.src = "https://cdn.jsdelivr.net/npm/@uptimizr/replay/dist/uptimizr-replay.global.js";
-r.onload = () => {
-  UptimizrReplay.replayInScene({
+r.onload = async () => {
+  const replay = await UptimizrReplay.replayInScene({
     scene,
     endpoint: "https://collect.example.com",
-    apiKey: "your-project-api-key",
+    apiKey: "your-project-api-key", // on your own machine only, see below
     sessionId: "<copy from the dashboard Sessions table>",
-    backdropUrl: "https://example.com/room.glb", // optional — load a model first
-    debug: true, // log fetch/play progress to the console
+    live: "auto", // follow the session if it is live right now
+    overlay: { cursor: true, clicks: true },
+    debug: true, // log each step to the console
   });
+  document.body.append(UptimizrReplay.createReplayControls(replay)); // or your own buttons
+  // replay.pause(), replay.seek(4_000), replay.goLive(), replay.dispose(), …
 };
 document.head.appendChild(r);
 ```
 
-`replayInScene` starts playback immediately — it does not wait for the scene to be "ready", so call it
-once `scene` exists and has an `activeCamera`. It always logs a concise summary and warns about the
-common "nothing happens" causes: an empty session, a session with no `camera_sample` events (camera
-won't move), or a scene with no active camera. (`pnpm playground` prints this snippet with the
-endpoint filled in, leaving the API key for you to paste from `VITE_API_KEY` in your `.env`, and
-serves the bundle at `/uptimizr-replay.global.js`.) It resolves to a handle with `play`, `pause`,
-`stop`, `seek`, `durationMs` and `isPlaying`.
+Call it once `scene` exists and has an active camera. It uses your page's own Babylon.js. Playback starts by
+itself. (`pnpm playground` prints this snippet with the endpoint filled in, leaving the API key for you to
+paste from `VITE_API_KEY` in your `.env`, and serves the bundle at `/uptimizr-replay.global.js`.)
 
-Beyond the options shown, `replayInScene` takes `camera` (defaults to `scene.activeCamera`), `speed`,
-`onPointer`, `onMeshInteraction`, `onCustom`, `onLifecycle`, `onError`, `onProgress`, `onComplete`,
-`loadBackdrop` and `backdropPluginExtension`.
+In a page that others can open, replace `apiKey` with `getToken`, which asks your backend for
+[a token for this one session](/docs/guides/replay/security/):
 
-`backdropUrl` loads a `.glb`/`.gltf` into the scene before replay. To keep the global bundle from
-shipping a second copy of Babylon's `SceneLoader`, it **reuses the host page's loader**: expose Babylon
-as `window.BABYLON` (with `LoadAssetContainerAsync` and a glTF loader registered) or pass an explicit
-`loadBackdrop` callback. When no loader is found it warns and replays without a backdrop.
+```js
+getToken: async () => (await fetch(`/replay-token/${sessionId}`, { method: "POST" })).text(),
+```
+
+It takes [the options of `replaySession`](#load-play-and-follow-in-one-call), with the fields of `source` next
+to them as in the example, and returns the same controls. These are different or new:
+
+| Option                        | What it does                                                                              |
+| ----------------------------- | ----------------------------------------------------------------------------------------- |
+| `onProgress`, `onComplete`    | Called with `(elapsedMs, durationMs)` as it plays, and when it reaches the end.            |
+| `onError`                     | Called for an error that was **recorded** in the session, a `runtime_error`. When following fails for good, `onStatus` gets `"idle"` and the reason is logged with `console.error`. |
+| `debug`                       | Logs the download, the number of events, the live connection and the end.                 |
+| `backdropUrl`                 | A `.glb` or `.gltf` file, as a URL or a `File`, to load into the scene before playback starts. |
+| `backdropPluginExtension`     | The file type, such as `".glb"`, if the URL doesn't end with it.                           |
+| `loadBackdrop`                | Your own loader for it: `(source, scene, pluginExtension) => Promise<AssetContainer>`.     |
+
+- **Your user can move the camera whenever nothing plays:** while the replay is paused, and after it has
+  stopped or reached its end. The view stays where the replay left it. `replaySession` keeps the camera until
+  `dispose()`.
+- **`dispose()`** ends the replay, as it does for `replaySession`: it brings back the view from before, removes
+  the overlay and resumes your `client`. Here it also removes the backdrop. You need it if you use `overlay` or
+  `client`, and before you replay another session in the same scene.
+- **`UptimizrReplay.createReplayControls(replay)`** creates a [control bar](/docs/guides/replay/controls/) with
+  a button that calls `dispose()`.
+- **If nothing seems to happen,** look at the console. It has a warning for a session without events or
+  without `camera_sample` and for a scene without an active camera, and an error if the session can't be read.
+
+The bundle doesn't contain a model loader. `backdropUrl` uses your page's: `window.BABYLON` with
+`LoadAssetContainerAsync` and a glTF loader registered, or your `loadBackdrop`. When there is none, it warns
+and replays without the model.
 
 ## Troubleshooting
 

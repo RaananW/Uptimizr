@@ -2,7 +2,7 @@ import { chromium, expect, test, type Page } from "@playwright/test";
 
 import type { CameraView, PlaygroundTestControl } from "../src/engine.js";
 import { PLAYGROUND_URL } from "./constants.js";
-import { bootEngine, openControls, readSessionEvents } from "./helpers/capture.js";
+import { bootEngine, readSessionEvents } from "./helpers/capture.js";
 
 /**
  * Follow a visitor live in one's own scene, with `replaySession` from
@@ -10,7 +10,7 @@ import { bootEngine, openControls, readSessionEvents } from "./helpers/capture.j
  *
  * One browser visits the playground. A second one opens the same scene with `?follow=<sessionId>`, reads
  * the session with a token for just that session, and must show what the visitor sees, draw their
- * pointer, record nothing itself, and work as before once the replay is stopped.
+ * pointer, record nothing itself, and work as before once the replay is closed.
  */
 
 /** What the visitor does takes about 8 s to show: until the next flush, and then the live delay. */
@@ -156,10 +156,9 @@ for (const engine of ["babylon", "three", "playcanvas"] as const) {
       await drag(follower);
       expect(distance(await settledView(follower), seen)).toBeLessThan(0.01);
 
-      // Stopping gives the scene back: the view from before, the controls and the capture.
-      await openControls(follower);
+      // Closing it gives the scene back: the view from before, the controls and the capture.
       const stopped = await follower.evaluate(() => Date.now());
-      await follower.locator("#replayStopButton").click();
+      await follower.getByRole("button", { name: "Close replay" }).click();
       await expect(canvas).not.toHaveAttribute("data-replay");
       await expect(follower.locator("canvas[data-uptimizr-overlay]")).toHaveCount(0);
       expect(distance(await view(follower), home)).toBeLessThan(1e-3);

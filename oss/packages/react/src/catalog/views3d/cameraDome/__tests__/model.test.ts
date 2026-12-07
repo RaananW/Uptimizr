@@ -1,3 +1,5 @@
+import { CreateSphereVertexData } from "@babylonjs/core/Meshes/Builders/sphereBuilder.js";
+import { createSphereData } from "@babylonjs/lite";
 import { describe, expect, it } from "vitest";
 
 import { binDirection, domeEquirect, domeMarkers, horizonPoints } from "../model";
@@ -36,8 +38,27 @@ describe("dome model", () => {
     expect(ring[8]![0]).toBeCloseTo(ring[0]![0]);
   });
 
-  it("builds an RGBA equirect for the skydome", () => {
-    const tex = domeEquirect([{ azimuth_bin: 1, elevation_bin: 1, count: 3 }], 4);
-    expect(tex.rgba.length).toBe(tex.width * tex.height * 4);
+  const sphere = { diameter: 2, segments: 48 };
+  it.each([
+    ["Babylon core", CreateSphereVertexData(sphere)],
+    ["Babylon Lite", createSphereData(sphere)],
+  ])("puts the skydome's heat where the marker is on the sphere of %s", (_, data) => {
+    const positions = data.positions!;
+    const uvs = data.uvs!;
+    // Off every axis, so that a mirrored or turned texture misses it.
+    const bin = { azimuth_bin: 9, elevation_bin: 9, count: 3 };
+    const [x, y, z] = binDirection(bin, 16);
+    const { width, height, rgba } = domeEquirect([bin], 16);
+
+    let hottest = { alpha: -1, towards: 0 };
+    for (let i = 0; i < positions.length / 3; i++) {
+      const column = Math.floor(uvs[i * 2]! * width) % width;
+      const row = Math.min(height - 1, Math.floor(uvs[i * 2 + 1]! * height));
+      const alpha = rgba[(row * width + column) * 4 + 3]!;
+      const towards = positions[i * 3]! * x + positions[i * 3 + 1]! * y + positions[i * 3 + 2]! * z;
+      if (alpha > hottest.alpha) hottest = { alpha, towards };
+    }
+    expect(hottest.alpha).toBeGreaterThan(200);
+    expect(hottest.towards).toBeGreaterThan(0.99);
   });
 });

@@ -8,7 +8,8 @@ npm install @uptimizr/overlay
 ```
 
 The [guide](https://www.uptimizr.com/docs/guides/screen-overlay/) has the same material with more
-explanation.
+explanation. For a heatmap of what visitors clicked, use `showScreenHeatmap` from
+`@uptimizr/heatmap/screen`, which loads the data and draws it with this package.
 
 The core knows no engine. A small **projector** connects it to one:
 
@@ -72,7 +73,7 @@ scene, so geometry does not hide them.
 Heat is colored relative to the hottest spot in view, so colors shift as the camera moves. Set `max`
 to the summed weight that should get the hottest color to keep them fixed. Every point is projected
 again when the view changes: about 1 ms per 1,000 points on a desktop computer, and nothing while the
-view is still.
+view is still. Heat with only canvas positions isn't rebuilt when the camera moves.
 
 For your own drawing, implement `OverlayLayer`. `draw(ctx, projector, nowMs)` works in CSS pixels, and
 `isDirty(nowMs)` returns `true` while the layer must be drawn again although the view is still.

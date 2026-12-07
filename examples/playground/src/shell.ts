@@ -5,9 +5,11 @@
 // replay / heatmap / scene-proxy controls. It is written once and adapts to the
 // selected engine through its declared {@link EngineCapabilities}.
 
+import { showScreenHeatmap, type ScreenHeatmapHandle } from "@uptimizr/heatmap/screen";
 import { registerRegions, type Transport } from "@uptimizr/sdk-core";
 import type { Aabb, AnyEvent, SceneRegion } from "@uptimizr/schema";
 import { ReplayPlayer, fetchSessionEvents, type CollectorSourceOptions } from "@uptimizr/replay";
+import { createReplayControls } from "@uptimizr/replay/controls";
 
 import {
   ENGINE_CHOICES,
@@ -515,9 +517,9 @@ function buildCapturePanel(engine: EngineModule, state: Record<string, boolean>)
 const LIVE_DELAY_MS = 4000;
 
 /**
- * Replays with `replaySession` (Babylon.js, three.js and PlayCanvas), and gives the scene back when the
- * session is over or the user stops it. What a spec can't read from the pixels is on the canvas: `data-replay` is
- * `loading` or `playing`, and `data-replay-clicks` counts the clicks that have played.
+ * Replays with `replaySession` and shows `<uptimizr-replay-controls>`, which gives the scene back when the
+ * user closes it. What a spec can't read from the pixels is on the canvas: `data-replay` is `loading` or
+ * `playing`, and `data-replay-clicks` counts the clicks that have played.
  */
 function wireReplaySession(
   replaySession: NonNullable<EngineInstance["replaySession"]>,
@@ -526,7 +528,9 @@ function wireReplaySession(
   apiKey: string,
   status: HTMLElement,
 ): (sessionId: string, live: boolean) => Promise<void> {
-  const stopButton = requireElement("replayStopButton", HTMLButtonElement);
+  const controls = createReplayControls();
+  controls.id = "replayControls";
+  document.body.append(controls);
   let current: AbortController | undefined;
 
   /** A token for this one session. Your app gets it from its backend, which holds the key. */
@@ -553,28 +557,16 @@ function wireReplaySession(
     }
   }
 
-  stopButton.addEventListener("click", () => {
-    current?.abort();
-    status.textContent = "Replay stopped.";
-  });
-
   return async (sessionId, live) => {
     current?.abort();
     const { signal } = (current = new AbortController());
-    const stop = current.abort.bind(current);
-    signal.addEventListener("abort", () => {
-      stopButton.hidden = true;
-      delete canvas.dataset.replay;
-    });
     canvas.dataset.replay = "loading";
     canvas.dataset.replayClicks = "0";
-    stopButton.hidden = false;
 
     const where = { endpoint: COLLECTOR_URL, sessionId };
     const source: CollectorSourceOptions = live
       ? { ...where, getToken: () => mintToken(sessionId) }
       : { ...where, apiKey };
-    let played = 0;
     try {
       const replay = await replaySession({
         source,
@@ -583,27 +575,29 @@ function wireReplaySession(
         live: live && "auto",
         liveDelayMs: LIVE_DELAY_MS,
         overlay: { cursor: { color: "#a855f7" }, clicks: true, meshLabel: true, heat: true },
-        onEvent: (event) => {
-          played += 1;
-          showInScene(event);
-        },
+        onEvent: showInScene,
       });
       if (!replay.isPlaying) {
-        stop();
+        replay.dispose();
+        delete canvas.dataset.replay;
         status.textContent = "That session has nothing to replay.";
         return;
       }
+      controls.session = replay;
+      replay.on("dispose", () => {
+        delete canvas.dataset.replay;
+        if (!signal.aborted) status.textContent = "Replay closed."; // not replaced by the next one
+      });
       canvas.dataset.replay = "playing";
       status.textContent = replay.canFollow
         ? `Following ${sessionId} live…`
         : "Replaying — watch the camera move and boxes flash…";
       replay.on("complete", () => {
-        stop();
-        status.textContent = `Replay complete (${played} events).`;
+        status.textContent = `Replay complete (${replay.events.length} events).`;
       });
     } catch (err) {
-      if (signal.aborted) return;
-      stop();
+      if (signal.aborted) return; // by the next replay
+      delete canvas.dataset.replay;
       status.textContent = err instanceof Error ? err.message : "Replay failed.";
     }
   };
@@ -742,6 +736,7 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
   );
   setHidden("backdropSection", !(hasClient && caps.backdrop && instance.loadBackdrop));
   setHidden("heatmapSection", !(hasClient && caps.heatmap && instance.showHeatmap));
+  setHidden("screenHeatmapSection", !(hasClient && activeApiKey && instance.createProjector));
   setHidden(
     "proxySection",
     !(
@@ -750,7 +745,10 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
       (instance.registerSceneProxy || instance.registerSceneProxies)
     ),
   );
-  setHidden("heatmapStatus", !(hasClient && (caps.heatmap || caps.sceneProxy)));
+  setHidden(
+    "heatmapStatus",
+    !(hasClient && (caps.heatmap || caps.sceneProxy || instance.createProjector)),
+  );
 
   if (!client) return; // A-Frame declarative path: nothing further to wire.
 
@@ -929,6 +927,11 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
     });
   }
 
+  if (instance.createProjector && activeApiKey && heatmapStatus) {
+    const createProjector = instance.createProjector.bind(instance);
+    wireScreenHeatmap(createProjector, activeApiKey, () => currentScene, heatmapStatus);
+  }
+
   // --- Scene proxy registration (ADR 0014) -----------------------------------
   // Large scenes (ADR 0040 §5) split into sections expose `registerSceneProxies`,
   // which registers a scoped proxy per section so every walkable area has its own
@@ -994,6 +997,53 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
     const registerRegionsButton = requireElement("registerRegionsButton", HTMLButtonElement);
     registerRegionsButton.addEventListener("click", () => void runRegionRegistration());
   }
+}
+
+/**
+ * The heatmap over the scene (`@uptimizr/heatmap/screen`), for every engine with a projector: what all
+ * visitors of the scene clicked, or where their pointer was.
+ */
+function wireScreenHeatmap(
+  createProjector: NonNullable<EngineInstance["createProjector"]>,
+  apiKey: string,
+  currentScene: () => string,
+  status: HTMLElement,
+): void {
+  const select = requireElement("screenHeatmap", HTMLSelectElement);
+  let shown: ScreenHeatmapHandle | undefined;
+  let changes = 0;
+
+  async function update(): Promise<void> {
+    const change = ++changes;
+    shown?.dispose();
+    shown = undefined;
+    const kind = select.value;
+    if (kind !== "clicks" && kind !== "pointer") {
+      status.textContent = "Heatmap hidden.";
+      return;
+    }
+    const sceneId = currentScene();
+    status.textContent = `Loading heatmap for "${sceneId}"…`;
+    let incomplete = "";
+    try {
+      const heatmap = await showScreenHeatmap({
+        projector: createProjector(),
+        endpoint: COLLECTOR_URL,
+        apiKey,
+        kind,
+        sceneId,
+        onWarning: (message) => (incomplete = ` Note: ${message}`),
+      });
+      if (change !== changes) return heatmap.dispose(); // something else was chosen meanwhile
+      shown = heatmap;
+      status.textContent = `Heatmap shown for "${sceneId}".${incomplete}`;
+    } catch (err) {
+      if (change !== changes) return;
+      select.value = "";
+      status.textContent = err instanceof Error ? err.message : "Heatmap failed.";
+    }
+  }
+  select.addEventListener("change", () => void update());
 }
 
 /**
