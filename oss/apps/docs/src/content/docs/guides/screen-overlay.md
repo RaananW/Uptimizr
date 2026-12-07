@@ -13,6 +13,9 @@ To show a heatmap of what your visitors clicked, you don't need to build it from
 That page also helps you choose between heat over the scene and voxels inside it. Use `createHeatLayer`, below,
 for heat from your own data.
 
+To show the pointer and clicks of one visitor, use the
+[`overlay` option of session replay](/docs/guides/replay/#drawing-over-the-scene), which draws with this package.
+
 ## Example
 
 ```bash

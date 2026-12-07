@@ -21,3 +21,4 @@
 - `defaultColorRamp` — the cold-to-hot color ramp used for heat.
 
 To show visitors' clicks from a collector as a heatmap, use `showScreenHeatmap` from `@uptimizr/heatmap/screen`.
+To show one visitor's pointer and clicks, use the `overlay` option of `replaySession` from `@uptimizr/replay`.

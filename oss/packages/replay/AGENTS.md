@@ -5,9 +5,9 @@
 
 ## What this package is
 
-Re-drives a captured session in the framework user's **own** 3D scene (ADR 0006). Because the
-event schema is replay-complete, the same ordered stream that powers analytics reconstructs the
-session: camera pose, pointer travel, and picks. The core is framework-agnostic; engine drivers
+Plays a visitor's session in the framework user's **own** 3D scene, after the visit or while it is live
+(ADR 0006, ADR 0058). Because the event schema is replay-complete, the same ordered stream that powers
+analytics reconstructs the session: camera pose, pointer travel, and picks. The core is framework-agnostic; engine drivers
 live behind subpaths. A replay driver only reads/writes the scene — it **never emits analytics**.
 
 ## Install
@@ -25,6 +25,7 @@ wiring a source, a driver and a player by hand.
 ```ts
 import { replaySession } from "@uptimizr/replay/babylon"; // or /babylon-lite
 // three.js: /three, plus camera, renderer, controls
+// React Three Fiber: /three, with scene, camera, gl (as renderer) and controls from useThree()
 // PlayCanvas: /playcanvas, with app in place of scene, plus camera (the entity), controls
 
 const replay = await replaySession({
@@ -171,8 +172,8 @@ animations, so a backdrop can't take over the host's view.
 - The global build runs on the page's own Babylon.js and bundles a second copy of its vectors. Never use
   `instanceof` on a host object or read state from a bundled Babylon module. Import Zod as
   `import * as z from "zod"`: `{ z }` adds 350 KB to the bundle.
-- To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
-  to `ReplayPlayer`.
+- To support another engine, implement the `ReplayDriver` `{ reset, apply, dispose? }` interface and pass it
+  to `createReplaySession`.
 - Never put a key or token in an error message, or a session-scoped token in a URL.
 - Treat every engine as an optional peer dependency.
 

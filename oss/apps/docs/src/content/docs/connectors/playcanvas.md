@@ -86,6 +86,13 @@ for locked scenes. Read the cursor-independent gaze / floor-plan heatmaps instea
 PlayCanvas camera entities carry no orbit-vs-free-fly distinction, so pass
 `cameraType: "arc-rotate"` for orbit viewers.
 
+## Replay and heatmaps in your own scene
+
+- [Session replay](/docs/guides/replay/) plays a visitor's session in your scene, also while it is live, with
+  `replaySession` from `@uptimizr/replay/playcanvas`.
+- [Heatmap over the scene](/docs/guides/overlays/#heatmap-over-the-scene) shows what visitors clicked, with
+  `createPlayCanvasProjector` from `@uptimizr/overlay/playcanvas`.
+
 ## Advanced
 
 ```ts

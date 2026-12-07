@@ -141,6 +141,13 @@ replace the pointer probe (for example, to limit picking to a layer). `trackScen
 `trackScene` also takes `connector: { name?, version? }` to override the session's provenance, which
 is how `@uptimizr/r3f` attributes sessions to itself.
 
+## Replay and heatmaps in your own scene
+
+- [Session replay](/docs/guides/replay/) plays a visitor's session in your scene, also while it is live, with
+  `replaySession` from `@uptimizr/replay/three`.
+- [Heatmap over the scene](/docs/guides/overlays/#heatmap-over-the-scene) shows what visitors clicked, with
+  `createThreeProjector` from `@uptimizr/overlay/three`.
+
 ## Advanced
 
 For a custom transport, a `beforeSend` hook, or registering multiple collectors, compose the pieces

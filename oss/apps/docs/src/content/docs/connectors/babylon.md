@@ -202,6 +202,13 @@ back to WebGL when WebGPU init fails, report it with
 [`reportCapabilityChange`](/docs/guides/events/#capability-changes-fallbacks--recovery). For the
 wider picture, see [Analytics for WebGPU apps](/docs/learn/webgpu-analytics/).
 
+## Replay and heatmaps in your own scene
+
+- [Session replay](/docs/guides/replay/) plays a visitor's session in your scene, also while it is live, with
+  `replaySession` from `@uptimizr/replay/babylon`.
+- [Heatmap over the scene](/docs/guides/overlays/#heatmap-over-the-scene) shows what visitors clicked, with
+  `createBabylonProjector` from `@uptimizr/overlay/babylon`.
+
 ## WebXR
 
 XR capture is opt-in on Babylon: there is no scene-global XR handle, so you pass the experience
