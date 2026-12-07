@@ -39,6 +39,12 @@ This is the marketing site. The documentation, and the machine-readable versions
 - [Building agents on Uptimizr](https://www.uptimizr.com/docs/guides/agents/): the AI-first layer
   end to end — metric registry, discovery, MCP, result formats, scoped keys, evaluation.
 
+## Blog
+
+- [Uptimizr blog](https://www.uptimizr.com/blog/): what shipped, how it works and what is planned.
+  Posts are dated; for current behavior, trust the documentation.
+- [RSS feed](https://www.uptimizr.com/blog/rss.xml): the same posts as a feed.
+
 ## Querying an Uptimizr deployment
 
 There is no Uptimizr-operated API: every deployment is the operator's own collector, so the base URL
