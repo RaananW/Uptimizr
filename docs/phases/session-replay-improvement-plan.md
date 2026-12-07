@@ -261,6 +261,35 @@ export interface ReplayCallbackOptions {}
 - **Callbacks may use the player's controls.** A callback that moves the playhead replaces the running step.
   `pause()` stops normal playback at that event, and a seek still reaches its target.
 
+### Playback controls (R12)
+
+```ts
+// @uptimizr/replay/controls
+export function defineReplayControls(): void; // registers <uptimizr-replay-controls>
+export function createReplayControls(session?: ReplayController): ReplayControlsElement;
+
+// The element
+session: ReplayController | null; // null: hidden
+// event "close", cancelable: then the session is disposed (a bare player is stopped)
+
+// Added for it. ReplayPlayer and ReplaySession implement ReplayTimeline
+export interface ReplayTimeline {
+  readonly events: readonly AnyEvent[]; // grows with append()
+  readonly startTs: number; // time zero
+}
+// ReplayEventMap
+playing: (isPlaying: boolean) => void;
+// ReplaySession
+readonly isDisposed: boolean;
+on("dispose", () => void): () => void; // the last callback
+```
+
+- **Registration is a function call.** With `sideEffects: false` a bundler drops an import that only registers.
+- **`ReplayTimeline` is its own interface,** so code that implements `ReplayController` still compiles.
+- **The slider under the timeline keeps its value during playback while it has the keyboard focus,** because
+  screen readers speak every change.
+- **The global build** can export both functions as they are. They need no engine and no schema.
+
 ### Overlay (R5)
 
 ```ts

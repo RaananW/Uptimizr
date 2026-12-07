@@ -1,0 +1,193 @@
+---
+title: Playback controls for a replay
+description: Add play, pause, speed, a timeline with event marks and a live button to a session replay with the <uptimizr-replay-controls> custom element.
+lastUpdated: 2026-12-07
+---
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+`<uptimizr-replay-controls>` is a control bar for a [session replay](/docs/guides/replay/). It has play and
+pause, the speed, a timeline that marks what happened, a **LIVE** button for a session that is still going, and
+a button that closes the replay. It is a custom element without dependencies, so it works with any framework or
+none.
+
+```bash
+npm install @uptimizr/replay
+```
+
+## Add it to your page
+
+<Tabs>
+  <TabItem label="JavaScript">
+  ```ts
+  import { createReplayControls } from "@uptimizr/replay/controls";
+  import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+
+  const replay = await replaySession({ scene, camera, renderer, controls, source, live: "auto" });
+
+  const bar = createReplayControls(replay);
+  document.body.append(bar);
+  replay.on("dispose", () => bar.remove());
+  ```
+  </TabItem>
+  <TabItem label="HTML">
+  ```html
+  <uptimizr-replay-controls></uptimizr-replay-controls>
+
+  <script type="module">
+    import { defineReplayControls } from "@uptimizr/replay/controls";
+    import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+
+    defineReplayControls();
+
+    const replay = await replaySession({ scene, camera, renderer, controls, source, live: "auto" });
+    document.querySelector("uptimizr-replay-controls").session = replay;
+  </script>
+  ```
+  </TabItem>
+  <TabItem label="React">
+  ```tsx
+  import { useEffect, useRef } from "react";
+  import type { ReplaySession } from "@uptimizr/replay";
+  import { createReplayControls } from "@uptimizr/replay/controls";
+
+  export function ReplayControls({ replay }: { replay: ReplaySession }) {
+    const place = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+      const bar = createReplayControls(replay);
+      place.current?.append(bar);
+      return () => bar.remove();
+    }, [replay]);
+    return <div ref={place} />;
+  }
+  ```
+  </TabItem>
+</Tabs>
+
+The bar is as wide as the place you put it in. To show it over your canvas, position it:
+
+```css
+uptimizr-replay-controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+```
+
+In a narrow place it uses two rows. From about 320 pixels on, everything fits.
+
+- **Importing the module registers nothing.** One of the two functions has to run. You can call
+  `defineReplayControls()` more than once, and on a server, where it does nothing.
+- **`session` takes a `ReplaySession`** from `replaySession` or `createReplaySession`, or a
+  [`ReplayPlayer`](/docs/guides/replay/#a-driver-and-a-player). Assign another one at any time.
+- **Without a session the bar is hidden,** so you can keep one element in your page and reuse it.
+- **You can remove the element and add it again.** It catches up with the session.
+
+## Close the replay
+
+A replay keeps your camera after its last event, so that your user can still look back. The close button ends
+it: it calls `replay.dispose()`, which gives your scene back. The bar then hides itself, and its `session`
+becomes `null`. The same happens when your own code disposes the session.
+
+- **To react,** listen to the session. This runs whoever ended the replay, when your scene is back:
+
+  ```ts
+  replay.on("dispose", () => showSessionList());
+  ```
+
+- **To decide yourself,** listen to the element's `close` event and prevent it. You then dispose the session
+  when you want to:
+
+  ```ts
+  bar.addEventListener("close", (event) => {
+    event.preventDefault();
+    fadeOut().then(() => replay.dispose());
+  });
+  ```
+
+- **If the bar had the keyboard focus,** move the focus to a sensible place in your `dispose` listener.
+
+A `ReplayPlayer` has no `dispose()`. With one, the button calls `player.stop()`, and what you took from your
+scene is yours to give back.
+
+## What the timeline marks
+
+| Mark             | Events                                                                                    |
+| ---------------- | ----------------------------------------------------------------------------------------- |
+| **Interaction**  | `pointer_click`, `ar_placement`, and `mesh_interaction` except hovering                    |
+| **Custom event** | `custom`                                                                                   |
+| **Scene change** | `scene_change`                                                                             |
+| **Error**        | `runtime_error`, `context_lost`, and `graphics_diagnostic` of severity `error` or `fatal`  |
+
+Point at the timeline to see the time and which kinds are there. Error marks are taller than the others. Marks
+that would be drawn at the same place are merged.
+
+For a timeline of your own, `replay.events` has the events held so far and `replay.startTs` the time of the
+first one. An event plays at `event.ts - replay.startTs` milliseconds.
+
+## Live sessions
+
+While the session [can still grow](/docs/guides/replay/live/), the bar shows **LIVE**. The dot is filled while
+the playback follows the visitor. Pausing or moving on the timeline stops following, and a click on **LIVE**
+returns to them. New events appear on the timeline as they arrive. Once the session has ended and its last event
+has played, the button disappears.
+
+The speed can't be changed while following, because that always runs at normal speed.
+
+## Keyboard and input
+
+Every control can be reached with <kbd>Tab</kbd>. On the timeline:
+
+| Key                                             | What it does                                                    |
+| ----------------------------------------------- | --------------------------------------------------------------- |
+| <kbd>←</kbd> <kbd>→</kbd>                       | Moves by 5 seconds, or by 1 in a session shorter than a minute. |
+| <kbd>Page Up</kbd> <kbd>Page Down</kbd>         | Moves ten times as far.                                         |
+| <kbd>Home</kbd> <kbd>End</kbd>                  | Goes to the start or the end.                                   |
+| <kbd>Space</kbd>                                | Plays and pauses.                                               |
+
+Keys, clicks and the wheel used in the bar don't reach listeners on your page or `window`, so they don't steer
+your scene. Listeners that use `capture: true` on an element around the bar still get them.
+
+Dragging on the timeline pauses the playback, and it goes on afterwards if it was running. A replay plays from
+the start again to go back, so in a session with very many events going back takes a moment.
+
+## Change the look
+
+The bar is light or dark like your page, according to its
+[`color-scheme`](https://developer.mozilla.org/docs/Web/CSS/color-scheme). To choose one for the bar alone, set
+`color-scheme: dark` on the element. Browsers from before mid-2024 always show the dark version.
+
+These custom properties change single values. Set them on the element or on anything around it:
+
+| Property                          | What it changes                                            |
+| --------------------------------- | ---------------------------------------------------------- |
+| `--uptimizr-replay-background`    | The bar and the label above the timeline.                  |
+| `--uptimizr-replay-color`         | Text and icons.                                            |
+| `--uptimizr-replay-accent`        | The played part, the thumb and the focus ring. Default: the text color. |
+| `--uptimizr-replay-border`        | The border color.                                          |
+| `--uptimizr-replay-radius`        | The corner radius.                                         |
+| `--uptimizr-replay-font`          | The font family.                                           |
+| `--uptimizr-replay-interaction`, `--uptimizr-replay-custom`, `--uptimizr-replay-scene`, `--uptimizr-replay-error` | The marks. The error color is also that of the live dot. |
+
+```css
+uptimizr-replay-controls {
+  --uptimizr-replay-accent: #3b82f6;
+  --uptimizr-replay-radius: 0;
+}
+```
+
+To set more than one color scheme, use `light-dark()` in the value.
+
+For anything else, style the parts: `bar`, `play`, `timeline`, `scrubber`, `marks`, `tip`, `time`, `live`,
+`speed` and `close`. For example, to leave out the close button because you have your own:
+
+```css
+uptimizr-replay-controls::part(close) {
+  display: none;
+}
+```
+
+The element works with a strict Content-Security-Policy. It needs no inline styles, except in Safari before 16.4.

@@ -8,6 +8,7 @@
 import { registerRegions, type Transport } from "@uptimizr/sdk-core";
 import type { Aabb, AnyEvent, SceneRegion } from "@uptimizr/schema";
 import { ReplayPlayer, fetchSessionEvents, type CollectorSourceOptions } from "@uptimizr/replay";
+import { createReplayControls } from "@uptimizr/replay/controls";
 
 import {
   ENGINE_CHOICES,
@@ -515,8 +516,8 @@ function buildCapturePanel(engine: EngineModule, state: Record<string, boolean>)
 const LIVE_DELAY_MS = 4000;
 
 /**
- * Replays with `replaySession` (Babylon.js and three.js), and gives the scene back when the session is
- * over or the user stops it. What a spec can't read from the pixels is on the canvas: `data-replay` is
+ * Replays with `replaySession` (Babylon.js and three.js) and shows `<uptimizr-replay-controls>`, which gives
+ * the scene back when the user closes it. What a spec can't read from the pixels is on the canvas: `data-replay` is
  * `loading` or `playing`, and `data-replay-clicks` counts the clicks that have played.
  */
 function wireReplaySession(
@@ -526,7 +527,9 @@ function wireReplaySession(
   apiKey: string,
   status: HTMLElement,
 ): (sessionId: string, live: boolean) => Promise<void> {
-  const stopButton = requireElement("replayStopButton", HTMLButtonElement);
+  const controls = createReplayControls();
+  controls.id = "replayControls";
+  document.body.append(controls);
   let current: AbortController | undefined;
 
   /** A token for this one session. Your app gets it from its backend, which holds the key. */
@@ -553,28 +556,16 @@ function wireReplaySession(
     }
   }
 
-  stopButton.addEventListener("click", () => {
-    current?.abort();
-    status.textContent = "Replay stopped.";
-  });
-
   return async (sessionId, live) => {
     current?.abort();
     const { signal } = (current = new AbortController());
-    const stop = current.abort.bind(current);
-    signal.addEventListener("abort", () => {
-      stopButton.hidden = true;
-      delete canvas.dataset.replay;
-    });
     canvas.dataset.replay = "loading";
     canvas.dataset.replayClicks = "0";
-    stopButton.hidden = false;
 
     const where = { endpoint: COLLECTOR_URL, sessionId };
     const source: CollectorSourceOptions = live
       ? { ...where, getToken: () => mintToken(sessionId) }
       : { ...where, apiKey };
-    let played = 0;
     try {
       const replay = await replaySession({
         source,
@@ -583,27 +574,29 @@ function wireReplaySession(
         live: live && "auto",
         liveDelayMs: LIVE_DELAY_MS,
         overlay: { cursor: { color: "#a855f7" }, clicks: true, meshLabel: true, heat: true },
-        onEvent: (event) => {
-          played += 1;
-          showInScene(event);
-        },
+        onEvent: showInScene,
       });
       if (!replay.isPlaying) {
-        stop();
+        replay.dispose();
+        delete canvas.dataset.replay;
         status.textContent = "That session has nothing to replay.";
         return;
       }
+      controls.session = replay;
+      replay.on("dispose", () => {
+        delete canvas.dataset.replay;
+        if (!signal.aborted) status.textContent = "Replay closed."; // not replaced by the next one
+      });
       canvas.dataset.replay = "playing";
       status.textContent = replay.canFollow
         ? `Following ${sessionId} live…`
         : "Replaying — watch the camera move and boxes flash…";
       replay.on("complete", () => {
-        stop();
-        status.textContent = `Replay complete (${played} events).`;
+        status.textContent = `Replay complete (${replay.events.length} events).`;
       });
     } catch (err) {
-      if (signal.aborted) return;
-      stop();
+      if (signal.aborted) return; // by the next replay
+      delete canvas.dataset.replay;
       status.textContent = err instanceof Error ? err.message : "Replay failed.";
     }
   };

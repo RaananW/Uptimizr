@@ -121,13 +121,16 @@ replay on your own machine, pass `apiKey` in its place.
 | `onError`         | Following failed for good. Playback finishes the events it has. Default: `console.error`. |
 | `onWarning`       | Explains why nothing seems to happen: no events, none that move the camera, or no camera. Default: `console.warn`. |
 
+- **Your user needs buttons.** [`<uptimizr-replay-controls>`](/docs/guides/replay/controls/) is a ready-made
+  bar with a timeline. It controls what `replaySession` returns.
 - **Playback starts by itself.** To start paused, call `replay.pause()` right after the `await`.
 - **If loading fails,** the promise rejects with a [`ReplayAccessError`](/docs/guides/replay/live/#errors).
   By then your camera works again and your client captures again.
 - **`replay.dispose()` ends everything.** It stops the playback and the live connection, removes the
   overlay, gives your camera back and resumes your client. A client that was paused before stays paused.
   You can call it from any callback. The end of a session doesn't do this by itself, so that your user can
-  still look back: call it in `replay.on("complete", …)` if you want it to.
+  still look back: call it in `replay.on("complete", …)` if you want it to. Afterwards `replay.isDisposed` is true, and
+  `replay.on("dispose", …)` has told you so.
 - **One replay at a time.** Dispose the old one before you start another in the same scene.
 - **If your page can go away while a session loads,** pass a `signal` and abort it. Until the promise
   resolves there is nothing to dispose, and your camera and client are already on hold.
@@ -348,10 +351,11 @@ A driver on its own leaves your camera controls and your client alone.
 | `setSpeed(speed)`           | Change the speed at any time, also while playing. It must be a positive number.     |
 | `durationMs`, `elapsedMs`   | The length of the session and the current position.                                 |
 | `isPlaying`, `speed`        | The current state.                                                                  |
-| `on(type, callback)`        | Listen to `progress`, `complete`, `mode` or `append`. Returns an unsubscribe function. |
+| `events`, `startTs`         | The events held so far, and the `ts` at which the first one plays.                  |
+| `on(type, callback)`        | Listen to `progress`, `playing`, `complete`, `mode` or `append`. Returns an unsubscribe function. |
 
 The third constructor argument takes `speed`, `onProgress(elapsedMs, durationMs)` and `onComplete()`,
-plus the two live options below.
+plus the two live options below. [The ready-made controls](/docs/guides/replay/controls/) also take a player.
 
 ### Following a session that is still growing
 

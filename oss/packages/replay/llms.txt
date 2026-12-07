@@ -9,6 +9,7 @@
 - [Agent guide](./AGENTS.md): rules and canonical usage for AI agents.
 - [Integration & API reference](https://github.com/RaananW/Uptimizr/blob/main/docs/integration.md): the replay event stream and endpoints.
 - [Replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call): `replaySession` with complete Babylon.js and three.js examples, and `createReplaySession` for other engines.
+- [Playback controls](https://www.uptimizr.com/docs/guides/replay/controls/): the `<uptimizr-replay-controls>` element, its events, keys and styles.
 - [Follow a live session](https://www.uptimizr.com/docs/guides/replay/live/): a complete example, authentication, errors.
 - [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): replay on the user's own infra (0006), NDJSON streaming (0015).
 
@@ -18,6 +19,8 @@
   it while it is live (`live: "auto"`) and draw cursor, clicks, mesh label and heat over it. Holds the camera
   controls and pauses your SDK client until `dispose()`. Returns the player controls plus `status` and
   `dispose()`. Start here.
+- `createReplayControls(session)` (subpath `./controls`) — the `<uptimizr-replay-controls>` element: play, speed,
+  timeline with event marks, LIVE and close. `defineReplayControls()` registers the tag for use in markup.
 - `createReplaySession(options)` — the same for any engine: pass a `driver`, and a `projector` from
   `@uptimizr/overlay` to draw.
 - `ReplayPlayer` — `play` / `pause` / `seek(ms)` / `stop` / `setSpeed(n)` / `on(type, cb)`, driven by a
