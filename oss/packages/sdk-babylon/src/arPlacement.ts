@@ -1,6 +1,8 @@
+import type { Scene } from "@babylonjs/core";
 import type { Collector, CollectorContext, CollectorHandle } from "@uptimizr/sdk-core";
 import { toCanonicalPosition } from "@uptimizr/sdk-core";
 import type { ArPlacementSurface, Vec3 } from "@uptimizr/schema";
+import { sceneHandedness } from "./vec.js";
 
 /**
  * WebXR AR object-placement capture for the Babylon.js connector (#156, ADR 0048).
@@ -72,7 +74,10 @@ export interface ArPlacementStart {
 
 /** A single place / re-place action: where the model currently sits and on what. */
 export interface ArPlaceCandidate {
-  /** Current world position of the model (Babylon left-handed, or a canonical tuple). */
+  /**
+   * Current world position of the model: a Babylon `Vector3` in the scene's own frame, or
+   * an `[x, y, z]` tuple that is already canonical (left-handed, y-up).
+   */
   position?: Vector3Like;
   /** Surface normal at the hit, used to classify the surface when `surface` is absent. */
   normal?: Vector3Like;
@@ -116,6 +121,12 @@ export interface BabylonArPlacementOptions {
   hitTest?: ArHitTestLike;
   /** Default model name when a `start`/`settle` doesn't carry one. */
   mesh?: string;
+  /**
+   * The Babylon scene the model is placed in. Needed when the scene is right-handed
+   * (`useRightHandedSystem`), so `Vector3` positions are converted to the canonical frame
+   * (ADR 0018). Without it they are taken as left-handed.
+   */
+  scene?: Scene;
 }
 
 /** Mutable state for the placement currently being tracked. */
@@ -123,6 +134,7 @@ interface ActivePlacement {
   mesh: string;
   startedAtMs: number;
   attempts: number;
+  /** The latest pose; its position is canonical. */
   candidate?: { position?: Vec3; surface?: ArPlacementSurface };
 }
 
@@ -163,7 +175,11 @@ export function babylonArPlacementCollector(options: BabylonArPlacementOptions):
       };
 
       const applyCandidate = (c: ArPlaceCandidate) => {
-        const position = toTuple(c.position);
+        const raw = toTuple(c.position);
+        const position =
+          raw && !Array.isArray(c.position)
+            ? toCanonicalPosition(raw, sceneHandedness(options.scene))
+            : raw;
         const surface =
           c.surface ?? (c.normal ? classifyArSurface(c.normal, position?.[1]) : hoverSurface);
         const prev = active?.candidate;
@@ -202,7 +218,7 @@ export function babylonArPlacementCollector(options: BabylonArPlacementOptions):
         ctx.emit({
           type: "ar_placement",
           mesh: input.mesh ?? active!.mesh,
-          position: toCanonicalPosition(position, "left"),
+          position: position,
           surface,
           attempts,
           timeToPlaceMs,

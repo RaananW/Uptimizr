@@ -6,7 +6,8 @@ import {
   xrSource,
 } from "@uptimizr/sdk-core";
 import type { XrCaptureOptions, XrInputSourceLike, XrRayProbe } from "@uptimizr/sdk-core";
-import type { Handedness, InputSource, Vec3 } from "@uptimizr/schema";
+import type { CoordinateHandedness, Handedness, InputSource, Vec3 } from "@uptimizr/schema";
+import { sceneHandedness } from "./vec.js";
 
 // Re-export the shared XR option/probe shapes so consumers can import them from the
 // Babylon connector surface alongside the collector.
@@ -27,9 +28,9 @@ export type { XrCaptureOptions, XrRayHit, XrRayProbe } from "@uptimizr/sdk-core"
  * (`kind: "select"` / `"squeeze"`). No new event types or fields are introduced.
  *
  * Everything is read **structurally** (no hard import of `@babylonjs/core`'s WebXR
- * classes), mirroring {@link babylonCollector}. Babylon is left-handed — the same as
- * the canonical wire frame (ADR 0018) — so canonicalization is a copy; it is applied
- * anyway to keep the emission boundary uniform across connectors.
+ * classes), mirroring {@link babylonCollector}. The pose is read in the scene's own
+ * frame and converted to the canonical wire frame (ADR 0018) at the emission boundary,
+ * which only changes it in a right-handed scene.
  */
 
 /** Babylon column-major 4×4 matrix view (`TransformNode.getWorldMatrix().m`). */
@@ -41,6 +42,8 @@ interface BabylonMatrixLike {
 interface BabylonNodeLike {
   getWorldMatrix?(): BabylonMatrixLike;
   computeWorldMatrix?(force?: boolean): BabylonMatrixLike;
+  /** `Node.getScene()` — tells the handedness of the world frame. */
+  getScene?(): object;
 }
 
 /** Structural view of a Babylon `Observable<T>` (only the bits we use). */
@@ -120,19 +123,21 @@ const SQUEEZE_TYPE = "squeeze";
 // Babylon `WebXRState.IN_XR` — the user is in an active immersive session.
 const WEBXR_STATE_IN_XR = 2;
 
-/** A controller pose in Babylon's left-handed world frame. */
-interface PoseLH {
+/** A controller pose in the scene's world frame. */
+interface PointerPose {
   origin: Vec3;
   direction: Vec3;
+  handedness: CoordinateHandedness;
 }
 
 /**
  * Read a controller's world-space ray from its pointer node's world matrix.
- * Babylon is **left-handed** and its controller pointer looks along local **+Z**, so
- * the world forward is the (normalized) third basis column; the origin is the
- * translation. Returns `undefined` when the matrix isn't available yet.
+ * The pointer looks along local **+Z** in a left-handed scene and local **−Z** in a
+ * right-handed one, so the world forward is the (normalized) third basis column, negated
+ * in the second case; the origin is the translation. Returns `undefined` when the matrix
+ * isn't available yet.
  */
-function readPointerPose(node: BabylonNodeLike | undefined): PoseLH | undefined {
+function readPointerPose(node: BabylonNodeLike | undefined): PointerPose | undefined {
   const matrix = node?.getWorldMatrix?.() ?? node?.computeWorldMatrix?.(true);
   const e = matrix?.m;
   if (!e || e.length < 16) return undefined;
@@ -140,11 +145,12 @@ function readPointerPose(node: BabylonNodeLike | undefined): PoseLH | undefined 
   let fx = (e[8] as number) ?? 0;
   let fy = (e[9] as number) ?? 0;
   let fz = (e[10] as number) ?? 0;
-  const len = Math.hypot(fx, fy, fz) || 1;
+  const handedness = sceneHandedness(node?.getScene?.());
+  const len = (Math.hypot(fx, fy, fz) || 1) * (handedness === "right" ? -1 : 1);
   fx /= len;
   fy /= len;
   fz /= len;
-  return { origin, direction: [fx, fy, fz] };
+  return { origin, direction: [fx, fy, fz], handedness };
 }
 
 /**
@@ -283,10 +289,10 @@ export function babylonXrCollector(options: BabylonXrCollectorOptions): Collecto
             source,
             ...(handed ? { handedness: handed, sourceId: handed } : {}),
             ray: {
-              origin: toCanonicalPosition(pose.origin, "left"),
-              direction: toCanonicalDirection(pose.direction, "left"),
+              origin: toCanonicalPosition(pose.origin, pose.handedness),
+              direction: toCanonicalDirection(pose.direction, pose.handedness),
             },
-            ...(hit ? { hitPoint: toCanonicalPosition(hit.point, "left") } : {}),
+            ...(hit ? { hitPoint: toCanonicalPosition(hit.point, pose.handedness) } : {}),
             ...(hit && hit.name ? { hitMesh: hit.name } : {}),
           });
         }
@@ -300,11 +306,11 @@ export function babylonXrCollector(options: BabylonXrCollectorOptions): Collecto
         const source = src ? xrSource(src) : "xr-controller";
         const handed = src ? xrHandedness(src) : undefined;
         const ray = {
-          origin: toCanonicalPosition(pose.origin, "left"),
-          direction: toCanonicalDirection(pose.direction, "left"),
+          origin: toCanonicalPosition(pose.origin, pose.handedness),
+          direction: toCanonicalDirection(pose.direction, pose.handedness),
         };
         const hit = raycast ? raycast(pose.origin, pose.direction) : undefined;
-        const hitPoint = hit ? toCanonicalPosition(hit.point, "left") : undefined;
+        const hitPoint = hit ? toCanonicalPosition(hit.point, pose.handedness) : undefined;
         const hitMesh = hit && hit.name ? hit.name : undefined;
 
         // The trigger ("select") is the XR analogue of a click.

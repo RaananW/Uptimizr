@@ -111,6 +111,14 @@ is needed; a finger tap and a stylus click are distinguishable downstream (the
 pointer/world heatmap query endpoints accept a `source` filter). Unknown pointer
 types map to `other`, and the field is omitted when the source is unknown.
 
+### Right-handed scenes
+
+World-space data is sent in the canonical frame (left-handed, y-up). In a scene with
+`useRightHandedSystem = true` the connector converts it, reading the setting for every
+sample. `babylonArPlacementCollector` needs the `scene` option for that. Sessions from
+versions before 1.2.0 hold raw right-handed values: see
+[what to do with them](https://www.uptimizr.com/docs/connectors/babylon/#right-handed-data-from-before-120).
+
 ### Pointer lock (ADR 0034)
 
 When the rendering canvas holds the browser pointer lock (`engine.enterPointerlock()`,

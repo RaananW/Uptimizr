@@ -611,6 +611,20 @@ await client.stop("manual");
 fields or sample a noisy channel. It is **not** exposed through `trackScene` —
 reach for the custom-client path when you need it.
 
+### Right-handed scenes (`useRightHandedSystem`)
+
+World-space data is sent left-handed and y-up (ADR 0018). That is Babylon's default; if
+the scene sets `useRightHandedSystem = true`, `@uptimizr/babylon` converts every position,
+direction, rotation and bounding box. It reads the setting for every sample, so it can
+be set after `trackScene` as long as no content is loaded yet. On `session_start`,
+`connector.coordinateSystem` is the scene's own frame and
+`connector.worldFrame: "canonical"` says the data was converted.
+
+Versions before 1.2.0 sent raw right-handed values, which are mirrored along Z. Stored
+events are not changed, so a heatmap over old and new sessions mixes both. What to do
+after the update is listed in the
+[Babylon.js connector docs](https://www.uptimizr.com/docs/connectors/babylon/#right-handed-data-from-before-120).
+
 ### AR placement capture (WebXR "view in your room")
 
 Retail AR placement is app-driven — only your app knows when the visitor enters
@@ -632,6 +646,7 @@ client.use(
     onSettleObservable, // fires on confirm with { position, scale?, final? }
     // Optional: let the collector classify the surface for you.
     hitTest: xrHitTest, // Babylon WebXRHitTest feature (onHitTestResultObservable)
+    scene, // required if the scene is right-handed, to convert `position`
   }),
 );
 ```
@@ -2480,6 +2495,9 @@ drilled into a place by name (`?region=entrance`, see above).
   "description": "Where visitors pay.", // optional, ≤ 500 chars
 }
 ```
+
+`bounds` is in the canonical left-handed, y-up frame of all recorded positions. In a
+right-handed engine, negate both Z values and swap them.
 
 Regions **may overlap** — a point can be inside several (the enclosing hall and
 the counter within it). At most 200 regions per scene. The write **replaces the

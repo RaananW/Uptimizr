@@ -25,6 +25,8 @@ import type {
 import {
   poseUnchanged,
   resolveCadence,
+  toCanonicalAabb,
+  toCanonicalQuat,
   wireGpuDeviceLost,
   wireGpuUncapturedError,
   wireContextCreationFailure,
@@ -39,9 +41,9 @@ import type {
   WebGpuShaderDeviceLike,
   WebGlErrorContextLike,
 } from "@uptimizr/sdk-core";
-import type { Aabb, InputSource } from "@uptimizr/schema";
+import type { Aabb, CoordinateHandedness, InputSource } from "@uptimizr/schema";
 import { resolveTrackedCamera } from "./scene.js";
-import { clamp01, toVec3, toQuat, toVec2 } from "./vec.js";
+import { clamp01, sceneHandedness, toQuat, toVec2, toVec3, toWorldVec3 } from "./vec.js";
 
 /**
  * Map a DOM pointer's `pointerType` to an Uptimizr {@link InputSource} (ADR
@@ -551,16 +553,22 @@ function sampleGaze(
     maxDistance,
   );
   const pick = (scene as unknown as ScenePicker).pickWithRay(ray, predicate);
-  const hitPoint = pick?.hit && pick.pickedPoint ? toVec3(pick.pickedPoint) : undefined;
+  const hitPoint =
+    pick?.hit && pick.pickedPoint
+      ? toWorldVec3(pick.pickedPoint, sceneHandedness(scene))
+      : undefined;
   const hitMesh = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name : undefined;
   return { ...(hitPoint ? { hitPoint } : {}), ...(hitMesh ? { hitMesh } : {}) };
 }
 
-function readTarget(camera: Camera): [number, number, number] | undefined {
+function readTarget(
+  camera: Camera,
+  handedness: CoordinateHandedness,
+): [number, number, number] | undefined {
   const c = camera as unknown as CameraView;
   if (typeof c.getTarget === "function") {
     const t = c.getTarget();
-    if (t) return toVec3(t);
+    if (t) return toWorldVec3(t, handedness);
   }
   return undefined;
 }
@@ -577,20 +585,19 @@ interface GestureCameraView extends CameraView {
 
 /**
  * Snapshot a Babylon camera into an engine-agnostic {@link CameraGestureSample}
- * (ADR 0025). Babylon's world frame is already the canonical frame (ADR 0018), so
- * no coordinate conversion is needed. `target`/`radius` are present for
+ * (ADR 0025), in the canonical frame (ADR 0018). `target`/`radius` are present for
  * `ArcRotateCamera` (giving an explicit pivot + distance); other cameras provide
  * position + forward (+ up + fov), and the classifier infers a pivot from the
  * view rays when one is not supplied.
  */
-function readGestureSample(camera: Camera): CameraGestureSample {
+function readGestureSample(camera: Camera, handedness: CoordinateHandedness): CameraGestureSample {
   const c = camera as unknown as GestureCameraView;
   const sample: CameraGestureSample = {
-    position: toVec3(c.globalPosition),
-    forward: toVec3(c.getForwardRay().direction),
+    position: toWorldVec3(c.globalPosition, handedness),
+    forward: toWorldVec3(c.getForwardRay().direction, handedness),
   };
-  if (c.upVector) sample.up = toVec3(c.upVector);
-  const target = readTarget(camera);
+  if (c.upVector) sample.up = toWorldVec3(c.upVector, handedness);
+  const target = readTarget(camera, handedness);
   if (target && typeof c.radius === "number") {
     sample.pivot = target;
     sample.distance = c.radius;
@@ -740,14 +747,22 @@ function isCameraNode(node: WorldTransformNode): boolean {
 /**
  * Read a node's world transform into a `node_transform` sample. Forces a world-
  * matrix refresh so the read reflects the current frame, then reads the absolute
- * (world-frame) position/rotation/scale. Scale is omitted when it is identity so
+ * (world-frame) position/rotation/scale, converted to the canonical frame (ADR 0018).
+ * Scale is the same in both handednesses; it is omitted when it is identity so
  * the common static-scale case stays off the wire (ADR 0027).
  */
-function readNodeTransform(node: WorldTransformNode, scaleEps: number): NodeSample {
+function readNodeTransform(
+  node: WorldTransformNode,
+  scaleEps: number,
+  handedness: CoordinateHandedness,
+): NodeSample {
   node.computeWorldMatrix?.(true);
   const p = node.absolutePosition ?? { x: 0, y: 0, z: 0 };
   const q = node.absoluteRotationQuaternion ?? { x: 0, y: 0, z: 0, w: 1 };
-  const sample: NodeSample = { position: toVec3(p), rotation: toQuat(q) };
+  const sample: NodeSample = {
+    position: toWorldVec3(p, handedness),
+    rotation: toCanonicalQuat(toQuat(q), handedness),
+  };
   const s = node.absoluteScaling;
   if (
     s &&
@@ -770,18 +785,26 @@ interface SkinnedNode {
   skeleton?: { bones?: BoneNode[] } | null;
 }
 
+/** The elements of a 4×4 matrix with exactly one Z index: what a Z reflection negates. */
+const Z_REFLECTED = [2, 6, 8, 9, 11, 14] as const;
+
 /**
  * Read a bone's **skeleton-local** matrix as a fresh, owned 16-float column-major
  * `Float32Array` (ADR 0027 Tier 2). The aggregator decomposes it into
  * position/rotation/scale (the offload-eligible math, #10) — keeping the bone's
  * live Babylon matrix untouched (the copy is what gets transferred to the worker).
+ * In a right-handed scene the copy is reflected into the canonical frame (ADR 0018): the
+ * reflection applies to a local pose the same way as to a world one.
  * Returns `null` when the bone exposes no readable local matrix.
  */
-function readBoneMatrix(bone: BoneNode): Float32Array | null {
+function readBoneMatrix(bone: BoneNode, handedness: CoordinateHandedness): Float32Array | null {
   const local = bone.getLocalMatrix?.();
   const m = local?.m;
   if (!m || m.length < 16) return null;
-  return Float32Array.from(m as ArrayLike<number>);
+  const matrix = Float32Array.from(m);
+  // Subtracting from 0 keeps `-0` out of the payload.
+  if (handedness === "right") for (const i of Z_REFLECTED) matrix[i] = 0 - matrix[i]!;
+  return matrix;
 }
 
 /**
@@ -830,8 +853,8 @@ function resolveActorNode(scene: ActorLookupScene, actor: BabylonActor): WorldTr
 
 /**
  * Read a mesh's world-space bounding sphere (centre + radius) and AABB
- * defensively. The AABB (#53) reuses the scene-proxy tuple convention
- * `[minX, minY, minZ, maxX, maxY, maxZ]`.
+ * defensively, in the scene's own frame. The AABB (#53) reuses the scene-proxy tuple
+ * convention `[minX, minY, minZ, maxX, maxY, maxZ]`.
  */
 function readWorldSphere(mesh: {
   getBoundingInfo?: () => unknown;
@@ -1055,7 +1078,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
         if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) {
           return undefined;
         }
-        return toVec3(p);
+        return toWorldVec3(p, sceneHandedness(scene));
       });
       const timers: ReturnType<typeof setInterval>[] = [];
       const renderObservers: Array<() => void> = [];
@@ -1099,11 +1122,13 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
         const cam = resolveTrackedCamera(scene, explicitCamera);
         if (!cam) return;
         const view = cam as unknown as CameraView;
-        const target = readTarget(cam);
+        const handedness = sceneHandedness(scene);
+        const target = readTarget(cam, handedness);
         const intrinsics = readCameraIntrinsics(scene, cam);
         const pose: CameraPose = {
-          position: toVec3(view.globalPosition),
-          direction: toVec3(view.getForwardRay().direction),
+          position: toWorldVec3(view.globalPosition, handedness),
+          // `getForwardRay` already follows the scene's forward axis (−Z when right-handed).
+          direction: toWorldVec3(view.getForwardRay().direction, handedness),
           ...(target ? { target } : {}),
           ...intrinsics,
         };
@@ -1153,7 +1178,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
         // camera resolves (e.g. headless perf capture).
         const perfCam = resolveTrackedCamera(scene, explicitCamera);
         const position = perfCam
-          ? toVec3((perfCam as unknown as CameraView).globalPosition)
+          ? toWorldVec3((perfCam as unknown as CameraView).globalPosition, sceneHandedness(scene))
           : undefined;
         snapshot({
           channel: "perf",
@@ -1225,10 +1250,11 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
               }
               return;
             }
+            const handedness = sceneHandedness(scene);
             snapshot({
               channel: "node",
               nodeId: id,
-              decomposed: readNodeTransform(node, cameraEpsilon),
+              decomposed: readNodeTransform(node, cameraEpsilon, handedness),
               scaleEps: cameraEpsilon,
             });
             // Subtree descendants (ADR 0033): walk the bounded hierarchy and emit
@@ -1244,7 +1270,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
                   channel: "node",
                   nodeId: id,
                   childPath,
-                  decomposed: readNodeTransform(child, cameraEpsilon),
+                  decomposed: readNodeTransform(child, cameraEpsilon, handedness),
                   scaleEps: cameraEpsilon,
                 });
               }
@@ -1283,10 +1309,11 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
               }
               return;
             }
+            const handedness = sceneHandedness(scene);
             for (const bone of bones) {
               const boneId = bone.name;
               if (typeof boneId !== "string") continue;
-              const matrix = readBoneMatrix(bone);
+              const matrix = readBoneMatrix(bone, handedness);
               if (!matrix) continue;
               snapshot({
                 channel: "node",
@@ -1345,6 +1372,8 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
             const cam = resolveTrackedCamera(scene, explicitCamera);
             if (!cam) return;
             const view = cam as unknown as CameraView;
+            // The camera and mesh centres only feed relative math (distances and angles), so
+            // they stay in the scene's own frame; only the emitted AABB is converted.
             const camPos = toVec3(view.globalPosition);
             const fwd = toVec3(view.getForwardRay().direction);
             const fov = typeof view.fov === "number" ? view.fov : 0.8;
@@ -1396,7 +1425,9 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
                 radius: sphere.radius,
                 // Ride the world AABB along only when bounds capture is on (#53);
                 // the aggregator dedupes/rounds it across the window.
-                ...(visBoundingBox ? { aabb: sphere.aabb } : {}),
+                ...(visBoundingBox
+                  ? { aabb: toCanonicalAabb(sphere.aabb, sceneHandedness(scene)) }
+                  : {}),
               });
             }
             if (observations.length === 0) return;
@@ -1478,6 +1509,10 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           if (typeof frame === "number") centrePick = { frame, pick };
           return pick;
         };
+        const pickedPoint = (pick: PickingInfo | null): Vec3 | undefined =>
+          pick?.hit && pick.pickedPoint
+            ? toWorldVec3(pick.pickedPoint, sceneHandedness(scene))
+            : undefined;
         const pickForMove = (locked: boolean): PickingInfo | null => {
           if (locked) return pickAtCentre(true);
           if (typeof pickScene.pick !== "function") return null;
@@ -1591,7 +1626,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
             if (want.hoverDwell) updateHover(pick, source);
             if (emitMove) {
               lastPointerMove = now;
-              const hitPoint = pick?.hit && pick.pickedPoint ? toVec3(pick.pickedPoint) : undefined;
+              const hitPoint = pickedPoint(pick);
               const hitMesh = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name : undefined;
               ctx.emit({
                 type: "pointer_move",
@@ -1607,7 +1642,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           // Discrete events: Babylon has already picked them with its regular
           // (click) predicate, so `info.pickInfo` is used as is.
           const pick = locked ? pickAtCentre(false) : info.pickInfo;
-          const hitPoint = pick?.hit && pick.pickedPoint ? toVec3(pick.pickedPoint) : undefined;
+          const hitPoint = pickedPoint(pick);
           const hitMesh = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name : undefined;
           // Texture-space UV at the hit (#149): only meaningful when a mesh was hit.
           const uv = pick?.hit && pick.pickedMesh ? pickUv(pick) : undefined;
@@ -1630,7 +1665,11 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
             if (info.type === POINTER.DOWN) {
               const cam = resolveTrackedCamera(scene, explicitCamera);
               if (cam) {
-                gestureStart = { sample: readGestureSample(cam), ts: ctx.now(), source };
+                gestureStart = {
+                  sample: readGestureSample(cam, sceneHandedness(scene)),
+                  ts: ctx.now(),
+                  source,
+                };
               }
             } else if (info.type === POINTER.UP && gestureStart) {
               const cam = resolveTrackedCamera(scene, explicitCamera);
@@ -1642,7 +1681,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
                 snapshot({
                   channel: "gesture",
                   start: opened.sample,
-                  end: readGestureSample(cam),
+                  end: readGestureSample(cam, sceneHandedness(scene)),
                   durationMs: Math.max(0, Math.round(ctx.now() - opened.ts)),
                   options: { sensitivity: cameraGestureSensitivity },
                   ...(opened.source ? { source: opened.source } : {}),
@@ -1680,7 +1719,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
               type: "mesh_interaction",
               mesh: pick.pickedMesh.name,
               kind: "pick",
-              ...(pick.pickedPoint ? { point: toVec3(pick.pickedPoint) } : {}),
+              ...(hitPoint ? { point: hitPoint } : {}),
               ...(uv ? { uv } : {}),
               ...(source ? { source } : {}),
             });

@@ -1,5 +1,6 @@
 import type { Scene } from "@babylonjs/core";
 import type { Connector } from "@uptimizr/schema";
+import { sceneHandedness } from "./vec.js";
 
 /**
  * Minimal view of the Babylon fields we read for connector provenance. Read
@@ -7,7 +8,6 @@ import type { Connector } from "@uptimizr/schema";
  * to a concrete type.
  */
 interface SceneFrameView {
-  useRightHandedSystem?: boolean;
   getEngine?: () => { constructor?: { Version?: string } } | undefined;
 }
 
@@ -17,20 +17,20 @@ interface SceneFrameView {
  * coordinate frame.
  *
  * Babylon is left-handed / y-up by default, which is Uptimizr's canonical wire
- * frame — so world-space data needs no conversion. The handedness is read from the
- * live scene (`useRightHandedSystem`) so the recorded frame is honest if the host
- * opted into right-handed mode.
+ * frame. In a right-handed scene (`useRightHandedSystem`) the collectors convert
+ * world-space data before emitting it, so `coordinateSystem` describes the scene and
+ * `worldFrame` the data.
  *
  * Pass the result to `client.start({ connector })` so it rides along on the
  * `session_start` event. `trackScene` does this automatically.
  */
 export function readConnector(scene: Scene): Connector {
   const view = scene as unknown as SceneFrameView;
-  const handedness = view.useRightHandedSystem === true ? "right" : "left";
 
   const connector: Connector = {
     name: "babylon",
-    coordinateSystem: { handedness, upAxis: "y", unitScale: 1 },
+    coordinateSystem: { handedness: sceneHandedness(scene), upAxis: "y", unitScale: 1 },
+    worldFrame: "canonical",
   };
 
   const engine = typeof view.getEngine === "function" ? view.getEngine() : undefined;
