@@ -38,6 +38,7 @@ interface CameraConfig {
   dir?: [number, number, number];
   isPerspectiveCamera?: boolean;
   fov?: number;
+  aspect?: number;
 }
 
 /** A stub three camera whose world readers write into the collector's sink. */
@@ -47,6 +48,7 @@ function makeCamera(cfg: CameraConfig = {}) {
   return {
     isPerspectiveCamera: cfg.isPerspectiveCamera ?? false,
     fov: cfg.fov,
+    aspect: cfg.aspect,
     getWorldPosition(t: { set(x: number, y: number, z: number): unknown }) {
       t.set(pos[0], pos[1], pos[2]);
       return t;
@@ -186,6 +188,29 @@ describe("threeCollector", () => {
 
     const cam = events.find((e) => e.type === "camera_sample") as { fov?: number };
     expect(cam.fov).toBeCloseTo(Math.PI / 2, 6);
+    handle.stop();
+  });
+
+  it.each([
+    [{ isPerspectiveCamera: true, fov: 60, aspect: 1.5 }, 1.5],
+    // A host that sizes the camera from a zero-height canvas.
+    [{ isPerspectiveCamera: true, fov: 60, aspect: Infinity }, undefined],
+    [{ isPerspectiveCamera: true, fov: 60, aspect: NaN }, undefined],
+    [{ isPerspectiveCamera: true, fov: 60, aspect: 0 }, undefined],
+    [{ isPerspectiveCamera: false, aspect: 1.5 }, undefined],
+  ])("records the aspect ratio of a perspective camera: %o", (cfg, aspect) => {
+    const { ctx, events } = makeCtx();
+    const handle = threeCollector({
+      scene: emptyScene,
+      camera: makeCamera(cfg),
+      renderer: makeRenderer(makeCanvas()),
+      capture: { perf: false },
+      raycast: () => undefined,
+    }).start(ctx)!;
+
+    const cam = events.find((e) => e.type === "camera_sample") as { aspect?: number };
+    expect(cam.aspect).toBe(aspect);
+    expect("aspect" in cam).toBe(aspect !== undefined);
     handle.stop();
   });
 
