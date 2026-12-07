@@ -120,7 +120,7 @@ They are validated at the boundary like events; they just are not part of `anyEv
 1. Create `src/events/myEvent.ts`:
 
    ```ts
-   import { z } from "zod";
+   import * as z from "zod";
    import { defineEvent } from "./defineEvent.js";
 
    export const myEventSchema = defineEvent("my_event", {

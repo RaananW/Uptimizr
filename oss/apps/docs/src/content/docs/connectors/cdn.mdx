@@ -1,7 +1,7 @@
 ---
 title: Install via CDN / script tag
 description: Use Uptimizr connectors with no build step — load a standalone bundle from a CDN or your own static host and call window.Uptimizr.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-07
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -187,5 +187,6 @@ reference](/docs/guides/configuration/) works identically.
 
 ## Replay from a script tag
 
-The replay bundle exposes `window.UptimizrReplay` with a one-call `replayInScene` helper — see the
+The replay bundle exposes `window.UptimizrReplay`. Its `replayInScene` plays a session in your Babylon.js
+scene, follows it while it is live, and can draw the visitor's pointer and clicks over it. See the
 [session replay guide](/docs/guides/replay/#option-b--script-tag).

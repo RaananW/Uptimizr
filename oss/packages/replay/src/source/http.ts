@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { accessErrorFrom, ReplayAccessError } from "../errors.js";
 import type { CollectorAuth, CollectorSourceOptions } from "./types.js";
 

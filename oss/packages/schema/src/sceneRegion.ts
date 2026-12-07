@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { aabbSchema } from "./sceneProxy.js";
 import { LIMITS } from "./limits.js";
 
