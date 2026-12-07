@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Scene } from "@babylonjs/core";
-import type { AggregatorConfig, CollectorContext, EventInput, Snapshot } from "@uptimizr/sdk-core";
-import { createAggregator } from "@uptimizr/sdk-core";
+import type { AnyEvent } from "@uptimizr/schema";
+import type {
+  AggregatorConfig,
+  Collector,
+  CollectorContext,
+  EventInput,
+  Snapshot,
+} from "@uptimizr/sdk-core";
+import { createAggregator, UptimizrClient } from "@uptimizr/sdk-core";
 import { babylonCollector } from "../collector.js";
 import { readDeviceCaps } from "../device.js";
 import { classifyCamera, readSceneMeta } from "../scene.js";
@@ -2383,5 +2390,98 @@ describe("readSceneMeta", () => {
       cameraName: "mainCamera",
       meshCount: 3,
     });
+  });
+});
+
+/** A real client around the collector, so `pause()` goes through sdk-core. */
+function pausableClient(collector: Collector) {
+  const sent: AnyEvent[] = [];
+  const client = new UptimizrClient({
+    projectId: "p1",
+    endpoint: "https://collect.example.com",
+    flushIntervalMs: 0,
+    transport: {
+      send: async (batch) => {
+        sent.push(...batch.events);
+        return true;
+      },
+    },
+  }).use(collector);
+  const ofType = (type: string) => sent.filter((e) => e.type === type);
+  /** The x of every position sent in events of this type. */
+  const xs = (type: string) =>
+    ofType(type).map((e) => (e as unknown as { position: number[] }).position[0]);
+  return { client, ofType, xs };
+}
+
+describe("babylonCollector across client.pause() and resume()", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("drops open measurements and records nothing the paused camera does", async () => {
+    const { scene, onPointerObservable, onBeforeRenderObservable } = makeScene();
+    (scene.getEngine() as unknown as { getDeltaTime: () => number }).getDeltaTime = () => 16;
+    const hero = {
+      name: "hero",
+      position: { x: 0, y: 0, z: 0 },
+      getTotalVertices: () => 100,
+      absolutePosition: { x: 0, y: 0, z: 0 },
+      getBoundingInfo: () => ({
+        boundingBox: {
+          minimumWorld: { x: -1, y: -1, z: 9 },
+          maximumWorld: { x: 1, y: 1, z: 11 },
+        },
+      }),
+    };
+    (scene as unknown as { meshes: unknown[] }).meshes = [hero];
+    const camera = scene.activeCamera as unknown as { globalPosition: { x: number } };
+    const pointer = pointerHarness(scene, onPointerObservable);
+    const press = (type: number) =>
+      onPointerObservable.trigger({ type, event: {}, pickInfo: null });
+    const { client, ofType, xs } = pausableClient(
+      babylonCollector({
+        scene,
+        capture: { hoverDwell: true, meshVisibility: true },
+        meshVisibility: { windowMs: 5000 },
+        actors: { hero: () => hero as never },
+        sampling: { nodes: { hero: 1 } },
+      }),
+    );
+    client.start();
+    const observers = () =>
+      [onPointerObservable, onBeforeRenderObservable].map((o) => o.observers.length);
+    const before = observers();
+
+    // Open a hover, a drag and a visibility window, and fill a frame-time window.
+    pointer.state.under = { hit: true, pickedMesh: { name: "hero" } };
+    pointer.move("mouse");
+    press(POINTER_DOWN);
+    for (let i = 0; i < 10; i++) onBeforeRenderObservable.trigger({});
+    vi.advanceTimersByTime(900);
+
+    client.pause();
+    expect(observers()).toEqual([0, 0]); // a replay pays nothing for the connector
+    expect(vi.getTimerCount()).toBe(0);
+    camera.globalPosition.x = 99;
+    hero.absolutePosition.x = 99;
+    vi.advanceTimersByTime(60_000);
+    camera.globalPosition.x = 2;
+    hero.absolutePosition.x = 2;
+    client.resume();
+    expect(observers()).toEqual(before);
+
+    // Finish everything that was open, then let one full window pass.
+    press(POINTER_UP);
+    pointer.state.under = null;
+    pointer.move("mouse");
+    onBeforeRenderObservable.trigger({});
+    vi.advanceTimersByTime(5000);
+    await client.stop();
+
+    expect(ofType("hover_dwell")).toEqual([]);
+    expect(ofType("camera_gesture")).toEqual([]);
+    expect(ofType("mesh_visibility")).toMatchObject([{ mesh: "hero", visibleMs: 16 }]);
+    expect(xs("camera_sample")).toEqual([1, 2]);
+    expect(xs("node_transform")).toEqual([0, 2]);
   });
 });

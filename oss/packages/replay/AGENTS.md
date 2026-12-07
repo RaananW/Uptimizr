@@ -37,8 +37,13 @@ const driver = createBabylonReplayDriver({
 });
 
 const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {} });
-player.play(); // play / pause / seek(ms) / stop
+player.play(); // play / pause / seek(ms) / stop / setSpeed(n) / on(type, cb)
 ```
+
+To follow a session that is still being recorded, pass `{ live: true }` and hand new events to
+`player.append(events)`. The playhead stays `liveDelayMs` (default 6000) behind the newest event;
+`pause()` and `seek()` switch to review, `goLive()` switches back. If the session is over but no
+`session_end` arrived, call `player.end()`; otherwise the player keeps waiting.
 
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
@@ -52,11 +57,11 @@ needs no engine and no player (ADR 0058). `auth` is one of:
 
 - `apiKey`: development only. It exposes a `query:raw` key, which opens every session of the project.
 - `getHeaders`: the headers for a proxy on the host's backend, sent unchanged on every request.
-- `getToken`: a session-scoped token, sent as `Authorization: Bearer`. The collector doesn't accept
-  these yet.
+- `getToken`: a token for this one session, sent as `Authorization: Bearer`. The host's backend mints it
+  with `POST /api/v1/live/token` and `{ "sessionId": "…" }`. Prefer this in a browser.
 
 `follow()` delivers the whole session again whenever a connection could have skipped events, so
-`onEvents` must accept repeats. Access failures are `ReplayAccessError`s with a `reason` and a
+`onEvents` must accept repeats; `player.append()` does. Call `player.end()` on status `ended`. Access failures are `ReplayAccessError`s with a `reason` and a
 `hint`; `onError` is called only when the source has stopped retrying.
 
 ## Scene backdrop
@@ -83,6 +88,10 @@ animations, so a backdrop can't take over the host's view.
   dynamically, and the global path resolves the host's loader instead of bundling one.
 - `ReplayPlayer` is driven by a pure `update(elapsedMs)`; seeking backward resets the driver and
   replays from the start, so playback stays deterministic — preserve this contract.
+- `append()` runs every few seconds on sessions of 100k+ events: never sort or key the whole history
+  there. It must not apply an event that belongs before one already applied, and never moves time zero
+  (ADR 0058 §3).
+- Keep `ReplayHandle` as it is; new player members go on `ReplayController`.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
 - Never put a key or token in an error message, or a session-scoped token in a URL.

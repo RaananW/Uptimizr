@@ -19,39 +19,37 @@ collector and an API key holding `query:raw`.
 npm install @uptimizr/replay @uptimizr/schema
 ```
 
-This moves a three.js camera to where the visitor is, and keeps it there:
+This follows a session in a three.js scene:
 
 ```ts
 import type { AnyEvent } from "@uptimizr/schema";
-import { createCollectorSource, ReplayAccessError } from "@uptimizr/replay";
+import { createCollectorSource, ReplayAccessError, ReplayPlayer } from "@uptimizr/replay";
 import { createThreeReplayDriver } from "@uptimizr/replay/three";
 
-const driver = createThreeReplayDriver({ scene, camera });
 const source = createCollectorSource({
   endpoint: "https://collect.example.com",
   sessionId,
-  apiKey, // development only, see below
+  // Your backend mints the token, see Authentication below.
+  getToken: async () => {
+    const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
+    if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+    return res.text();
+  },
 });
-
-// Events can be delivered more than once, so apply only what is newer.
-let newest = -Infinity;
-function applyNew(events: readonly AnyEvent[]) {
-  const before = newest;
-  for (const event of events) {
-    if (event.ts <= before) continue;
-    driver.apply(event);
-    newest = Math.max(newest, event.ts);
-  }
-}
 
 try {
   const recorded: AnyEvent[] = [];
   for await (const event of source.backfill()) recorded.push(event);
-  applyNew(recorded);
 
-  if (await source.isLive()) {
-    const stop = source.follow(applyNew, {
-      onStatus: (status) => console.log("live:", status),
+  const live = await source.isLive();
+  const player = new ReplayPlayer(recorded, createThreeReplayDriver({ scene, camera }), { live });
+  player.play();
+
+  if (live) {
+    const stop = source.follow((events) => player.append(events), {
+      onStatus: (status) => {
+        if (status === "ended") player.end();
+      },
       onError: (error) => console.error(error.reason, error.hint),
     });
     window.addEventListener("pagehide", stop);
@@ -62,9 +60,10 @@ try {
 }
 ```
 
-The SDK sends events every 5 seconds by default, so they arrive in bursts. Applying a burst at once, as
-above, jumps to the newest position. To show the movement in between, apply each event after a delay
-based on its `ts`.
+If the session is over, this plays the recording. If it is live, the player stays a few seconds behind
+the visitor, so the camera moves smoothly although the SDK sends events in batches. See
+[following a session that is still growing](/docs/guides/replay/#following-a-session-that-is-still-growing)
+for its controls.
 
 ## What the source does
 
@@ -81,6 +80,7 @@ based on its `ts`.
 When a connection starts, the collector sends only the session's last 200 events, and none after a
 restart. Whenever events could be missing, `follow()` loads the whole session again and passes it to
 `onEvents`. Your callback must therefore accept events it already has.
+`player.append()` drops them for you.
 
 Read `backfill()` to the end before you call `follow()` on the same source. The source then knows what
 you hold. Without a backfill, `follow()` loads the session itself.
@@ -104,6 +104,14 @@ collector no longer lists the session as live.
 
 ## Authentication
 
+### `getToken`: a token for one session
+
+Use this in a browser. Your backend keeps the API key, checks who is asking, and mints a token that reads
+only this session. [Replay in a browser, safely](/docs/guides/replay/security/) has the backend code.
+
+The source calls `getToken` before every request, so return a newly minted token each time. The collector
+ends a live connection when its token expires. The source then gets a new one and reconnects.
+
 ### `apiKey`: development only
 
 `apiKey` is the quickest way to try this on your own machine. Don't ship it. Everyone who can open the
@@ -112,7 +120,8 @@ screen.
 
 ### `getHeaders`: through your own backend
 
-Outside development, keep the key on your server and point `endpoint` at a proxy there:
+If the page can't reach the collector itself, keep the key on your server and point `endpoint` at a proxy
+there:
 
 ```ts
 const source = createCollectorSource({
@@ -130,23 +139,17 @@ pass a `fetchImpl` that adds `credentials: "include"`:
 fetchImpl: (url, init) => fetch(url, { ...init, credentials: "include" }),
 ```
 
-Your proxy checks that this user may see this session, then forwards three `GET` routes to the collector:
+Your proxy checks that this user may see this session and mints a
+[token for it](/docs/guides/replay/security/). With that token as `Authorization: Bearer`, it forwards
+three `GET` routes to the collector:
 
-| Route                                      | Add on the server                               |
-| ------------------------------------------ | ----------------------------------------------- |
-| `/api/v1/sessions/:id/events?format=ndjson` | The header `x-api-key`                          |
-| `/api/v1/live/sessions/:id`                | `?token=` with a live token                     |
-| `/api/v1/live/presence`                    | `?token=` with a live token                     |
+- `/api/v1/sessions/:id/events?format=ndjson`
+- `/api/v1/live/sessions/:id`
+- `/api/v1/live/presence`
 
-- Get a live token from `POST /api/v1/live/token`, sent with `x-api-key`. It is valid for 15 minutes by
-  default and covers the whole project, so keep it on the server too.
-- The two live routes are event streams. Pass each chunk on as it arrives, without buffering, and close
-  the collector's stream when the browser disconnects.
-- Presence lists every live session of the project. Remove the others before you pass it on.
-- Pass the collector's status and JSON body on when it refuses, so that the source can tell you why.
-
-A third option, `getToken`, is meant for tokens limited to one session. The collector doesn't issue or
-accept those yet.
+The two live routes are event streams. Pass each chunk on as it arrives, without buffering, and close the
+collector's stream when the browser disconnects. When the collector refuses, pass its status and JSON body
+on, so that the source can tell you why.
 
 ## Errors
 
@@ -165,7 +168,8 @@ accept those yet.
 `error.hint` says how to fix it and `error.status` is the HTTP status, if there was a response. Neither
 they nor `error.message` contain a key or token.
 
-If your `getHeaders` fails, `follow()` tries again later. To make it stop instead, for example because
+If your `getToken` or `getHeaders` fails, `follow()` tries again later. To make it stop instead, for example
+because
 the user signed out, throw `new ReplayAccessError("unauthorized")` from it.
 
 ## Your own connection

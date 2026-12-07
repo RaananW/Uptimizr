@@ -1,5 +1,6 @@
 ---
 import Analytics from "@vercel/analytics/astro";
+import { BLOG_FEED, BLOG_TITLE } from "../blog";
 import type { FaqItem } from "../faq";
 import "../styles/global.css";
 
@@ -8,20 +9,39 @@ interface Props {
   description?: string;
   /** Questions shown on the page, mirrored into `FAQPage` structured data. */
   faq?: readonly FaqItem[];
+  /** Social card for this page, 1200×630. Defaults to the site's. */
+  image?: { src: string; alt: string; type: string };
+  /** Set for a blog post: marks the page as an article, with its dates (`YYYY-MM-DD`) and tags. */
+  article?: { published: string; modified: string; tags: readonly string[] };
+  /** Advertise the blog's RSS feed on this page. */
+  feed?: boolean;
+  /** Keep the page out of search engines. */
+  noindex?: boolean;
+  /** Schema.org nodes for this page, added to the site's graph. */
+  structuredData?: readonly Record<string, unknown>[];
 }
 
 // Keep the title near 60 characters and the description near 155, the lengths search results show
 // before truncating. Both lead with the category ("3D analytics") and the engines people search for.
+const PRODUCT_DESCRIPTION =
+  "Open-source web analytics for 3D scenes. See what users look at and click in three.js, Babylon.js, WebGL and WebGPU apps, with heatmaps, FPS and session replay.";
 const {
   title = "3D analytics for three.js, Babylon.js & WebGPU | Uptimizr",
-  description = "Open-source web analytics for 3D scenes. See what users look at and click in three.js, Babylon.js, WebGL and WebGPU apps, with heatmaps, FPS and session replay.",
+  description = PRODUCT_DESCRIPTION,
   faq,
+  image,
+  article,
+  feed = false,
+  noindex = false,
+  structuredData = [],
 } = Astro.props;
 
 const repo = "https://github.com/RaananW/Uptimizr";
 const site = Astro.site ?? new URL("https://www.uptimizr.com");
 const canonical = new URL(Astro.url.pathname, site).href;
-const ogImage = new URL("/og.png", site).href;
+const siteImage = new URL("/og.png", site).href;
+const ogImage = image ? new URL(image.src, site).href : siteImage;
+const ogImageAlt = image?.alt ?? "Uptimizr — 3D analytics for the web";
 const orgId = new URL("/#organization", site).href;
 
 const graph: Record<string, unknown>[] = [
@@ -45,9 +65,9 @@ const graph: Record<string, unknown>[] = [
     "@type": "SoftwareApplication",
     "@id": new URL("/#software", site).href,
     name: "Uptimizr",
-    description,
+    description: PRODUCT_DESCRIPTION,
     url: site.href,
-    image: ogImage,
+    image: siteImage,
     applicationCategory: "DeveloperApplication",
     applicationSubCategory: "3D analytics",
     operatingSystem: "Web",
@@ -81,6 +101,7 @@ if (faq?.length) {
     })),
   });
 }
+graph.push(...structuredData);
 const jsonLd = { "@context": "https://schema.org", "@graph": graph };
 ---
 
@@ -93,30 +114,43 @@ const jsonLd = { "@context": "https://schema.org", "@graph": graph };
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {noindex && <meta name="robots" content="noindex" />}
     <link rel="sitemap" href="/sitemap-index.xml" />
+    {feed && <link rel="alternate" type="application/rss+xml" href={BLOG_FEED} title={BLOG_TITLE} />}
 
     <link rel="alternate" type="text/plain" href="/llms.txt" title="llms.txt" />
 
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={article ? "article" : "website"} />
+    {
+      article && (
+        <>
+          <meta property="article:published_time" content={article.published} />
+          <meta property="article:modified_time" content={article.modified} />
+          {article.tags.map((tag) => (
+            <meta property="article:tag" content={tag} />
+          ))}
+        </>
+      )
+    }
     <meta property="og:site_name" content="Uptimizr" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={ogImage} />
-    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:type" content={image?.type ?? "image/png"} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Uptimizr — 3D analytics for the web" />
+    <meta property="og:image:alt" content={ogImageAlt} />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <meta name="twitter:image:alt" content="Uptimizr — 3D analytics for the web" />
+    <meta name="twitter:image:alt" content={ogImageAlt} />
 
     <meta name="theme-color" content="#161210" />
-    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replaceAll("<", "\\u003c")} />
     <!-- Vercel Web Analytics: cookieless, no client persistent IDs, no consent banner needed. -->
     <Analytics />
     <noscript>

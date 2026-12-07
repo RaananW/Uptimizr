@@ -324,6 +324,42 @@ await client.stop("manual");
 `"manual"`) and is recorded on `session_end` alongside `durationMs`. After `stop`
 the client emits nothing further; call `trackScene` again to begin a new session.
 
+### Pausing capture (`pause` / `resume`)
+
+The client keeps recording whoever moves the camera. If your app takes over, to replay a recorded
+session in the same scene or to run a cutscene, pause capture so that isn't recorded as the
+visitor's own movement:
+
+```ts
+client.pause();
+await playCutscene();
+client.resume();
+```
+
+While paused (`client.isPaused` is `true`):
+
+- Nothing is recorded, including `track()` calls and errors, and nothing is kept to send later. Events
+  queued before the pause are still sent.
+- Measurements that were under way, such as a hover or a drag, are dropped rather than finished with
+  the paused time included.
+- `setScene()` takes effect, and `resume()` emits one `scene_change` if the scene is then a different
+  one. A changed window size is reported the same way, as one `viewport_resize`.
+- The session stays open, and the paused time counts towards its `durationMs`. `stop()` and closing
+  the tab still send `session_end`.
+
+One `resume()` ends the pause, however many times `pause()` was called. Pausing before
+`client.start()` sends `session_start` and holds everything else until `resume()`.
+
+`trackScene` returns the client in both the npm and the `<script>`-tag form, `trackUnity` /
+`trackGodot` / `trackUnreal` return it as `client` (their bridge stays valid while paused, and what it
+pushes is ignored), and `useUptimizr()` in `@uptimizr/r3f` returns a ref to it. The declarative
+`@uptimizr/aframe` component doesn't expose it, so a host that needs to pause imports `trackScene`
+from `@uptimizr/three`.
+
+Connectors stop sampling for the duration of a pause and start afresh on `resume()`. So does a custom
+collector; see
+[custom collectors](../oss/packages/sdk-core/README.md#collectors-the-extension-point).
+
 ### Delivery and retries
 
 A flush sends the queue as one or more batches, one at a time and in order. Each
@@ -1166,8 +1202,27 @@ const driver = createBabylonReplayDriver({
 });
 const player = new ReplayPlayer(events, driver, { speed: 1 });
 player.play();
-// player.pause(); player.seek(ms); player.stop();
+// player.pause(); player.seek(ms); player.stop(); player.setSpeed(2);
+// player.on("progress" | "complete" | "mode" | "append", callback) returns an unsubscribe function
 ```
+
+The player can also follow a session that is **still being recorded** (ADR 0058). Pass `live: true` and
+hand it new events with `append()`:
+
+```ts
+const player = new ReplayPlayer(events, driver, { live: true }); // events may be empty
+player.play();
+
+player.append(newEvents); // repeats are dropped, so batches may overlap
+player.seek(4_000); // pause(), seek() and stop() switch to "review" mode
+player.goLive(); // back to "follow"
+```
+
+Follow mode plays `liveDelayMs` (default `6000`) behind the newest event, which hides the gaps between
+the SDK's 5-second batches. `player.mode` is `"follow"` or `"review"`. `player.canFollow` turns false, and
+`complete` fires, once the session's `session_end` has played. If you know the session is over but no
+`session_end` arrived, call `player.end()`. The
+[replay guide](../oss/apps/docs/src/content/docs/guides/replay.mdx) has the details.
 
 To replay **scene actors** (`node_transform`, ADR 0027), pass a `nodes` map from
 each recorded `nodeId` to the engine node to drive, and/or an `onNodeTransform`
@@ -1345,14 +1400,21 @@ needs no engine and no player, and the same access as replay (`ENABLE_RAW_SESSIO
 and `query:raw`).
 
 ```ts
-import { createCollectorSource } from "@uptimizr/replay";
+import { createCollectorSource, ReplayPlayer } from "@uptimizr/replay";
 
-const source = createCollectorSource({ endpoint, sessionId, apiKey });
+const source = createCollectorSource({ endpoint, sessionId, getToken });
 
-for await (const event of source.backfill()) show(event); // what is stored so far
-if (await source.isLive()) {
-  const stop = source.follow((events) => events.forEach(show), {
-    onStatus: (status) => {}, // connecting | open | reconnecting | ended | idle
+const recorded = [];
+for await (const event of source.backfill()) recorded.push(event); // what is stored so far
+
+const live = await source.isLive();
+const player = new ReplayPlayer(recorded, driver, { live });
+player.play();
+
+if (live) {
+  const stop = source.follow((events) => player.append(events), {
+    // connecting | open | reconnecting | ended | idle
+    onStatus: (status) => status === "ended" && player.end(),
     onError: (error) => {}, // a ReplayAccessError, and the source has stopped
   });
 }
@@ -1360,11 +1422,11 @@ if (await source.isLive()) {
 
 - **Repeats:** `follow()` reconnects by itself. When events could have been missed it loads
   the whole session again and delivers all of it, so the callback must accept events it
-  already has.
-- **Authentication:** pass exactly one option. `apiKey` is for development only, because a
-  `query:raw` key in a page opens every session of the project. `getHeaders` returns the
-  headers for a proxy on your own backend and is called for every request. `getToken` sends a
-  session-scoped token as `Authorization: Bearer`; the collector doesn't accept those yet.
+  already has. `player.append()` does.
+- **Authentication:** pass exactly one option. In a browser, use `getToken`: it returns a
+  [token for this one session](#tokens-for-one-session) from your backend. `getHeaders` returns
+  the headers for a proxy on your own backend. Both are called for every request. `apiKey` is for
+  development only, because a `query:raw` key in a page opens every session of the project.
 - **`transport`** replaces the live connection, for example with your own WebSocket.
   **`fetchImpl`** replaces `fetch`.
 - **Errors:** `backfill()`, `isLive()`, `fetchSessionEvents` and `fetchSessionEventsStream`

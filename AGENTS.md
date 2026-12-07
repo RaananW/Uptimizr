@@ -45,13 +45,14 @@ ingestion/query collector, the dashboard, and an embedded DuckDB store.
 oss/apps/collector-server   Fastify ingestion + query API, OpenAPI, audit, CLI
 oss/apps/dashboard          Next.js + Tailwind dashboard
 oss/apps/docs               Astro Starlight documentation site (uptimizr.com/docs)
-oss/apps/web                Astro marketing site (uptimizr.com)
+oss/apps/web                Astro marketing site (uptimizr.com) and blog (uptimizr.com/blog)
 oss/apps/demo               In-browser test drive (playground + dashboard, no server)
 
 oss/packages/schema         @uptimizr/schema     (Zod contracts + types) — build first
 oss/packages/sdk-core       @uptimizr/sdk-core   (session, batch, beacon, cookieless)
 oss/packages/replay         @uptimizr/replay     (re-drive a session in the user's scene)
 oss/packages/heatmap        @uptimizr/heatmap    (in-scene heatmap overlays)
+oss/packages/overlay        @uptimizr/overlay    (PRIVATE until first published — 2D marks over the scene canvas)
 oss/packages/react          @uptimizr/react      (embeddable panel catalog + CollectorApi)
 oss/packages/create-uptimizr create-uptimizr     (self-host scaffolder)
 
@@ -118,8 +119,8 @@ complete.
   frontmatter date, which drives the visible date and the sitemap's `lastmod`. Bump it when you
   change what a page says, not for formatting or typo fixes. `git log` isn't used because shallow
   clones would report the wrong date. The same rule covers the other sitemaps: the marketing site's
-  dates live in `LAST_UPDATED_BY_PATH` in `oss/apps/web/astro.config.mjs`, and the demo's in the
-  `<lastmod>` of `oss/apps/demo/public/sitemap.xml`.
+  dates live in `LAST_UPDATED_BY_PATH` in `oss/apps/web/astro.config.mjs` (a blog post's come from its
+  own `date` and `updated` frontmatter), and the demo's in the `<lastmod>` of `oss/apps/demo/public/sitemap.xml`.
 - **Generated metric tables:** the endpoint/tool tables in `docs/integration.md`, the docs-site
   `api/query` page and the packaged `README`/`AGENTS.md`/`llms.txt` of `@uptimizr/mcp` and
   `@uptimizr/agent-core` are **generated** from the metric registry (ADR 0051) by
@@ -142,7 +143,8 @@ complete.
   could have noticed, breaking change, deprecation) adds one `.blog-notes/<slug>.md`: its `kind`, the
   `packages` it ships in, the `docs` page(s) that explain it, and one or two sentences for blog
   readers. Refactors, CI, tests and docs-only changes need none. A note doesn't replace the changeset.
-  Format and example: [`.blog-notes/README.md`](./.blog-notes/README.md).
+  Format and example: [`.blog-notes/README.md`](./.blog-notes/README.md). `pnpm blog:notes:check` is the CI
+  gate for malformed notes; a missing one only warns. `pnpm blog:digest` drafts a post from the notes.
 - **Pull requests:** fill out every section of `.github/PULL_REQUEST_TEMPLATE.md` (Summary, Linked
   issue, Type of change, Checklist, AI-assisted contribution) and tick each checklist item
   honestly, flagging anything intentionally skipped. The `create-pr` skill reproduces the full gate

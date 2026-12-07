@@ -77,6 +77,7 @@ export interface ReplayController extends ReplayHandle {
   setSpeed(speed: number): void; // review mode; follow always runs at 1
   append(events: readonly AnyEvent[]): void;
   goLive(): void;
+  end(): void; // the session is over although no session_end arrived
   on<K extends keyof ReplayEventMap>(type: K, cb: ReplayEventMap[K]): () => void;
 }
 
@@ -95,10 +96,11 @@ Rules the tests must pin down:
 - **Leaving follow:** `pause()` and `seek()` switch to review. `goLive()` switches back. Review of a
   session that can still grow waits at the end instead of completing.
 - **The end:** once a `session_end` has played, `canFollow` turns false, the mode becomes `review` and
-  `complete` fires once.
+  `complete` fires once. `end()` does the same after the newest event, for a session that crashed
+  without a `session_end`.
 - **Repeats:** `append()` drops an event already held, using the dashboard's `liveEventKey`, extended
-  with `action`, `code`, `button`, `pressed` and `kind` so two keys pressed in one millisecond both
-  survive.
+  with `action`, `code`, `button`, `pressed`, `kind`, `handedness` and `sourceId`, so two keys or two
+  hands in one millisecond both survive.
 - **Late events:** one that belongs behind the playhead is stored in order and not applied. A seek
   back past it applies it. Time zero is fixed by the first loaded event and never moves.
 - **Empty start:** a live session may start with no events. Playback begins with the first `append()`.
@@ -284,14 +286,25 @@ as `CONTRIBUTING.md` describes.
 
 ### Step 3: Babylon.js and three.js end to end
 
-| ID     | Stream                   | Depends on                 | Owns                                                                                                                                              | Done when                                                                                                                                                                                                                                                                                                                                                                               |
-| ------ | ------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **R6** | Session API and layers   | R1, R2, R5, overlay on npm | `replay/src/session.ts`, `replay/src/overlay/*`, `replay/src/drivers/callbacks.ts`                                                                | `createReplaySession` loads, plays and follows. Warnings for an empty session, no `camera_sample` and no camera, as `replayInScene` gives. Cursor, click ripples, mesh label and "heat so far" layers, reset on a backward seek. The shared event-object callback helper.                                                                                                               |
-| **R7** | `replaySession` for both | R4, R6                     | `replay/src/drivers/{babylon,three}*.ts`, the playground shell and its Babylon and three.js engines, new E2E spec, `guides/replay.mdx`            | Event-object callbacks, controls detached and restored, client paused. The playground uses `replaySession` instead of its own cursor for these engines. The E2E has one browser capture and another follow it live in its own scene, for both engines, checking that the camera moves and the overlay draws (counts in `data-*` attributes, as in the dashboard). ADR 0058 is accepted. |
-| **R8** | Global build             | R7                         | `replay/src/global.ts`                                                                                                                            | `replayInScene` runs on `replaySession` with its options unchanged, plus `live` and `overlay`.                                                                                                                                                                                                                                                                                          |
-| **R9** | Dashboard migration      | R1, R2                     | `react/src/api.ts` (`liveSession`), `react/src/catalog/lib/{liveIngest,liveEventKey}.ts`, `react/src/catalog/views3d/sessionReplay/controller.ts` | `liveSession` keeps its signature and delegates to the replay source. The controller uses `ReplayPlayer` with `liveDelayMs: 0`; the click scheduler stays in the dashboard. Duplicated code deleted. `live.spec.ts` and `live-replay-rays.spec.ts` green and unchanged.                                                                                                                 |
+| ID     | Stream                   | Depends on                 | Owns                                                                                                                                              | Done when                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------ | ------------------------ | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **R6** | Session API and layers   | R1, R2, R5, overlay on npm | `replay/src/session.ts`, `replay/src/overlay/*`, `replay/src/drivers/callbacks.ts`                                                                | `createReplaySession` loads, plays and follows, and calls the player's `end()` when the source reports `ended`. Warnings for an empty session, no `camera_sample` and no camera, as `replayInScene` gives. Cursor, click ripples, mesh label and "heat so far" layers, reset on a backward seek. A seek re-applies every earlier event, so layers record state in the callbacks and draw once per frame. The shared event-object callback helper. |
+| **R7** | `replaySession` for both | R4, R6                     | `replay/src/drivers/{babylon,three}*.ts`, the playground shell and its Babylon and three.js engines, new E2E spec, `guides/replay.mdx`            | Event-object callbacks, controls detached and restored, client paused. The playground uses `replaySession` instead of its own cursor for these engines. The E2E has one browser capture and another follow it live in its own scene, for both engines, checking that the camera moves and the overlay draws (counts in `data-*` attributes, as in the dashboard). ADR 0058 is accepted.                                                           |
+| **R8** | Global build             | R7                         | `replay/src/global.ts`                                                                                                                            | `replayInScene` runs on `replaySession` with its options unchanged, plus `live` and `overlay`.                                                                                                                                                                                                                                                                                                                                                    |
+| **R9** | Dashboard migration      | R1, R2                     | `react/src/api.ts` (`liveSession`), `react/src/catalog/lib/{liveIngest,liveEventKey}.ts`, `react/src/catalog/views3d/sessionReplay/controller.ts` | `liveSession` keeps its signature and delegates to the replay source. The controller uses `ReplayPlayer` with `liveDelayMs: 0`; the click scheduler stays in the dashboard. The player's `append` also reports late events, so the tracks need ordered inserts, and the last clicks must still pulse when `session_end` arrives with them. Duplicated code deleted. `live.spec.ts` and `live-replay-rays.spec.ts` green and unchanged.            |
 
 Fix any contract that fails for one of the two engines here, before step 4 copies it.
+
+Found while building the overlay (R5):
+
+- **Heat on long sessions (R6).** A rebuild costs about 5 ms for 5,000 points and 18 ms for 20,000, so
+  "heat so far" caps or merges its points.
+- **Right-handed Babylon scenes (R7).** With `useRightHandedSystem`, `@uptimizr/babylon` records
+  coordinates without the conversion ADR 0018 asks for, and the replay driver applies them without it.
+  The two cancel out, but the overlay converts as the ADR says and would mirror its marks. R7 fixes the
+  connector and the driver together, and decides what to do with sessions recorded before.
+- **Several Babylon cameras (R7).** The overlay follows `activeCameras[0]`, the driver `activeCamera`.
+  R7 passes the same camera to both.
 
 ### Step 4: the rest (four parallel PRs)
 

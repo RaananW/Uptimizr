@@ -1,7 +1,7 @@
 ---
 title: Session replay for 3D scenes
 description: Replay a visitor's session inside your own 3D scene with @uptimizr/replay, using recorded camera, pointer and mesh events instead of video.
-lastUpdated: 2026-12-01
+lastUpdated: 2026-12-07
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -95,12 +95,64 @@ npm install @uptimizr/replay
   </TabItem>
 </Tabs>
 
-`ReplayPlayer` is deterministic — seeking backward resets the driver and replays from the start.
-`player.durationMs` gives the total length, and `player.isPlaying` the current state. Besides
-`speed`, the third argument takes `onProgress(elapsedMs, durationMs)` and `onComplete()`.
-
 All four drivers take the same callbacks (`onPointer`, `onMeshInteraction`, `onCustom`,
 `onInputAction`, `onLifecycle`, `onError`) plus `nodes` and `onNodeTransform`.
+
+### Controlling the player
+
+`ReplayPlayer` is deterministic — seeking backward resets the driver and replays from the start.
+
+| Member                      | What it does                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------- |
+| `play()` / `pause()`        | Start and stop the clock. `play()` after the end starts over.                       |
+| `seek(ms)`                  | Move to a time since the first event. Playback continues if it was running.         |
+| `stop()`                    | Pause, go back to the start and reset the driver.                                   |
+| `setSpeed(speed)`           | Change the speed at any time, also while playing. It must be a positive number.     |
+| `durationMs`, `elapsedMs`   | The length of the session and the current position.                                 |
+| `isPlaying`, `speed`        | The current state.                                                                  |
+| `on(type, callback)`        | Listen to `progress`, `complete`, `mode` or `append`. Returns an unsubscribe function. |
+
+The third constructor argument takes `speed`, `onProgress(elapsedMs, durationMs)` and `onComplete()`,
+plus the two live options below.
+
+### Following a session that is still growing
+
+With `live: true` the player follows a session while it is being recorded. You deliver the new events
+with `append()`; the player handles the timing. To get them from a collector, use
+[`createCollectorSource`](/docs/guides/replay/live/).
+
+```ts
+const player = new ReplayPlayer(events, driver, { live: true });
+player.play();
+
+// Whenever new events reach your page:
+player.append(newEvents);
+
+player.seek(4_000); // look back: leaves follow mode
+player.goLive(); // and return to it
+
+player.on("mode", (mode) => {
+  liveButton.disabled = mode === "follow" || !player.canFollow;
+});
+```
+
+- **Follow mode** plays `liveDelayMs` (default `6000`) behind the newest event, at normal speed. The SDK
+  sends events in batches up to 5 seconds apart, so the delay keeps the camera moving between them.
+  If you lower the SDK's `flushIntervalMs`, you can lower `liveDelayMs` too.
+- **When events stop arriving,** the playhead waits at the newest one. If it then falls more than twice
+  the delay behind, it jumps forward.
+- **`pause()`, `seek()` and `stop()`** switch to `"review"` mode, where `setSpeed()` applies. `goLive()`
+  switches back and plays. Review also waits at the newest event instead of completing.
+- **The session ends** once its `session_end` event has played: `canFollow` turns false, the mode becomes
+  `"review"` and `complete` fires. Without a `session_end`, after a browser crash for example, the player
+  keeps waiting. Call `end()` when you know the session is over: it plays the events it has, then completes.
+- **`append()`** accepts events in any order and drops the ones it already has, so you can pass
+  overlapping batches. An event that arrives after playback has passed it is kept for later seeks, but
+  not played out of order. The `append` listener receives only the new events.
+- **The session may start empty.** Call `play()`, and playback begins with the first `append()`.
+
+With `liveDelayMs: 0` the playhead runs at the live edge, and `durationMs` grows with the clock between
+batches. That suits a timeline or a map; in a scene the camera would move in jumps.
 
 ### Streaming a session
 

@@ -74,6 +74,14 @@ function resolveConfig(config: UptimizrConfig): ResolvedConfig {
   };
 }
 
+/** A collector that is running, with the handle that tears it down. */
+interface RunningCollector {
+  readonly collector: Collector;
+  readonly handle: CollectorHandle;
+  /** Cut the collector's context off, so a late callback of a stopped run emits nothing. */
+  detach(): void;
+}
+
 /**
  * The core Uptimizr client. Framework-agnostic: it owns the session, the event
  * queue, batching/flush scheduling, and transport. Engine-specific capture is added
@@ -92,14 +100,21 @@ export class UptimizrClient {
   private readonly processor: Processor;
   private readonly beforeSend?: (event: AnyEvent) => AnyEvent | null;
   private readonly collectors: Collector[] = [];
-  private readonly handles: CollectorHandle[] = [];
-  private readonly aggSinks: AggregationSink[] = [];
+  private readonly running: RunningCollector[] = [];
+  private readonly aggSinks = new Set<AggregationSink>();
+  /** Sinks closed by {@link pause} that may still owe events captured before it. */
+  private readonly drainingSinks = new Set<AggregationSink>();
   /** Set when a custom transport disables worker offload (main-thread closure). */
   private readonly customTransport?: Transport;
   /** Bundler escape hatch for constructing the offload worker. */
   private readonly createWorkerFn?: () => Worker;
 
   private started = false;
+  private paused = false;
+  /** What {@link resume} has to do, mainly starting the collectors again. */
+  private readonly resumers: Array<() => void> = [];
+  /** The scene set while paused; it takes over when capture does. */
+  private pendingScene: string | undefined;
   private startedAt = 0;
   private url?: string;
   private currentScene: string = DEFAULT_SCENE_ID;
@@ -124,6 +139,8 @@ export class UptimizrClient {
    */
   private steadyStateMaxBytes = MAX_BATCH_BYTES;
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The last `viewport_resize` sent, so {@link resume} can tell whether it is stale. */
+  private lastViewport: string | undefined;
   private errorCount = 0;
   private lastErrorKey: string | undefined;
   /**
@@ -161,7 +178,7 @@ export class UptimizrClient {
   use(collector: Collector): this {
     this.collectors.push(collector);
     if (this.started) {
-      this.startCollector(collector);
+      this.launchCollector(collector);
     }
     return this;
   }
@@ -186,14 +203,19 @@ export class UptimizrClient {
       }
     }
 
-    this.emit({
-      type: "session_start",
-      ...(meta.device ? { device: meta.device } : {}),
-      ...(meta.graphics ? { graphics: meta.graphics } : {}),
-      ...(meta.scene ? { scene: meta.scene } : {}),
-      ...(meta.connector ? { connector: meta.connector } : {}),
-      ...(meta.user ? { user: meta.user } : {}),
-    });
+    // The session boundaries are sent even while paused: without them the rest of
+    // the session has no device, connector or end.
+    this.emitInternal(
+      {
+        type: "session_start",
+        ...(meta.device ? { device: meta.device } : {}),
+        ...(meta.graphics ? { graphics: meta.graphics } : {}),
+        ...(meta.scene ? { scene: meta.scene } : {}),
+        ...(meta.connector ? { connector: meta.connector } : {}),
+        ...(meta.user ? { user: meta.user } : {}),
+      },
+      this.startedAt,
+    );
 
     if (this.config.flushIntervalMs > 0) {
       this.flushTimer = setInterval(() => this.autoFlush(), this.config.flushIntervalMs);
@@ -201,7 +223,79 @@ export class UptimizrClient {
     this.bindLifecycle();
 
     for (const collector of this.collectors) {
-      this.startCollector(collector);
+      this.launchCollector(collector);
+    }
+  }
+
+  /** Whether capture is paused (see {@link pause}). */
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  /**
+   * Stop capturing without ending the session, for example while the app drives
+   * the camera itself. What is already queued is sent. Until {@link resume},
+   * nothing is recorded, `track()` and errors included, and nothing is kept to
+   * send later. Open measurements (a hover, a visibility window, a drag) are
+   * dropped, because finishing them later would count the paused time.
+   *
+   * Collectors are stopped here and started again by `resume()`, which is what
+   * gives them all a clean slate. One that has to stay alive implements
+   * {@link CollectorHandle.pause}.
+   *
+   * `session_start` and `session_end` are still sent. Calling this twice, or on a
+   * disabled client, does nothing. It may be called before `start()`.
+   */
+  pause(): void {
+    if (this.paused || this.config.disabled) {
+      return;
+    }
+    // First, so the trailing events collectors emit from `stop()` are dropped too.
+    this.paused = true;
+    if (!this.started) {
+      return;
+    }
+    if (this.config.captureLifecycle) {
+      this.clearResizeTimer(); // `resume()` compares the size itself
+      this.resumers.push(() => this.emitViewportResize(true));
+    }
+    for (const run of this.running.splice(0)) {
+      this.pauseCollector(run);
+    }
+    // Snapshots already in a worker still come back as events. Close each sink once
+    // they have; `createAggregation` opens a fresh one after the pause.
+    for (const sink of this.aggSinks) {
+      this.drainingSinks.add(sink);
+      void sink.drain().then(() => {
+        if (this.drainingSinks.delete(sink)) {
+          sink.dispose();
+        }
+      });
+    }
+    this.aggSinks.clear();
+    this.autoFlush();
+  }
+
+  /**
+   * Capture again after {@link pause}. If the scene or the viewport changed in the
+   * meantime, one `scene_change` or `viewport_resize` says so first. Does nothing
+   * when the client is not paused.
+   */
+  resume(): void {
+    if (!this.paused) {
+      return;
+    }
+    this.paused = false;
+    const scene = this.takePendingScene();
+    if (scene !== undefined) {
+      this.setScene(scene);
+    }
+    for (const run of this.resumers.splice(0)) {
+      try {
+        run();
+      } catch (err) {
+        this.log("a collector failed to resume", err);
+      }
     }
   }
 
@@ -210,7 +304,8 @@ export class UptimizrClient {
    * subsequent event and emits an ordered `scene_change` marker so the replay
    * timeline records the transition. Invalid ids are ignored (logged in debug).
    * No-ops if the scene is unchanged. May be called before `start`, in which case
-   * the scene is applied to `session_start`.
+   * the scene is applied to `session_start`. While paused, the last scene set wins
+   * and its `scene_change` is emitted by {@link resume}.
    */
   setScene(sceneId: string): void {
     if (this.config.disabled) {
@@ -219,6 +314,11 @@ export class UptimizrClient {
     const parsed = sceneIdSchema.safeParse(sceneId);
     if (!parsed.success) {
       this.log(`ignoring invalid sceneId: ${String(sceneId)}`);
+      return;
+    }
+    if (this.paused && this.started) {
+      // Not `currentScene` yet: a worker may still return events from before the pause.
+      this.pendingScene = parsed.data;
       return;
     }
     if (parsed.data === this.currentScene) {
@@ -242,9 +342,9 @@ export class UptimizrClient {
     this.positionProvider = provider;
   }
 
-  /** Build the envelope and queue an event. */
+  /** Build the envelope and queue an event. Dropped before `start`, while paused and when disabled. */
   emit(input: EventInput): void {
-    if (!this.started || this.config.disabled) {
+    if (!this.started || this.paused || this.config.disabled) {
       return;
     }
     this.emitInternal(input, this.now());
@@ -252,11 +352,11 @@ export class UptimizrClient {
 
   /**
    * Build the envelope (stamping the given `ts`) and queue an event. Unlike the
-   * public {@link emit}, this does **not** gate on `started`, so finalized events
-   * returned asynchronously from the worker-resident aggregator are still queued
-   * while the session is draining on stop (replay-completeness, ADR 0031 §5). The
-   * `ts` is the snapshot's page-stamped capture time, so worker round-trip latency
-   * does not skew timestamps.
+   * public {@link emit}, this does **not** gate on `started` or `paused`, so
+   * finalized events returned asynchronously from the worker-resident aggregator are
+   * still queued while the session is draining on stop (replay-completeness, ADR 0031
+   * §5) and just after a pause. The `ts` is the snapshot's page-stamped capture time,
+   * so worker round-trip latency does not skew timestamps.
    */
   private emitInternal(input: EventInput, ts: number): void {
     if (this.config.disabled) {
@@ -541,16 +641,18 @@ export class UptimizrClient {
     }
   }
 
-  /** End the session: emit `session_end`, flush, and tear down collectors/timers. */
+  /** End the session, paused or not: emit `session_end`, flush, and tear down collectors/timers. */
   async stop(reason: "manual" | "hidden" | "unload" | "timeout" = "manual"): Promise<void> {
     if (!this.started) {
       return;
     }
-    this.emit({
-      type: "session_end",
-      durationMs: this.now() - this.startedAt,
-      reason,
-    } as EventInput);
+    this.resumers.length = 0; // a `resume()` from here on must not capture again
+    this.currentScene = this.takePendingScene() ?? this.currentScene;
+    const now = this.now();
+    this.emitInternal(
+      { type: "session_end", durationMs: now - this.startedAt, reason } as EventInput,
+      now,
+    );
 
     if (this.flushTimer) {
       clearInterval(this.flushTimer);
@@ -561,7 +663,7 @@ export class UptimizrClient {
       this.batchFlushTimer = undefined;
     }
     this.unbindLifecycle();
-    for (const handle of this.handles.splice(0)) {
+    for (const { handle } of this.running.splice(0)) {
       handle.stop();
     }
     // Drain any worker-resident aggregator state so the final windows are
@@ -569,18 +671,22 @@ export class UptimizrClient {
     // (ADR 0031 §5). `postMessage` ordering guarantees every prior snapshot's
     // events arrive before each sink's drain barrier resolves. `started` is still
     // true here so those returned events queue normally.
-    if (this.aggSinks.length > 0) {
-      await Promise.all(this.aggSinks.map((sink) => sink.drain()));
+    const sinks = [...this.aggSinks, ...this.drainingSinks];
+    if (sinks.length > 0) {
+      await Promise.all(sinks.map((sink) => sink.drain()));
     }
 
     this.started = false;
+    this.paused = false;
     this.clearRetryTimer();
     // Terminal flush on the main thread (beacon-reliable), then release the
     // worker(s) if any were running (ADR 0031).
     await this.flush({ unload: true });
-    for (const sink of this.aggSinks.splice(0)) {
+    for (const sink of [...this.aggSinks, ...this.drainingSinks]) {
       sink.dispose();
     }
+    this.aggSinks.clear();
+    this.drainingSinks.clear();
     this.processor.dispose();
   }
 
@@ -624,8 +730,24 @@ export class UptimizrClient {
    * transport) snapshots are aggregated in a worker; otherwise — or if a worker
    * cannot be constructed — a synchronous main-thread aggregator runs, keeping the
    * default path byte-for-byte identical to inline-connector aggregation.
+   *
+   * {@link pause} closes the sink, and with it any open window; the first snapshot
+   * after it opens a new one.
    */
   private createAggregation(config: AggregatorConfig): (snapshot: Snapshot) => void {
+    let sink = this.openAggregationSink(config);
+    return (snapshot) => {
+      if (!this.started || this.paused) {
+        return;
+      }
+      if (!this.aggSinks.has(sink)) {
+        sink = this.openAggregationSink(config);
+      }
+      sink.ingest(snapshot, this.now());
+    };
+  }
+
+  private openAggregationSink(config: AggregatorConfig): AggregationSink {
     if (this.config.offload === "worker" && !this.customTransport) {
       const sink = createWorkerAggregationSink({
         config,
@@ -639,38 +761,85 @@ export class UptimizrClient {
           : {}),
       });
       if (sink) {
-        this.aggSinks.push(sink);
-        return (snapshot) => sink.ingest(snapshot, this.now());
+        this.aggSinks.add(sink);
+        return sink;
       }
       this.log("worker aggregation unavailable; falling back to main-thread aggregator");
     }
     const aggregator = createAggregator({ ...config, emit: (event) => this.emit(event) });
     const sink = createMainSink(aggregator);
-    this.aggSinks.push(sink);
-    return (snapshot) => sink.ingest(snapshot, this.now());
+    this.aggSinks.add(sink);
+    return sink;
   }
 
-  private startCollector(collector: Collector): void {
+  /** Start a collector now, or on {@link resume} while paused. */
+  private launchCollector(collector: Collector): void {
+    if (this.paused) {
+      this.resumers.push(() => this.startCollector(collector));
+    } else {
+      this.startCollector(collector);
+    }
+  }
+
+  private startCollector(collector: Collector, resumed = false): void {
+    let live = true;
+    const whileLive =
+      <A extends unknown[]>(fn: (...args: A) => void) =>
+      (...args: A): void => {
+        if (live) fn(...args);
+      };
     const ctx: CollectorContext = {
       config: this.config,
       sessionId: this.sessionId,
-      emit: (event) => this.emit(event),
-      track: (name, props) => this.track(name, props),
-      trackInput: (action, opts) => this.trackInput(action, opts),
-      reportCapabilityChange: (change) => this.reportCapabilityChange(change),
-      setScene: (sceneId) => this.setScene(sceneId),
-      setPositionProvider: (provider) => this.setPositionProvider(provider),
-      createAggregation: (config) => this.createAggregation(config),
+      resumed,
+      emit: whileLive((event) => this.emit(event)),
+      track: whileLive((name, props) => this.track(name, props)),
+      trackInput: whileLive((action, opts) => this.trackInput(action, opts)),
+      reportCapabilityChange: whileLive((change) => this.reportCapabilityChange(change)),
+      setScene: whileLive((sceneId) => this.setScene(sceneId)),
+      setPositionProvider: whileLive((provider) => this.setPositionProvider(provider)),
+      createAggregation: (config) => whileLive(this.createAggregation(config)),
       now: () => this.now(),
     };
     try {
       const handle = collector.start(ctx);
+      // Without a handle there is nothing to stop: the collector runs on, and what it
+      // emits while paused is dropped by `emit`.
       if (handle) {
-        this.handles.push(handle);
+        this.running.push({
+          collector,
+          handle,
+          detach: () => {
+            live = false;
+          },
+        });
       }
     } catch (err) {
       this.log(`collector "${collector.name}" failed to start`, err);
     }
+  }
+
+  /** Pause one collector: through its own hook, or by stopping it to start it afresh. */
+  private pauseCollector(run: RunningCollector): void {
+    const { collector, handle } = run;
+    try {
+      if (handle.pause) {
+        this.running.push(run);
+        this.resumers.push(handle.pause());
+        return;
+      }
+      this.resumers.push(() => this.startCollector(collector, true));
+      handle.stop();
+    } catch (err) {
+      this.log(`collector "${collector.name}" failed to pause`, err);
+    }
+    run.detach();
+  }
+
+  private takePendingScene(): string | undefined {
+    const scene = this.pendingScene;
+    this.pendingScene = undefined;
+    return scene;
   }
 
   private onVisibilityChange(): void {
@@ -691,20 +860,28 @@ export class UptimizrClient {
   }
 
   private onResize(): void {
-    if (!this.config.captureLifecycle) {
+    if (!this.config.captureLifecycle || this.paused) {
       return;
     }
-    if (this.resizeTimer) {
-      clearTimeout(this.resizeTimer);
-    }
+    this.clearResizeTimer();
     this.resizeTimer = setTimeout(() => {
       this.resizeTimer = undefined;
       this.emitViewportResize();
     }, this.config.resizeDebounceMs);
   }
 
-  /** Emit a `viewport_resize` from the current window dimensions, if available. */
-  private emitViewportResize(): void {
+  private clearResizeTimer(): void {
+    if (this.resizeTimer) {
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = undefined;
+    }
+  }
+
+  /**
+   * Emit a `viewport_resize` from the current window dimensions, if available. With
+   * `onlyIfChanged`, skip it when the last one sent already says the same.
+   */
+  private emitViewportResize(onlyIfChanged = false): void {
     const g = globalThis as {
       innerWidth?: number;
       innerHeight?: number;
@@ -716,6 +893,11 @@ export class UptimizrClient {
     if (g.innerWidth <= 0 || g.innerHeight <= 0) {
       return;
     }
+    const viewport = `${g.innerWidth}x${g.innerHeight}@${g.devicePixelRatio}`;
+    if (onlyIfChanged && viewport === this.lastViewport) {
+      return;
+    }
+    this.lastViewport = viewport;
     this.emit({
       type: "viewport_resize",
       width: g.innerWidth,
@@ -767,7 +949,9 @@ export class UptimizrClient {
     colno?: number;
     stack?: string;
   }): void {
-    if (this.errorCount >= UptimizrClient.MAX_ERRORS_PER_SESSION) return;
+    // Checked here, not only in `emit`: an error dropped by a pause must not use up the
+    // cap, or suppress the same error after `resume()` as a duplicate.
+    if (this.paused || this.errorCount >= UptimizrClient.MAX_ERRORS_PER_SESSION) return;
     const key = `${input.message}\u0000${input.stack ?? ""}`;
     if (key === this.lastErrorKey) return;
     this.lastErrorKey = key;
@@ -796,7 +980,11 @@ export class UptimizrClient {
       win.addEventListener("resize", this.boundResize);
       // Emit an initial viewport sample so every session has a known starting
       // viewport for heatmap normalization.
-      this.emitViewportResize();
+      if (this.paused) {
+        this.resumers.push(() => this.emitViewportResize());
+      } else {
+        this.emitViewportResize();
+      }
     }
     if (this.config.captureErrors && win) {
       win.addEventListener("error", this.boundError);
@@ -817,10 +1005,7 @@ export class UptimizrClient {
     win?.removeEventListener("resize", this.boundResize);
     win?.removeEventListener("error", this.boundError);
     win?.removeEventListener("unhandledrejection", this.boundRejection);
-    if (this.resizeTimer) {
-      clearTimeout(this.resizeTimer);
-      this.resizeTimer = undefined;
-    }
+    this.clearResizeTimer();
   }
 
   private defaultUrl(): string | undefined {

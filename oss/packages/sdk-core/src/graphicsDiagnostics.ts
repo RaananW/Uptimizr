@@ -91,6 +91,19 @@ export function wireGpuDeviceLost(
   const attach = (device: GpuDeviceLostLike): void => {
     const lost = device.lost;
     if (!lost || typeof lost.then !== "function") return;
+    if (ctx.resumed) {
+      // Started again after a pause. A loss that already happened was reported before
+      // it, or belongs to the pause, so only wait for one that is still to come: the
+      // race yields `null` unless `lost` has settled already.
+      void Promise.race([lost, null]).then((first) => {
+        if (first === null) report(lost);
+      });
+    } else {
+      report(lost);
+    }
+  };
+
+  const report = (lost: NonNullable<GpuDeviceLostLike["lost"]>): void => {
     void lost.then((info) => {
       if (!isActive()) return;
       const reason = typeof info?.reason === "string" ? info.reason : undefined;
@@ -618,7 +631,8 @@ export function wireContextCreationFailure(
   probe: ContextCreationProbe,
 ): void {
   if (!ctx.config.captureGraphicsDiagnostics) return;
-  if (!probe.failed) return;
+  // A failure at init is one fact: don't repeat it when a pause restarts the collector.
+  if (!probe.failed || ctx.resumed) return;
 
   const message = probe.message
     ? probe.message.slice(0, LIMITS.maxGraphicsDiagnosticMessageLength)

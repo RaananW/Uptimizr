@@ -57,6 +57,7 @@ oss/        Open-source product (Apache-2.0)
   apps/       collector-server (Fastify), dashboard (Next.js), demo (in-browser test drive),
               docs (documentation site), web (landing site)
   packages/   schema, sdk-core, replay, react (embeddable panels), heatmap,
+              overlay (2D marks over the scene canvas, not published yet),
               create-uptimizr (scaffolder);
               the agent layer: metrics (semantic metric registry), agent-core (generated read-tool
               catalog + agent loop), mcp (MCP server), agent-eval (private evaluation

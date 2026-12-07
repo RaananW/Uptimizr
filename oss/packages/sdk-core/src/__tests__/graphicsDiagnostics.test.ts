@@ -570,3 +570,41 @@ describe("wireGlErrorSampling", () => {
     noop();
   });
 });
+
+describe("diagnostics of a collector started again after client.pause()", () => {
+  const resumedCtx = () => {
+    const { ctx, events } = makeCtx(true);
+    return { ctx: { ...ctx, resumed: true }, events };
+  };
+
+  it("does not report a device loss that already happened", async () => {
+    const { ctx, events } = resumedCtx();
+    const device = { lost: Promise.resolve({ reason: "unknown" }) };
+    wireGpuDeviceLost(
+      ctx,
+      () => device,
+      () => true,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(events).toEqual([]);
+  });
+
+  it("still reports one that happens later", async () => {
+    const { ctx, events } = resumedCtx();
+    const { device, fire } = makeDevice({ reason: "unknown" });
+    wireGpuDeviceLost(
+      ctx,
+      () => device,
+      () => true,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await fire();
+    expect(events).toMatchObject([{ category: "device-lost", severity: "fatal" }]);
+  });
+
+  it("does not repeat a context-creation failure", () => {
+    const { ctx, events } = resumedCtx();
+    wireContextCreationFailure(ctx, { failed: true });
+    expect(events).toEqual([]);
+  });
+});

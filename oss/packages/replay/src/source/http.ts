@@ -4,7 +4,9 @@ import type { CollectorAuth, CollectorSourceOptions } from "./types.js";
 
 /** Join the collector's base URL, which may have a path or a trailing slash, with an API path. */
 export function apiUrl(endpoint: string, path: string): string {
-  return `${endpoint.replace(/\/+$/, "")}/api/v1/${path}`;
+  let end = endpoint.length;
+  while (endpoint[end - 1] === "/") end -= 1;
+  return `${endpoint.slice(0, end)}/api/v1/${path}`;
 }
 
 export function sessionEventsPath(sessionId: string): string {

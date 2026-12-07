@@ -105,6 +105,11 @@ export interface Transport {
 export interface CollectorContext {
   readonly config: ResolvedConfig;
   readonly sessionId: string;
+  /**
+   * True when the client starts this collector again after a `pause()`. Check it
+   * before emitting something that should be reported once per session.
+   */
+  readonly resumed?: boolean;
   /** Emit a typed event; the envelope is filled in automatically. */
   emit(event: EventInput): void;
   /** Convenience for emitting a `custom` event. */
@@ -145,12 +150,21 @@ export interface CollectorContext {
 /** Handle returned by a collector's `start`, used to tear it down. */
 export interface CollectorHandle {
   stop(): void;
+  /**
+   * Optional. By default `client.pause()` stops the collector and `client.resume()`
+   * calls its `start` again, so nothing measured before the pause can finish after
+   * it. Implement this when something `start` created has to outlive a pause, such as
+   * an object the host app holds on to. Drop whatever is half measured, and return a
+   * function the client calls on resume. `stop()` may come instead of that function.
+   */
+  pause?(): () => void;
 }
 
 /**
  * A capture plugin. This is the primary SDK extension point: engine adapters
  * (e.g. Babylon) and custom instrumentation register as collectors via
- * `client.use(collector)`. `start` wires up listeners and returns a handle.
+ * `client.use(collector)`. `start` wires up listeners and returns a handle. It runs
+ * again after a `client.pause()`, so keep per-run state inside it.
  */
 export interface Collector {
   readonly name: string;

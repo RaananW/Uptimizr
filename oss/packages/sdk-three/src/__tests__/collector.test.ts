@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Camera, Scene, WebGLRenderer } from "three";
-import type { AggregatorConfig, CollectorContext, EventInput, Snapshot } from "@uptimizr/sdk-core";
-import { createAggregator } from "@uptimizr/sdk-core";
+import type { AnyEvent } from "@uptimizr/schema";
+import type {
+  AggregatorConfig,
+  Collector,
+  CollectorContext,
+  EventInput,
+  Snapshot,
+} from "@uptimizr/sdk-core";
+import { createAggregator, UptimizrClient } from "@uptimizr/sdk-core";
 import { threeCollector } from "../collector.js";
 import type { RaycastProbe } from "../raycast.js";
 
@@ -1801,5 +1808,89 @@ describe("threeCollector — shader-compile + getError → graphics_diagnostic (
     gl.linkProgram();
     expect(events.some((e) => e.type === "graphics_diagnostic")).toBe(false);
     handle.stop();
+  });
+});
+
+/** A real client around the collector, so `pause()` goes through sdk-core. */
+function pausableClient(collector: Collector) {
+  const sent: AnyEvent[] = [];
+  const client = new UptimizrClient({
+    projectId: "p1",
+    endpoint: "https://collect.example.com",
+    flushIntervalMs: 0,
+    transport: {
+      send: async (batch) => {
+        sent.push(...batch.events);
+        return true;
+      },
+    },
+  }).use(collector);
+  const ofType = (type: string) => sent.filter((e) => e.type === type);
+  /** The x of every position sent in events of this type. */
+  const xs = (type: string) =>
+    ofType(type).map((e) => (e as unknown as { position: number[] }).position[0]);
+  return { client, ofType, xs };
+}
+
+describe("threeCollector across client.pause() and resume()", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => setTimeout(cb, 20));
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("drops open measurements and records nothing the paused camera does", async () => {
+    const canvas = makeCanvas();
+    const renderer = makeRenderer(canvas);
+    const pos: [number, number, number] = [1, 0, 0];
+    let under: string | undefined = "hero";
+    const { client, ofType, xs } = pausableClient(
+      threeCollector({
+        scene: makeMeshScene([makeMesh("hero", [-1, -1, -11], [1, 1, -9])]),
+        camera: makeCamera({ pos, dir: [0, 0, -1] }),
+        renderer,
+        capture: { hoverDwell: true, meshVisibility: true },
+        meshVisibility: { windowMs: 5000 },
+        raycast: () => (under ? { point: [0, 0, 0], name: under } : undefined),
+      }),
+    );
+    client.start();
+    const at = { clientX: 400, clientY: 300, pointerType: "mouse" };
+    const types = ["pointermove", "pointerdown", "pointerup", "click", "webglcontextlost"];
+    const listeners = () => types.map((type) => canvas.count(type));
+    const before = listeners();
+
+    canvas.dispatch("pointermove", at);
+    under = undefined; // a press on the hovered mesh would end the hover as an action
+    canvas.dispatch("pointerdown", at);
+    vi.advanceTimersByTime(900);
+
+    client.pause();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(listeners()).toEqual(types.map(() => 0));
+    pos[0] = 99;
+    renderer.info.render.frame += 6000; // the replay renders 6000 frames
+    vi.advanceTimersByTime(60_000);
+    pos[0] = 2;
+    client.resume();
+    expect(listeners()).toEqual(before);
+
+    canvas.dispatch("pointerup", at);
+    canvas.dispatch("pointermove", at);
+    renderer.info.render.frame += 60;
+    vi.advanceTimersByTime(5000);
+    await client.stop();
+
+    expect(ofType("hover_dwell")).toEqual([]);
+    expect(ofType("camera_gesture")).toEqual([]);
+    const visibleMs = ofType("mesh_visibility").map((e) => (e as { visibleMs: number }).visibleMs);
+    expect(visibleMs.reduce((a, b) => a + b, 0)).toBe(5000);
+    // 60 frames in the 2 s after the pause; none of the 6000 rendered during it.
+    expect(ofType("frame_perf").map((e) => (e as { fps: number }).fps)).toEqual([30, 0]);
+    expect(xs("camera_sample")).toEqual([1, 2]);
   });
 });

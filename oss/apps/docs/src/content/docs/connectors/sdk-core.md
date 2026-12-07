@@ -1,7 +1,7 @@
 ---
 title: sdk-core (advanced)
 description: Build an UptimizrClient directly for custom transports, beforeSend hooks, and multiple collectors.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-07
 ---
 
 `trackScene` is the one-call path. When you need finer control — a custom transport, a `beforeSend`
@@ -66,20 +66,22 @@ the Babylon connector).
 
 ## Client API
 
-| Member                      | What it does                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------ |
-| `sessionId`, `config`       | The in-memory session id and the resolved configuration.                             |
-| `use(collector)`            | Register a capture plugin. After `start`, it starts immediately.                     |
-| `start(meta?)`              | Emit `session_start`, schedule flushing, start collectors.                           |
-| `track(name, props?)`       | Emit a `custom` event.                                                               |
-| `trackInput(action, opts?)` | Emit an `input_action`.                                                              |
-| `reportCapabilityChange(c)` | Emit a `capability_change`.                                                          |
-| `setScene(sceneId)`         | Switch the active scene; emits `scene_change`.                                       |
-| `emit(event)`               | Queue any schema event, minus the envelope. A no-op before `start` or when disabled. |
-| `flush(opts?)`              | Send queued events now. `{ unload: true }` keeps the send on the main thread.        |
-| `stop(reason?)`             | Emit `session_end`, flush, and tear down collectors and timers.                      |
-| `setPositionProvider(fn)`   | Supply the camera position stamped on errors and diagnostics.                        |
-| `now()`                     | Current timestamp in epoch ms.                                                       |
+| Member                      | What it does                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------- |
+| `sessionId`, `config`       | The in-memory session id and the resolved configuration.                                           |
+| `use(collector)`            | Register a capture plugin. After `start`, it starts immediately.                                   |
+| `start(meta?)`              | Emit `session_start`, schedule flushing, start collectors.                                         |
+| `track(name, props?)`       | Emit a `custom` event.                                                                             |
+| `trackInput(action, opts?)` | Emit an `input_action`.                                                                            |
+| `reportCapabilityChange(c)` | Emit a `capability_change`.                                                                        |
+| `setScene(sceneId)`         | Switch the active scene; emits `scene_change`.                                                     |
+| `emit(event)`               | Queue any schema event, minus the envelope. A no-op before `start`, while paused or when disabled. |
+| `flush(opts?)`              | Send queued events now. `{ unload: true }` keeps the send on the main thread.                      |
+| `pause()`, `resume()`       | [Stop and restart capture](/docs/guides/sessions/#pause-and-resume) in one session.                |
+| `isPaused`                  | Whether capture is paused.                                                                         |
+| `stop(reason?)`             | Emit `session_end`, flush, and tear down collectors and timers.                                    |
+| `setPositionProvider(fn)`   | Supply the camera position stamped on errors and diagnostics.                                      |
+| `now()`                     | Current timestamp in epoch ms.                                                                     |
 
 `emit` is how an app reports an event no connector captures for it, such as `asset_load`:
 
@@ -115,6 +117,12 @@ const heartbeat: Collector = {
 
 client.use(heartbeat);
 ```
+
+`client.pause()` stops a collector and `client.resume()` calls its `start(ctx)` again, so nothing it was
+measuring carries over. Keep per-run state inside `start`, and check `ctx.resumed` before emitting
+something that belongs in a session once. If `start` creates an object the rest of the app holds on to,
+return a `pause` method next to `stop`. The client then calls it instead of restarting the collector,
+and calls the function it returns on resume.
 
 A collector that records clicks from the DOM `click` event should drop the click that ends a
 camera drag, because the browser fires `click` after any press and release on the same element.

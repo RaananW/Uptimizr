@@ -39,33 +39,42 @@ const driver = createBabylonReplayDriver({
 });
 
 const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {} });
-player.play(); // play / pause / seek(ms) / stop
+player.play(); // play / pause / seek(ms) / stop / setSpeed(n)
 ```
 
 ### Follow a live session
 
-`createCollectorSource` loads a session and then delivers new events while it is live. It
-reconnects by itself and loads the session again when events could have been missed, so the
-callback must accept events it already has.
+`createCollectorSource` loads a session and then delivers new events while it is live. With
+`live: true` the player plays them as they arrive:
 
 ```ts
-import { createCollectorSource } from "@uptimizr/replay";
+import { createCollectorSource, ReplayPlayer } from "@uptimizr/replay";
 
-const source = createCollectorSource({ endpoint, sessionId, apiKey });
+const source = createCollectorSource({ endpoint, sessionId, getToken });
 
-for await (const event of source.backfill()) {
-  /* what is stored so far */
-}
-if (await source.isLive()) {
-  const stop = source.follow((events) => {
-    /* new events */
+const recorded = [];
+for await (const event of source.backfill()) recorded.push(event);
+
+const live = await source.isLive();
+const player = new ReplayPlayer(recorded, driver, { live });
+player.play();
+
+if (live) {
+  const stop = source.follow((events) => player.append(events), {
+    onStatus: (status) => status === "ended" && player.end(),
+    onError: (error) => console.error(error.reason, error.hint),
   });
 }
 ```
 
-`apiKey` is for development only: a `query:raw` key in a page opens every session of the
-project. Use `getHeaders` with a proxy on your own backend elsewhere. The
-[live session guide](https://www.uptimizr.com/docs/guides/replay/live/) covers both.
+The source reconnects by itself and loads the session again when events could have been missed.
+`append()` drops the repeats. `getToken` fetches a token for this one session from your own backend.
+`apiKey` works too, but only for development: a `query:raw` key in a page opens every session of the
+project. The [live session guide](https://www.uptimizr.com/docs/guides/replay/live/) has the details.
+
+The player stays `liveDelayMs` (default 6000) behind the newest event, so the camera moves smoothly
+between the SDK's 5-second batches. `pause()`, `seek()` and `stop()` switch to `"review"` mode, and
+`goLive()` returns to the live edge.
 
 ### Errors
 
@@ -168,6 +177,8 @@ holding `query:raw`.
 - `ReplayPlayer` is driven by a pure `update(elapsedMs)`; `play()` just ticks it
   from an animation loop. Seeking backward resets the driver and replays from the
   start, so playback is deterministic.
+- `ReplayPlayer` implements `ReplayController`, which extends the smaller `ReplayHandle` with speed,
+  listeners and live follow.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer`. Babylon
   (`@uptimizr/replay/babylon`), Babylon Lite (`@uptimizr/replay/babylon-lite`),

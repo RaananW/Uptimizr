@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Camera, SceneContext } from "@babylonjs/lite";
-import type { AggregatorConfig, CollectorContext, EventInput, Snapshot } from "@uptimizr/sdk-core";
-import { createAggregator } from "@uptimizr/sdk-core";
+import type { AnyEvent } from "@uptimizr/schema";
+import type {
+  AggregatorConfig,
+  Collector,
+  CollectorContext,
+  EventInput,
+  Snapshot,
+} from "@uptimizr/sdk-core";
+import { createAggregator, UptimizrClient } from "@uptimizr/sdk-core";
 import { liteCollector } from "../collector.js";
 import type { LitePickProbe } from "../picker.js";
 
@@ -1107,5 +1114,92 @@ describe("liteCollector — resource_sample (#44)", () => {
     } finally {
       if (original !== undefined) perf.memory = original;
     }
+  });
+});
+
+/** A real client around the collector, so `pause()` goes through sdk-core. */
+function pausableClient(collector: Collector) {
+  const sent: AnyEvent[] = [];
+  const client = new UptimizrClient({
+    projectId: "p1",
+    endpoint: "https://collect.example.com",
+    flushIntervalMs: 0,
+    transport: {
+      send: async (batch) => {
+        sent.push(...batch.events);
+        return true;
+      },
+    },
+  }).use(collector);
+  const ofType = (type: string) => sent.filter((e) => e.type === type);
+  /** The x of every position sent in events of this type. */
+  const xs = (type: string) =>
+    ofType(type).map((e) => (e as unknown as { position: number[] }).position[0]);
+  return { client, ofType, xs };
+}
+
+describe("liteCollector across client.pause() and resume()", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("drops open measurements and never installs a second frame hook", async () => {
+    const canvas = makeCanvas();
+    const hooks: Array<(deltaMs: number) => void> = [];
+    const frame = (deltaMs: number) => hooks.forEach((cb) => cb(deltaMs));
+    const picker = makePicker({ point: [0, 0, 5], mesh: "hero" });
+    const camera = makeCamera({ pos: [1, 0, 0], fov: 0.8 });
+    const moveCamera = (x: number) => ((camera.worldMatrix as unknown as number[])[12] = x);
+    const { client, ofType, xs } = pausableClient(
+      liteCollector({
+        scene: {
+          meshes: [{ name: "hero", boundMin: [-1, -1, 4], boundMax: [1, 1, 6] }],
+        } as unknown as SceneContext,
+        camera,
+        canvas: canvas as unknown as HTMLCanvasElement,
+        picker,
+        frameHook: (_scene, cb) => void hooks.push(cb),
+        capture: { hoverDwell: true, meshVisibility: true },
+        meshVisibility: { windowMs: 5000 },
+      }),
+    );
+    client.start();
+    const at = { clientX: 400, clientY: 300, pointerType: "mouse" };
+    canvas.dispatch("pointermove", at);
+    await flush();
+    // A press on the hovered mesh would end the hover as an action, so miss it.
+    vi.mocked(picker.pick).mockResolvedValueOnce(undefined);
+    canvas.dispatch("pointerdown", at);
+    await flush();
+    vi.advanceTimersByTime(900);
+    frame(16);
+
+    canvas.dispatch("pointermove", at); // its GPU pick resolves during the pause
+    client.pause();
+    await flush();
+    moveCamera(99);
+    vi.advanceTimersByTime(60_000);
+    frame(16);
+    moveCamera(2);
+    client.resume();
+    expect(hooks).toHaveLength(1);
+
+    canvas.dispatch("pointerup", at);
+    vi.mocked(picker.pick).mockResolvedValue(undefined);
+    canvas.dispatch("pointermove", at);
+    await flush();
+    vi.advanceTimersByTime(16);
+    frame(20);
+    vi.advanceTimersByTime(2000);
+    await client.stop();
+
+    expect(ofType("hover_dwell")).toEqual([]);
+    expect(ofType("camera_gesture")).toEqual([]);
+    expect(ofType("pointer_move")).toHaveLength(2);
+    expect(ofType("mesh_visibility")).toMatchObject([{ mesh: "hero", visibleMs: 16 }]);
+    expect(ofType("frame_perf")).toMatchObject([{ fps: 50 }]); // the hook drives the new run
+    expect(xs("camera_sample")).toEqual([1, 2]);
+
+    frame(16); // after stop the hook has nobody to call
+    expect(hooks).toHaveLength(1);
   });
 });

@@ -9,7 +9,15 @@
 export { ReplayPlayer } from "./player.js";
 export { fetchSessionEvents, fetchSessionEventsStream } from "./fetchSession.js";
 export type { FetchSessionOptions, StreamSessionOptions } from "./fetchSession.js";
-export type { ReplayDriver, ReplayOptions, ReplayHandle, PlayerEnv } from "./types.js";
+export type {
+  ReplayController,
+  ReplayDriver,
+  ReplayEventMap,
+  ReplayHandle,
+  ReplayMode,
+  ReplayOptions,
+  PlayerEnv,
+} from "./types.js";
 export { reconstructRigidSubtree } from "./reconstruct.js";
 export type {
   ReconstructRigidSubtreeOptions,
