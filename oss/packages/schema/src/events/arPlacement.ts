@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { defineEvent } from "./defineEvent.js";
 import { vec3Schema } from "../primitives.js";
 import { LIMITS } from "../limits.js";

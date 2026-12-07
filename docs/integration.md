@@ -1417,28 +1417,43 @@ wireframe proxy boxes with the real model, re-driving the session over it (**Rep
 model** swaps files, **Remove model** restores the boxes). The model stays in the
 browser for that view — nothing is uploaded.
 
-The global build exposes `window.UptimizrReplay`, with a one-call
-`replayInScene` convenience that fetches and plays a session:
+### Option B — `<script>` tag (`replayInScene`)
+
+The global build exposes `window.UptimizrReplay` for Babylon.js pages without a bundler. Its
+`replayInScene` runs [`replaySession`](#in-one-call-replaysession) on the page's own Babylon.js:
 
 ```js
 const r = document.createElement("script");
 r.src = "https://cdn.jsdelivr.net/npm/@uptimizr/replay/dist/uptimizr-replay.global.js";
-r.onload = () => {
-  UptimizrReplay.replayInScene({
+r.onload = async () => {
+  const replay = await UptimizrReplay.replayInScene({
     scene,
     endpoint: "https://collect.example.com",
-    apiKey: "your-project-api-key",
+    apiKey: "your-project-api-key", // in a public page: getToken, a token for this one session
     sessionId: "<copy from the dashboard Sessions table>",
+    live: "auto", // follow the session if it is live right now
+    overlay: { cursor: true, clicks: true },
     backdropUrl: "https://example.com/room.glb", // optional — load a model first
-    debug: true, // log fetch/play progress to the console
+    debug: true, // log each step to the console
   });
 };
 document.head.appendChild(r);
 ```
 
-`pnpm playground` prints this snippet with the endpoint filled in (paste the API key from
+`pnpm playground` prints a snippet like this with the endpoint filled in (paste the API key from
 `VITE_API_KEY` in your `.env`) and serves the bundle at
 `/uptimizr-replay.global.js`.
+
+It takes the options of `replaySession`, with the fields of `source` next to them, and resolves to the same
+`ReplaySession`. The differences:
+
+- **`onError`** is called for a recorded `runtime_error`. When following fails for good, `onStatus` gets
+  `"idle"` and the reason is logged with `console.error`.
+- **`onProgress(elapsedMs, durationMs)` and `onComplete()`** are options, and `debug` logs each step.
+- **The user can move the camera whenever nothing plays:** while the replay is paused, and after it has stopped
+  or completed. The view stays where the replay left it. Only `dispose()` brings back the view from before.
+- **`dispose()`** also removes the backdrop. Call it if you use `overlay` or `client`, and before you replay
+  another session in the same scene.
 
 `backdropUrl` loads a `.glb`/`.gltf` into the scene before replay. To keep the
 global bundle from shipping a second copy of Babylon's `SceneLoader`, it **reuses
@@ -1447,14 +1462,12 @@ the host page's loader**: expose Babylon as `window.BABYLON` (with
 `loadBackdrop` callback. When no loader is found it warns and replays without a
 backdrop.
 
-`replayInScene` starts playback immediately; it does not wait for the scene to be
-"ready", so call it once `scene` exists and has an `activeCamera`. It always logs
-a concise summary and warns about the common "nothing happens" causes — an empty
-session, a session with no `camera_sample` events (camera won't move), or a scene
-with no active camera. Pass `debug: true` for per-step logs (fetch, event counts,
-duration, completion). A `403` from the events endpoint means
-`ENABLE_RAW_SESSION_RETENTION` is off (ADR 0003) or the key lacks `query:raw`; the
-response body says which.
+`replayInScene` starts playback by itself; it does not wait for the scene to be
+"ready", so call it once `scene` exists and has an active camera. It warns about the
+common "nothing happens" causes — an empty session, a session with no
+`camera_sample` events (camera won't move), or a scene with no active camera. A `403`
+from the events endpoint means `ENABLE_RAW_SESSION_RETENTION` is off (ADR 0003) or the
+key lacks `query:raw`; the response body says which.
 
 If a session returns **0 events** (a `200` with an empty array), the most common
 cause is an **API-key / project mismatch**: reads are scoped to the key's project,

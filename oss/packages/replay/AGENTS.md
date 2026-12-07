@@ -65,6 +65,16 @@ replay.on("dispose", () => bar.remove());
 - Prefer it over hand-written buttons. If you need your own, use `events`, `startTs` and the `playing`,
   `progress`, `mode` and `append` events.
 
+## Script tag
+
+`src/global.ts` builds `dist/uptimizr-replay.global.js` (`window.UptimizrReplay`), for Babylon.js pages without
+a bundler. `replayInScene(options)` runs `replaySession` with the `source` options at the top level, plus
+`onProgress`, `onComplete`, `debug` and `backdropUrl`. Two things differ from `replaySession`:
+
+- The host can move the camera whenever nothing plays (paused, stopped, completed), because older callers never
+  call `dispose()`. `dispose()` still restores the view, and removes the overlay and the backdrop.
+- `onError` gets recorded `runtime_error`s. A failure to follow is `onStatus("idle")` plus `console.error`.
+
 ## Driver and player
 
 ```ts
@@ -153,6 +163,9 @@ animations, so a backdrop can't take over the host's view.
 - The controls (`src/controls`) render once per animation frame and never read layout there. They build their DOM
   without `innerHTML` or `style` attributes, which a strict CSP or Trusted Types block, and must stay
   importable on a server.
+- The global build runs on the page's own Babylon.js and bundles a second copy of its vectors. Never use
+  `instanceof` on a host object or read state from a bundled Babylon module. Import Zod as
+  `import * as z from "zod"`: `{ z }` adds 350 KB to the bundle.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
 - Never put a key or token in an error message, or a session-scoped token in a URL.

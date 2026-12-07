@@ -21,6 +21,9 @@
   `dispose()`. Start here.
 - `createReplayControls(session)` (subpath `./controls`) — the `<uptimizr-replay-controls>` element: play, speed,
   timeline with event marks, LIVE and close. `defineReplayControls()` registers the tag for use in markup.
+- `UptimizrReplay.replayInScene(options)` (script tag, `dist/uptimizr-replay.global.js`) — `replaySession` for
+  Babylon.js pages without a bundler, with `endpoint`, `sessionId` and `getToken` or `apiKey` at the top level.
+  The user can move the camera whenever nothing plays.
 - `createReplaySession(options)` — the same for any engine: pass a `driver`, and a `projector` from
   `@uptimizr/overlay` to draw.
 - `ReplayPlayer` — `play` / `pause` / `seek(ms)` / `stop` / `setSpeed(n)` / `on(type, cb)`, driven by a

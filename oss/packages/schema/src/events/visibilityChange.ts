@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { defineEvent } from "./defineEvent.js";
 
 /** Page visibility states tracked by the SDK (`document.visibilityState`). */

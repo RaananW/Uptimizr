@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { defineEvent } from "./defineEvent.js";
 import { inputSourceShape } from "./inputSource.js";
 import { vec2Schema } from "../primitives.js";

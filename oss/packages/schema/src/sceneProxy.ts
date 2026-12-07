@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { epochMsSchema, sceneIdSchema, vec3Schema, quatSchema } from "./primitives.js";
 import { coordinateHandednessSchema, upAxisSchema } from "./coordinateSystem.js";
 import { LIMITS } from "./limits.js";

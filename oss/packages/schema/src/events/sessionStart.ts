@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod";
 import { defineEvent } from "./defineEvent.js";
 import { coordinateSystemSchema } from "../coordinateSystem.js";
 import { LIMITS, boundedRecord } from "../limits.js";

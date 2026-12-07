@@ -4,190 +4,190 @@
  * collector's `window.Uptimizr`.
  *
  * Unlike the npm entry (where `@babylonjs/core` is a peer dependency the host app
- * provides), this build bundles the small `Vector3` value the Babylon driver
- * constructs to push camera pose. The host page's Babylon still owns the scene;
- * we only hand it plain `{x,y,z}` vectors, so a separately-bundled `Vector3` is
- * interchangeable.
+ * provides), this build bundles the small `Vector3` and `Quaternion` values the
+ * Babylon driver constructs to push poses. The host page's Babylon still owns the
+ * scene and only reads their components, so a separately bundled copy is
+ * interchangeable. Never compare host objects with `instanceof` here.
  */
-import type { Camera, Scene } from "@babylonjs/core";
-import { createBabylonReplayDriver, type BabylonReplayDriverOptions } from "./drivers/babylon.js";
+import type { Scene } from "@babylonjs/core";
+import {
+  createBabylonReplayDriver,
+  replaySession,
+  type BabylonReplayDriverOptions,
+  type BabylonReplaySessionOptions,
+} from "./drivers/babylon.js";
+import { takenCameras } from "./drivers/babylonCamera.js";
 import {
   loadSceneBackdropWith,
   type BackdropAssetContainer,
   type SceneBackdrop,
 } from "./drivers/backdrop.js";
+import { notifyHost } from "./drivers/callbacks.js";
 import { fetchSessionEvents, fetchSessionEventsStream } from "./fetchSession.js";
 import { ReplayPlayer } from "./player.js";
-import type { AnyEvent } from "@uptimizr/schema";
+import type { ReplaySession } from "./session.js";
+import { createCollectorSource } from "./source/collectorSource.js";
+import type { CollectorSourceOptions, ReplaySource } from "./source/types.js";
 import type { ReplayHandle } from "./types.js";
 
-/** One-call replay: fetch a session and re-drive it in the given Babylon scene. */
-export interface ReplayInSceneOptions {
-  /** Scene to re-drive. */
-  scene: Scene;
-  /** Collector base URL, e.g. `https://collect.example.com`. */
-  endpoint: string;
-  /** Project API key (sent as `x-api-key`). */
-  apiKey: string;
-  /** Session id to replay. */
-  sessionId: string;
-  /** Camera to move. Defaults to `scene.activeCamera`. */
-  camera?: Camera;
-  /**
-   * Optional asset to load into the scene as a **backdrop** (URL or `File`) before
-   * replay starts — e.g. a `.glb` to re-drive the recorded session over. The host
-   * page's Babylon owns the scene, so this build does **not** bundle a glTF
-   * `SceneLoader`; it reuses the page's loader. Provide one via {@link loadBackdrop},
-   * or expose Babylon globally (`window.BABYLON` with `LoadAssetContainerAsync`).
-   * If no loader can be found, a warning is logged and replay continues without a
-   * backdrop.
-   */
-  backdropUrl?: string | File;
-  /**
-   * Force a loader plugin when {@link backdropUrl} has no recognizable extension
-   * (e.g. a `blob:`/`data:` URL). Pass `".glb"`/`".gltf"`.
-   */
-  backdropPluginExtension?: string;
-  /**
-   * Custom backdrop loader. Receives the {@link backdropUrl}, the `scene`, and the
-   * resolved plugin extension, and must resolve a Babylon `AssetContainer` (not yet
-   * added to the scene). Overrides the `window.BABYLON` auto-detection.
-   */
-  loadBackdrop?: (
-    source: string | File,
-    scene: Scene,
-    pluginExtension: string | undefined,
-  ) => Promise<BackdropAssetContainer>;
-  /** Playback speed multiplier. Default 1. */
-  speed?: number;
-  /** Per pointer event, so the host can render a cursor/marker. */
-  onPointer?: BabylonReplayDriverOptions["onPointer"];
-  /** Per mesh interaction, so the host can highlight a mesh. */
-  onMeshInteraction?: BabylonReplayDriverOptions["onMeshInteraction"];
-  /** Per developer-defined `custom` event. */
-  onCustom?: BabylonReplayDriverOptions["onCustom"];
-  /** Per browser/engine lifecycle event (resize, visibility, focus, context loss). */
-  onLifecycle?: BabylonReplayDriverOptions["onLifecycle"];
-  /** Per captured `runtime_error` event (opt-in capture). */
-  onError?: BabylonReplayDriverOptions["onError"];
-  /** Progress callback (clamped elapsed and total duration, in ms). */
-  onProgress?: (elapsedMs: number, durationMs: number) => void;
-  /** Called once when playback reaches the end. */
-  onComplete?: () => void;
-  /** Log each step (fetch, event counts, play, progress, complete) to the console. */
-  debug?: boolean;
-}
+/**
+ * The options of `replaySession`, with those of its `source` next to them: `endpoint`, `sessionId`
+ * and `apiKey` or `getToken`. Plus the ones below.
+ */
+export type ReplayInSceneOptions = CollectorSourceOptions &
+  Omit<BabylonReplaySessionOptions, "source" | "onError"> & {
+    /**
+     * Optional asset to load into the scene as a **backdrop** (URL or `File`) before
+     * replay starts — e.g. a `.glb` to re-drive the recorded session over. The host
+     * page's Babylon owns the scene, so this build does **not** bundle a glTF
+     * `SceneLoader`; it reuses the page's loader. Provide one via `loadBackdrop`,
+     * or expose Babylon globally (`window.BABYLON` with `LoadAssetContainerAsync`).
+     * If no loader can be found, a warning is logged and replay continues without a
+     * backdrop. `dispose()` removes it.
+     */
+    backdropUrl?: string | File;
+    /**
+     * Force a loader plugin when `backdropUrl` has no recognizable extension
+     * (e.g. a `blob:`/`data:` URL). Pass `".glb"`/`".gltf"`.
+     */
+    backdropPluginExtension?: string;
+    /**
+     * Custom backdrop loader. Receives the `backdropUrl`, the `scene`, and the
+     * resolved plugin extension, and must resolve a Babylon `AssetContainer` (not yet
+     * added to the scene). Overrides the `window.BABYLON` auto-detection.
+     */
+    loadBackdrop?: (
+      source: string | File,
+      scene: Scene,
+      pluginExtension: string | undefined,
+    ) => Promise<BackdropAssetContainer>;
+    /**
+     * Per captured `runtime_error` event. It is not the `onError` of `replaySession`: when
+     * following fails for good, `onStatus` gets `"idle"` and the console the reason.
+     */
+    onError?: BabylonReplayDriverOptions["onError"];
+    /** Progress callback (clamped elapsed and total duration, in ms). */
+    onProgress?: (elapsedMs: number, durationMs: number) => void;
+    /** Called when playback reaches the end. */
+    onComplete?: () => void;
+    /** Log each step (fetch, event counts, play, live connection, complete) to the console. */
+    debug?: boolean;
+  };
 
 const LOG_PREFIX = "[UptimizrReplay]";
 
 /**
  * Fetch a captured session from the collector and play it back in `scene`,
- * starting immediately. Returns the {@link ReplayHandle} so callers can
- * pause/seek/stop. The collector must have raw-session retention enabled for the
- * session-events endpoint to return data (ADR 0003).
+ * starting immediately: `replaySession` for a page without a bundler. The collector
+ * must have raw-session retention enabled for the session-events endpoint to return
+ * data (ADR 0003).
  *
- * Emits a concise console summary (and, with `debug: true`, per-step logs) so it
- * is clear whether playback is running. The common "nothing happens" causes —
- * an empty session, a session with no `camera_sample` events, or a scene with no
- * active camera — are surfaced as console warnings.
+ * Your user can move the camera whenever nothing plays: while the replay is paused, and after it has
+ * stopped or completed. `replaySession` keeps it until `dispose()`, but a caller of this function
+ * may never dispose.
+ *
+ * The common "nothing happens" causes — an empty session, a session with no
+ * `camera_sample` events, or a scene with no active camera — are surfaced as console
+ * warnings, and a failed fetch as an error. `debug: true` logs every step.
  */
-export async function replayInScene(options: ReplayInSceneOptions): Promise<ReplayHandle> {
-  const debug = options.debug ?? false;
+export async function replayInScene(options: ReplayInSceneOptions): Promise<ReplaySession> {
+  const { endpoint, sessionId, signal, onError, onEvent, onProgress, onComplete } = options;
   const log = (...args: unknown[]): void => {
-    if (debug) console.info(LOG_PREFIX, ...args);
+    if (options.debug) console.info(LOG_PREFIX, ...args);
   };
 
-  log(`fetching session "${options.sessionId}" from ${options.endpoint}`);
-  let events: AnyEvent[];
+  let events = 0;
+  let cameraSamples = 0;
+  let malformed = 0;
+  let backdrop: SceneBackdrop | undefined;
+  signal?.addEventListener("abort", () => backdrop?.dispose(), { once: true });
+
+  const collector = createCollectorSource({
+    ...options,
+    onMalformedLine: options.onMalformedLine ?? ((count) => (malformed = count)),
+  });
+  const source: ReplaySource = {
+    ...collector,
+    async *backfill() {
+      log(`fetching session "${sessionId}" from ${endpoint}`);
+      try {
+        for await (const event of collector.backfill()) {
+          events += 1;
+          if (event.type === "camera_sample") cameraSamples += 1;
+          yield event;
+        }
+      } catch (err) {
+        // Surface fetch failures (e.g. 403 when raw retention is disabled, 401 for a
+        // bad key) instead of letting them vanish into an unhandled rejection.
+        if (!signal?.aborted) console.error(`${LOG_PREFIX} failed to fetch session events:`, err);
+        throw err;
+      }
+      if (malformed > 0) {
+        console.warn(
+          `${LOG_PREFIX} skipped ${malformed} malformed event line(s) while streaming the session.`,
+        );
+      }
+      // Here, because playback starts when the backfill is done. So the model is there from the first
+      // event on, and isn't loaded for a session that can't be read.
+      if (signal?.aborted) return;
+      backdrop = await loadBackdropFromHost(options, log);
+      if (signal?.aborted) backdrop?.dispose();
+    },
+    follow(onEvents, hooks) {
+      // Wait until the caller has the session: one that is already over may complete at once.
+      let stop = (): void => clearTimeout(timer);
+      const timer = setTimeout(() => (stop = collector.follow(onEvents, hooks)));
+      return () => stop();
+    },
+  };
+
+  let session: ReplaySession;
   try {
-    // Stream the session (NDJSON when the collector supports it) and accumulate
-    // into an array for the full-session player. Streaming keeps server memory
-    // bounded and validates per line, with a transparent JSON-array fallback for
-    // older collectors (ADR 0015).
-    events = [];
-    let malformed = 0;
-    for await (const event of fetchSessionEventsStream({
-      endpoint: options.endpoint,
-      apiKey: options.apiKey,
-      sessionId: options.sessionId,
-      onMalformedLine: (count) => {
-        malformed = count;
+    session = await replaySession({
+      ...options,
+      source,
+      onError: undefined,
+      onEvent: (event) => notifyHost({ onError, onEvent }, event, "left"),
+      onStatus(status) {
+        log(`live connection: ${status}`);
+        options.onStatus?.(status);
       },
-    })) {
-      events.push(event);
-    }
-    if (malformed > 0) {
-      console.warn(
-        `${LOG_PREFIX} skipped ${malformed} malformed event line(s) while streaming the session.`,
-      );
-    }
+    });
   } catch (err) {
-    // Surface fetch failures (e.g. 403 when raw retention is disabled, 401 for a
-    // bad key) instead of letting them vanish into an unhandled rejection.
-    console.error(`${LOG_PREFIX} failed to fetch session events:`, err);
+    backdrop?.dispose();
     throw err;
   }
+  log(
+    `loaded ${events} events (${cameraSamples} camera_sample), ` +
+      `duration ${Math.round(session.durationMs)}ms — ` +
+      (session.mode === "follow" ? "following live" : `playing at ${session.speed}x`),
+  );
 
-  const cameraSamples = events.filter((e) => e.type === "camera_sample").length;
-  if (events.length === 0) {
-    // A 200 with an empty array almost always means the API key belongs to a
-    // different project than the session. Reads are scoped to the key's project
-    // (the collector filters by project_id), so a valid session id looked up
-    // with another project's key returns no rows. Lead with that cause.
-    console.error(
-      `${LOG_PREFIX} session "${options.sessionId}" returned 0 events — nothing to replay. ` +
-        `Most likely the API key belongs to a different project than this session: ` +
-        `copy the session id and the API key from the SAME dashboard project. ` +
-        `Other causes: a mistyped session id, or the collector not having ` +
-        `ENABLE_RAW_SESSION_RETENTION=true.`,
-    );
-  } else if (cameraSamples === 0) {
-    console.warn(
-      `${LOG_PREFIX} session has ${events.length} events but no camera_sample events, ` +
-        `so the camera won't move. Pointer/mesh/custom callbacks will still fire.`,
-    );
-  }
-
-  const activeCamera = options.camera ?? options.scene.activeCamera;
-  if (!activeCamera) {
-    console.warn(
-      `${LOG_PREFIX} scene has no active camera and none was provided — camera pose ` +
-        `won't be applied. Pass a \`camera\`, or set \`scene.activeCamera\` before replaying.`,
-    );
-  }
-
-  // Load an optional backdrop (e.g. a .glb) before playback so the recorded
-  // camera/pointer/picks and actor transforms re-drive over a real model. This
-  // reuses the host page's Babylon loader — the global build never bundles a glTF
-  // SceneLoader of its own.
-  if (options.backdropUrl !== undefined) {
-    await loadBackdropFromHost(options, log);
-  }
-
-  const driver = createBabylonReplayDriver({
-    scene: options.scene,
-    camera: options.camera,
-    onPointer: options.onPointer,
-    onMeshInteraction: options.onMeshInteraction,
-    onCustom: options.onCustom,
-    onLifecycle: options.onLifecycle,
-    onError: options.onError,
+  const camera = takenCameras.get(session);
+  const shareCamera = (): void => camera?.setHostControl(!session.isPlaying);
+  shareCamera(); // an empty session doesn't play
+  if (onProgress) session.on("progress", onProgress);
+  session.on("complete", () => {
+    shareCamera();
+    log("playback complete");
+    onComplete?.();
   });
-  const player = new ReplayPlayer(events, driver, {
-    speed: options.speed ?? 1,
-    onProgress: options.onProgress,
-    onComplete: () => {
-      log("playback complete");
-      options.onComplete?.();
+
+  const { play, pause, stop, goLive, dispose } = session;
+  const thenShareCamera = (control: () => void) => (): void => {
+    control();
+    shareCamera();
+  };
+  return Object.assign(session, {
+    play: thenShareCamera(play),
+    pause: thenShareCamera(pause),
+    stop: thenShareCamera(stop),
+    goLive: thenShareCamera(goLive),
+    dispose() {
+      dispose();
+      backdrop?.dispose();
     },
   });
-
-  log(
-    `loaded ${events.length} events (${cameraSamples} camera_sample), ` +
-      `duration ${Math.round(player.durationMs)}ms — playing at ${options.speed ?? 1}x`,
-  );
-  player.play();
-  return player;
 }
 
 /**
