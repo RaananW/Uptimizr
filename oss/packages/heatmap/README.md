@@ -106,6 +106,13 @@ sky.dispose();
 The engine-free `buildGazeEquirect(data, options?)` helper returns raw RGBA
 pixels for hosts that want to upload the texture themselves.
 
+## Right-handed scenes
+
+Collector data is left-handed and y-up. In a Babylon scene with
+`useRightHandedSystem = true` the Babylon adapter converts it, so the heat lands where it
+was recorded. The engine-free builders return left-handed positions: in your own driver
+for a right-handed engine, negate Z.
+
 ## Design
 
 - **`buildHeatmapInstances(data, style)`** is pure and engine-free: it normalizes

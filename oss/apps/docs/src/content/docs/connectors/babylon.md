@@ -1,7 +1,7 @@
 ---
 title: Babylon.js analytics
 description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon.js scene on WebGL or WebGPU with the @uptimizr/babylon connector.
-lastUpdated: 2026-12-02
+lastUpdated: 2026-12-07
 ---
 
 The Babylon.js connector. `@babylonjs/core` is a peer dependency — the connector reads your
@@ -60,6 +60,46 @@ A pointer event's `screen` is its position as a fraction of the canvas, `[0, 0]`
 `[1, 1]` at the bottom right. It is measured in CSS pixels, so it does not depend on the render
 resolution: `adaptToDeviceRatio` on a high-DPI display, or a hardware scaling level other than 1,
 leaves it unchanged.
+
+## Right-handed scenes
+
+World-space data (camera poses, hit points, controller rays, object transforms, bounding boxes) is
+sent in Uptimizr's canonical frame: **left-handed, y-up**. That is Babylon's default, so a normal
+scene's coordinates are sent as they are. If your scene sets `scene.useRightHandedSystem = true`, the
+connector converts every value. Screen positions and UVs are the same in both.
+
+The setting is read for every sample, so you can set it before or after `trackScene`, as long as you
+do it before you load content. `connector.coordinateSystem` on `session_start` records your scene's
+own handedness and is read once, when tracking starts. `connector.worldFrame: "canonical"` marks a
+session whose data was converted.
+
+Coordinates you pass to Uptimizr yourself:
+
+- `babylonArPlacementCollector` can't see your scene. In a right-handed scene pass it `scene`, so it
+  can convert the positions.
+- [Scene regions](/docs/guides/multi-scene/#naming-places-inside-a-scene-regions) are boxes in the
+  canonical frame. Turn a box from a right-handed scene into
+  `[minX, minY, -maxZ, maxX, maxY, -minZ]`.
+
+### Right-handed data from before 1.2.0
+
+`@uptimizr/babylon` versions before 1.2.0 sent the raw coordinates of right-handed scenes, so their
+heatmaps and replays are mirrored along Z in the dashboard. Updating fixes new sessions only. Stored
+events are not changed, and a heatmap that covers both old and new sessions shows both: the old heat
+mirrored, the new heat in the right place. Left-handed scenes are only affected in one place: the
+positions of [guardian boundary](/docs/guides/events/#guardian--boundary-touch-heatmap-room-scale-vr-comfort)
+contacts from before 1.2.0 are mirrored there.
+
+After you update a right-handed scene:
+
+- Look at dates after the update: pick a time range in the dashboard, or pass `since` to the API. You
+  can also send new data under a new [scene id](/docs/guides/multi-scene/) or project.
+- Upload the [scene proxy](#scene-proxy-3d-heatmap-backdrop) again, or the backdrop stays mirrored.
+- Register your regions again with the converted boxes.
+- Update `@uptimizr/heatmap` in the same release if you draw
+  [overlays in your scene](/docs/guides/overlays/). An older version draws the new data mirrored.
+
+Old events go away by themselves if [`EVENT_RETENTION_DAYS`](/docs/deploy/privacy/) is set.
 
 ## First-person scenes (pointer lock)
 
@@ -179,12 +219,12 @@ const client = trackScene(scene, {
 });
 ```
 
-| `xr` option  | Default | Effect                                                                                                 |
-| ------------ | ------- | ------------------------------------------------------------------------------------------------------ |
-| `experience` | —       | **Required.** The `WebXRDefaultExperience`.                                                            |
-| `sampleMs`   | `250`   | Controller pose sampling interval.                                                                     |
-| `capture`    | all on  | `pointerMove`, `clicks`, `meshPicks`, `tracking` (tracking loss/recovery as `capability_change`).      |
-| `raycast`    | —       | `(origin, direction) => { point, name } \| undefined`, in Babylon's world frame. Needed for mesh hits. |
+| `xr` option  | Default | Effect                                                                                                    |
+| ------------ | ------- | --------------------------------------------------------------------------------------------------------- |
+| `experience` | —       | **Required.** The `WebXRDefaultExperience`.                                                               |
+| `sampleMs`   | `250`   | Controller pose sampling interval.                                                                        |
+| `capture`    | all on  | `pointerMove`, `clicks`, `meshPicks`, `tracking` (tracking loss/recovery as `capability_change`).         |
+| `raycast`    | —       | `(origin, direction) => { point, name } \| undefined`, in your scene's world frame. Needed for mesh hits. |
 
 The same options go to `babylonXrCollector({ experience, ... })` on a hand-built client, and
 `babylonBoundaryCollector` adds [guardian proximity](/docs/guides/events/#guardian--boundary-touch-heatmap-room-scale-vr-comfort).
@@ -210,6 +250,7 @@ client.use(
     onPlaceObservable, // { position, normal? } — one fire per (re-)place
     onSettleObservable, // { position, scale?, final? } — the commit
     hitTest: xrHitTest, // optional Babylon WebXRHitTest feature
+    scene, // required if the scene is right-handed
   }),
 );
 client.start();

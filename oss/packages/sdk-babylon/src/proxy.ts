@@ -1,14 +1,21 @@
 import type { Scene } from "@babylonjs/core";
-import { SDK_VERSION } from "@uptimizr/sdk-core";
+import {
+  SDK_VERSION,
+  toCanonicalAabb,
+  toCanonicalPosition,
+  toCanonicalQuat,
+} from "@uptimizr/sdk-core";
 import {
   SCENE_PROXY_VERSION,
   sceneProxySchema,
   type Aabb,
+  type CoordinateHandedness,
   type MeshTransform,
   type SceneProxy,
   type SceneProxyMesh,
   type UpAxis,
 } from "@uptimizr/schema";
+import { sceneHandedness } from "./vec.js";
 
 /** A minimal `{x,y,z}` / `{x,y,z,w}` view of a Babylon vector/quaternion. */
 interface Xyzw {
@@ -32,7 +39,7 @@ interface MeshProxyView {
   computeWorldMatrix?: (force?: boolean) => unknown;
   /** Parent `Node` — walked to build the mesh's `/`-joined path (ADR 0033). */
   parent?: MeshProxyView | null;
-  /** World-frame accessors (Babylon is the canonical frame, ADR 0018). */
+  /** World-frame accessors, in the scene's own handedness. */
   absolutePosition?: Xyzw;
   absoluteRotationQuaternion?: Xyzw;
   absoluteScaling?: Xyzw;
@@ -62,19 +69,21 @@ function buildNodePath(node: MeshProxyView): string | undefined {
 }
 
 /**
- * Read a Babylon mesh's scan-time world transform. Babylon is the canonical frame
- * (left-handed, y-up, ADR 0018), so the absolute accessors are used directly —
- * mirroring the `node_transform` sampler. Returns `undefined` when the accessors
+ * Read a Babylon mesh's scan-time world transform into the canonical frame (ADR
+ * 0018), mirroring the `node_transform` sampler. Returns `undefined` when the accessors
  * are absent (e.g. a structural stub) so reconstruction stays off for that mesh.
  */
-function readWorldTransform(node: MeshProxyView): MeshTransform | undefined {
+function readWorldTransform(
+  node: MeshProxyView,
+  handedness: CoordinateHandedness,
+): MeshTransform | undefined {
   const p = node.absolutePosition;
   const q = node.absoluteRotationQuaternion;
   const s = node.absoluteScaling;
   if (!p || !q || !s) return undefined;
   return {
-    position: [p.x, p.y, p.z],
-    rotation: [q.x, q.y, q.z, q.w ?? 1],
+    position: toCanonicalPosition([p.x, p.y, p.z], handedness),
+    rotation: toCanonicalQuat([q.x, q.y, q.z, q.w ?? 1], handedness),
     scale: [s.x, s.y, s.z],
   };
 }
@@ -124,13 +133,15 @@ function aabbVolume(box: Aabb): number {
  * assets.
  *
  * Only reads the scene (computes world matrices and reads world bounding boxes);
- * it never mutates geometry. Overlay meshes created by `@uptimizr/heatmap`
+ * it never mutates geometry. Boxes and transforms are converted to the canonical frame
+ * when the scene is right-handed (ADR 0018). Overlay meshes created by `@uptimizr/heatmap`
  * (`uptimizr-` prefix) and vertex-less nodes are skipped. The result is validated
  * against {@link sceneProxySchema} before return, so callers get a wire-correct
  * proxy or a thrown error.
  */
 export function scanSceneProxy(scene: Scene, options: ScanSceneProxyOptions): SceneProxy {
   const meshesRaw = (scene as unknown as { meshes?: unknown[] }).meshes;
+  const handedness = sceneHandedness(scene);
   const meshes: SceneProxyMesh[] = [];
 
   let minX = Infinity;
@@ -158,33 +169,27 @@ export function scanSceneProxy(scene: Scene, options: ScanSceneProxyOptions): Sc
       if (!lo || !hi) continue;
 
       considered++;
-      const aabb: Aabb = [
-        round(lo.x),
-        round(lo.y),
-        round(lo.z),
-        round(hi.x),
-        round(hi.y),
-        round(hi.z),
-      ];
+      const world = toCanonicalAabb([lo.x, lo.y, lo.z, hi.x, hi.y, hi.z], handedness);
+      const aabb = world.map(round) as Aabb;
       const indices = typeof mesh.getTotalIndices === "function" ? mesh.getTotalIndices() : 0;
       const entry: SceneProxyMesh = { name, aabb };
       if (indices > 0) entry.triangles = Math.floor(indices / 3);
       // ADR 0033: record hierarchy + scan-time world so replay can rigidly
       // reconstruct a sub-assembly from one root stream. Both or neither.
       const path = buildNodePath(mesh);
-      const world = readWorldTransform(mesh);
-      if (path && world) {
+      const transform = readWorldTransform(mesh, handedness);
+      if (path && transform) {
         entry.path = path;
-        entry.world = world;
+        entry.world = transform;
       }
       meshes.push(entry);
 
-      minX = Math.min(minX, lo.x);
-      minY = Math.min(minY, lo.y);
-      minZ = Math.min(minZ, lo.z);
-      maxX = Math.max(maxX, hi.x);
-      maxY = Math.max(maxY, hi.y);
-      maxZ = Math.max(maxZ, hi.z);
+      minX = Math.min(minX, world[0]);
+      minY = Math.min(minY, world[1]);
+      minZ = Math.min(minZ, world[2]);
+      maxX = Math.max(maxX, world[3]);
+      maxY = Math.max(maxY, world[4]);
+      maxZ = Math.max(maxZ, world[5]);
     }
   }
 
@@ -225,10 +230,7 @@ export function scanSceneProxy(scene: Scene, options: ScanSceneProxyOptions): Sc
     kind: "aabb",
     bounds,
     upAxis: options.upAxis ?? "y",
-    handedness:
-      (scene as unknown as { useRightHandedSystem?: boolean }).useRightHandedSystem === true
-        ? "right"
-        : "left",
+    handedness,
     unitScale: options.unitScale ?? 1,
     meshes: kept,
     meshCount: considered,

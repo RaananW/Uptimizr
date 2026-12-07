@@ -213,6 +213,18 @@ describe("anyEventSchema (discriminated union)", () => {
     expect(anyEventSchema.safeParse(event).success).toBe(true);
   });
 
+  it("keeps the session's world frame and accepts only the canonical one", () => {
+    const start = (worldFrame: string) => ({
+      ...baseEnvelope,
+      type: "session_start",
+      connector: { name: "babylon", worldFrame },
+    });
+    expect(anyEventSchema.parse(start("canonical"))).toMatchObject({
+      connector: { worldFrame: "canonical" },
+    });
+    expect(anyEventSchema.safeParse(start("native")).success).toBe(false);
+  });
+
   it("rejects session_start with an invalid coordinate handedness", () => {
     const event = {
       ...baseEnvelope,

@@ -62,6 +62,12 @@ The gaze data has two in-scene forms: `showGazeDome` drops discrete markers on a
 engine-free builder, `buildGazeEquirect`, is exported for non-Babylon hosts). The dashboard's
 view-direction dome panel offers the same **Markers / Skydome** toggle.
 
+The helpers also work in a right-handed Babylon scene (`scene.useRightHandedSystem = true`): they
+convert the collector's left-handed data back to your scene's frame. They need data recorded with
+`@uptimizr/babylon` 1.2.0 or later;
+[older right-handed sessions](/docs/connectors/babylon/#right-handed-data-from-before-120) appear
+mirrored. `style.center` of `showGazeDome` is a position in your own scene.
+
 For a no-bundler page, the package also ships an ESM build you can load from a
 `<script type="module">` (or a CDN like jsDelivr/unpkg) instead of installing from npm.
 
@@ -100,7 +106,8 @@ const world = await showWorldHeatmap({ scene, endpoint, apiKey, cellSize: 0.5 })
 ## Building your own overlay
 
 The package root is engine-free, and the `/babylon` entry adds `createBabylonHeatmapDriver`. Use
-these to fetch the data or draw through your own `HeatmapDriver`.
+these to fetch the data or draw through your own `HeatmapDriver`. The instances a driver gets are in
+the collector's left-handed, y-up frame: in a right-handed engine, negate Z.
 
 | Export                                        | What it does                                         |
 | --------------------------------------------- | ---------------------------------------------------- |

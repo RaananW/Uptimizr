@@ -8,9 +8,14 @@
  * `@babylonjs/core` is a peer dependency the host provides. The voxel boxes are
  * unlit (emissive) so the heat colors read consistently regardless of the host
  * scene's lighting.
+ *
+ * Collector data is left-handed (ADR 0018). In a right-handed host scene
+ * (`useRightHandedSystem`) everything here mirrors it back, so the heat lands where it
+ * was recorded.
  */
 import type { Camera, Scene } from "@babylonjs/core";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture.js";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture.js";
 import { Material } from "@babylonjs/core/Materials/material.js";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial.js";
 import { Color3 } from "@babylonjs/core/Maths/math.color.js";
@@ -52,6 +57,7 @@ export interface BabylonHeatmapDriverOptions {
  * Create a {@link HeatmapDriver} that renders heat voxels as one thin-instanced
  * unit box inside `options.scene`. The box is built at unit size; each instance's
  * world size comes from its {@link HeatmapInstance.scale} via the instance matrix.
+ * Positions are canonical (left-handed) and converted if the scene is right-handed.
  */
 export function createBabylonHeatmapDriver(options: BabylonHeatmapDriverOptions): HeatmapDriver {
   const name = options.name ?? "uptimizr-heatmap";
@@ -61,6 +67,8 @@ export function createBabylonHeatmapDriver(options: BabylonHeatmapDriverOptions)
   box.isPickable = false;
   box.renderingGroupId = options.renderingGroupId ?? 0;
   box.doNotSyncBoundingInfo = true;
+  // Without synced bounds Babylon would cull the whole batch by its one unit box.
+  box.alwaysSelectAsActiveMesh = true;
   if (options.parent) box.parent = options.parent;
 
   const material = new StandardMaterial(`${name}-mat`, scene);
@@ -82,13 +90,14 @@ export function createBabylonHeatmapDriver(options: BabylonHeatmapDriverOptions)
     const n = instances.length;
     const matrices = new Float32Array(n * 16);
     const colors = new Float32Array(n * 4);
+    const zSign = scene.useRightHandedSystem ? -1 : 1;
     let minAlpha = 1;
 
     for (let i = 0; i < n; i++) {
       const inst = instances[i]!;
       const s = inst.scale;
       const [x, y, z] = inst.position;
-      const m = Matrix.Scaling(s, s, s).multiply(Matrix.Translation(x, y, z));
+      const m = Matrix.Scaling(s, s, s).multiply(Matrix.Translation(x, y, z * zSign));
       m.copyToArray(matrices, i * 16);
 
       const [r, g, b, a] = inst.color;
@@ -191,7 +200,8 @@ export interface ShowGazeDomeOptions extends FetchGazeHeatmapOptions {
  * {@link GazeOverlay} so the host can re-render, hide, or dispose it.
  *
  * Pass {@link ShowGazeDomeOptions.followCamera} to keep the dome centered on a
- * live camera; otherwise it sits at {@link GazeStyle.center} (default origin).
+ * live camera; otherwise it sits at {@link GazeStyle.center} (default origin), in the
+ * scene's own coordinates.
  * Mirrors {@link showWorldHeatmap}'s ergonomics.
  */
 export async function showGazeDome(options: ShowGazeDomeOptions): Promise<GazeOverlay> {
@@ -218,6 +228,10 @@ export async function showGazeDome(options: ShowGazeDomeOptions): Promise<GazeOv
       // `true` = don't recurse: the driver owns and disposes the instanced mesh.
       follower.dispose(true);
     };
+  } else if (style.center && scene.useRightHandedSystem) {
+    // The caller gives the center in the scene's own coordinates; the driver mirrors it back.
+    const [x, y, z] = style.center;
+    style = { ...style, center: [x, y, -z] };
   }
 
   const driver = createBabylonHeatmapDriver({
@@ -295,19 +309,26 @@ export async function showGazeSkydome(options: ShowGazeSkydomeOptions): Promise<
     false,
   );
   texture.hasAlpha = true;
+  // The sphere's `u` runs against the texture's azimuth and starts half a turn away from it,
+  // so the texture is flipped along `u`. A right-handed scene is mirrored once more.
+  texture.wrapU = Texture.WRAP_ADDRESSMODE;
+  texture.uScale = scene.useRightHandedSystem ? 1 : -1;
+  texture.uOffset = 0.5;
 
   const upload = (tex: ReturnType<typeof buildGazeEquirect>): void => {
     const ctx = texture.getContext() as unknown as CanvasRenderingContext2D;
     const image = ctx.createImageData(tex.width, tex.height);
     image.data.set(tex.rgba);
     ctx.putImageData(image, 0, 0);
-    texture.update();
+    // Row 0 is the zenith, where the sphere's `v` is 0: upload it unflipped.
+    texture.update(false);
   };
   upload(first);
 
   const material = new StandardMaterial(`${name}-mat`, scene);
   material.disableLighting = true;
-  material.emissiveColor = Color3.White();
+  // Babylon adds this to the emissive texture: anything but black washes the heat out.
+  material.emissiveColor = Color3.Black();
   material.diffuseColor = Color3.Black();
   material.specularColor = Color3.Black();
   material.emissiveTexture = texture;

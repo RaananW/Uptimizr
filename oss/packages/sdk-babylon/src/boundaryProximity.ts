@@ -201,9 +201,9 @@ export function babylonBoundaryCollector(options: BabylonBoundaryCollectorOption
         if (enterMs === null || !closestPos) return;
         ctx.emit({
           type: "xr_boundary_proximity",
-          // Coarse HMD position at closest approach (voxel-binned downstream, ADR
-          // 0010). Babylon is left-handed — same as the canonical wire frame.
-          position: toCanonicalPosition(closestPos, "left"),
+          // Coarse HMD position at closest approach (voxel-binned downstream, ADR 0010).
+          // It comes straight from the WebXR frame, which is right-handed whatever the scene is.
+          position: toCanonicalPosition(closestPos, "right"),
           durationMs: Math.max(0, ctx.now() - enterMs),
         });
         enterMs = null;

@@ -125,7 +125,7 @@ describe("babylonBoundaryCollector", () => {
     expect(emit).toHaveBeenCalledTimes(1);
     const event = emit.mock.calls[0]![0];
     expect(event.type).toBe("xr_boundary_proximity");
-    // Closest approach was at x=1.9 (Babylon is left-handed → canonical copy).
+    // Closest approach was at x=1.9.
     expect(event.position[0]).toBeCloseTo(1.9);
     expect(event.position[1]).toBeCloseTo(1.6);
     // In the zone from t=100 to t=500 → 400 ms.

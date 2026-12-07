@@ -93,6 +93,8 @@ interface CameraWorldView {
   isPerspectiveCamera?: boolean;
   /** Perspective vertical FOV in **degrees** (three.js convention). */
   fov?: number;
+  /** Perspective aspect ratio (width / height). */
+  aspect?: number;
   /** World matrix — its 2nd column (elements 4,5,6) is the camera's up vector. */
   matrixWorld?: Matrix4Like;
 }
@@ -1077,10 +1079,15 @@ export function threeCollector(options: ThreeCollectorOptions): Collector {
         // canonical (Babylon) camera_sample convention.
         const fov =
           c.isPerspectiveCamera && typeof c.fov === "number" ? (c.fov * Math.PI) / 180 : undefined;
+        const aspect =
+          c.isPerspectiveCamera && Number.isFinite(c.aspect) && c.aspect! > 0
+            ? c.aspect
+            : undefined;
         const pose: CameraPose = {
           position,
           direction,
           ...(fov !== undefined ? { fov } : {}),
+          ...(aspect !== undefined ? { aspect } : {}),
         };
         if (suppressIdleSamples && lastPose && poseUnchanged(lastPose, pose, cameraEpsilon)) {
           return;
@@ -1098,6 +1105,7 @@ export function threeCollector(options: ThreeCollectorOptions): Collector {
           position: pose.position,
           direction: pose.direction,
           ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+          ...(pose.aspect !== undefined ? { aspect: pose.aspect } : {}),
           ...(hitPoint ? { hitPoint } : {}),
           ...(hitMesh ? { hitMesh } : {}),
         });

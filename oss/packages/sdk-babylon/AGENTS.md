@@ -71,6 +71,11 @@ custom) are always captured.
   mask): asking for double taps turns on Babylon's double-click detection, which then reports
   every second quick click as a double tap instead of a tap, for the host app too. The connector
   adds a double-tap observer only once the app already listens for them.
+- World-space values leave this package in the canonical frame (left-handed, y-up; ADR 0018). A host
+  may set `scene.useRightHandedSystem`, so convert every one with `toWorldVec3` or the `toCanonical*`
+  helpers and `sceneHandedness(scene)`, read when the value is sampled. A camera or XR pointer looks
+  along local −Z there, not +Z. `rightHanded.test.ts` builds one scene in both frames and compares
+  what is sent; add new world-space values to it.
 - To support another engine, create a sibling package depending only on `@uptimizr/sdk-core` and
   `@uptimizr/schema`; see the repo `add-connector` skill.
 

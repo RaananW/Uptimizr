@@ -122,6 +122,14 @@ export const connectorSchema = z
     version: z.string().optional(),
     /** The source engine's native world coordinate frame. */
     coordinateSystem: coordinateSystemSchema.optional(),
+    /**
+     * Frame of the session's world-space data. `"canonical"` states that it was converted
+     * to the canonical frame. Absent also means canonical, with one exception: a
+     * `"babylon"` session with `coordinateSystem.handedness: "right"` comes from a
+     * connector version that did not convert, so it holds the scene's raw right-handed
+     * values (Z has the opposite sign).
+     */
+    worldFrame: z.literal("canonical").optional(),
   })
   .passthrough();
 export type Connector = z.infer<typeof connectorSchema>;

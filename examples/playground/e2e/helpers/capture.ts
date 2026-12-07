@@ -16,6 +16,8 @@ export interface CapturedEvent {
   sceneId?: string;
   source?: string;
   ts: number;
+  connector?: { worldFrame?: string };
+  aspect?: number;
 }
 
 /**
