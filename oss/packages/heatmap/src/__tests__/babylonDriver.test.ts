@@ -69,6 +69,17 @@ describe("createBabylonHeatmapDriver", () => {
     dispose();
   });
 
+  it("is still drawn when the mesh's own origin is out of view", () => {
+    const { scene, dispose } = setup();
+    const camera = new FreeCamera("cam", new Vector3(0, 0, 10), scene);
+    camera.setTarget(new Vector3(0, 0, 20));
+    const driver = createBabylonHeatmapDriver({ scene, name: "heat" });
+    driver.render([{ position: [0, 0, 20], scale: 1, color: [1, 1, 1, 1] }]);
+    scene.render();
+    expect(scene.getActiveMeshes().data).toContain(scene.getMeshByName("heat"));
+    dispose();
+  });
+
   it("removes the mesh and material on dispose", () => {
     const { scene, dispose } = setup();
     const driver = createBabylonHeatmapDriver({ scene, name: "heat" });
@@ -230,6 +241,8 @@ describe.each([
       }
     }
     expect(Vector3.Dot(direction, looked)).toBeGreaterThan(0.98);
+    // Babylon adds the material's own emissive color to the texture's.
+    expect((dome.material as StandardMaterial).emissiveColor.toLuminance()).toBe(0);
     sky.dispose();
     dispose();
   });

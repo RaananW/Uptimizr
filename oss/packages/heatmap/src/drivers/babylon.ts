@@ -67,6 +67,8 @@ export function createBabylonHeatmapDriver(options: BabylonHeatmapDriverOptions)
   box.isPickable = false;
   box.renderingGroupId = options.renderingGroupId ?? 0;
   box.doNotSyncBoundingInfo = true;
+  // Without synced bounds Babylon would cull the whole batch by its one unit box.
+  box.alwaysSelectAsActiveMesh = true;
   if (options.parent) box.parent = options.parent;
 
   const material = new StandardMaterial(`${name}-mat`, scene);
@@ -325,7 +327,8 @@ export async function showGazeSkydome(options: ShowGazeSkydomeOptions): Promise<
 
   const material = new StandardMaterial(`${name}-mat`, scene);
   material.disableLighting = true;
-  material.emissiveColor = Color3.White();
+  // Babylon adds this to the emissive texture: anything but black washes the heat out.
+  material.emissiveColor = Color3.Black();
   material.diffuseColor = Color3.Black();
   material.specularColor = Color3.Black();
   material.emissiveTexture = texture;
