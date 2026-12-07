@@ -5,6 +5,7 @@
 import * as pc from "playcanvas";
 
 import { createClickGuard } from "@uptimizr/sdk-core";
+import type { PlayCanvasReplayControls } from "@uptimizr/replay/playcanvas";
 import { createSceneRaycaster, scanSceneProxy, trackScene } from "@uptimizr/playcanvas";
 
 import {
@@ -86,7 +87,8 @@ function buildScene(canvas: HTMLCanvasElement): {
 
 // PlayCanvas core ships no OrbitControls, so the demo owns a tiny spherical
 // controller: drag to orbit, wheel to dolly. Each update mutates the camera pose.
-function attachOrbit(canvas: HTMLCanvasElement, camera: pc.Entity): void {
+function attachOrbit(canvas: HTMLCanvasElement, camera: pc.Entity): PlayCanvasReplayControls {
+  const controls = { enabled: true };
   let radius = 17.9;
   let azimuth = 0;
   let polar = 0.45;
@@ -106,7 +108,7 @@ function attachOrbit(canvas: HTMLCanvasElement, camera: pc.Entity): void {
   applyPose();
 
   canvas.addEventListener("pointerdown", (e) => {
-    dragging = true;
+    dragging = controls.enabled;
     lastX = e.clientX;
     lastY = e.clientY;
   });
@@ -114,7 +116,7 @@ function attachOrbit(canvas: HTMLCanvasElement, camera: pc.Entity): void {
     dragging = false;
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (!dragging || !controls.enabled) return;
     azimuth -= (e.clientX - lastX) * 0.005;
     polar = Math.max(0.05, Math.min(1.45, polar + (e.clientY - lastY) * 0.005));
     lastX = e.clientX;
@@ -124,12 +126,14 @@ function attachOrbit(canvas: HTMLCanvasElement, camera: pc.Entity): void {
   canvas.addEventListener(
     "wheel",
     (e) => {
+      e.preventDefault();
+      if (!controls.enabled) return;
       radius = Math.max(5, Math.min(60, radius + Math.sign(e.deltaY) * 1.2));
       applyPose();
-      e.preventDefault();
     },
     { passive: false },
   );
+  return controls;
 }
 
 /**
@@ -142,6 +146,8 @@ function attachOrbit(canvas: HTMLCanvasElement, camera: pc.Entity): void {
 export interface PlayCanvasSceneSetup {
   readonly app: pc.Application;
   readonly camera: pc.Entity;
+  /** What moves the camera. Off while a session replays. */
+  readonly controls: PlayCanvasReplayControls;
   /** name→material for flashing demo meshes (boxes/items). glTF scenes omit it. */
   readonly flashMaterials?: Map<string, pc.StandardMaterial>;
   /** True for mesh names that should flash + emit a pick. */
@@ -208,6 +214,7 @@ function buildDemoScene(canvas: HTMLCanvasElement, ctx: EngineMountContext): Pla
     return {
       app: walkable.app,
       camera: walkable.camera,
+      controls: walkable.controls,
       flashMaterials: walkable.materials,
       isPickable: isDemoPickable,
       cameraType: "free",
@@ -217,10 +224,10 @@ function buildDemoScene(canvas: HTMLCanvasElement, ctx: EngineMountContext): Pla
     };
   }
   const built = buildScene(canvas);
-  attachOrbit(canvas, built.camera);
   return {
     app: built.app,
     camera: built.camera,
+    controls: attachOrbit(canvas, built.camera),
     flashMaterials: built.boxMaterials,
     isPickable: isDemoPickable,
     cameraType: "arc-rotate",
@@ -366,7 +373,7 @@ export function createPlayCanvasEngineModule(options: PlayCanvasEngineOptions): 
       app.on("update", onSectionUpdate);
     }
 
-    const { createPlayCanvasReplayDriver } = await import("@uptimizr/replay/playcanvas");
+    const { replaySession } = await import("@uptimizr/replay/playcanvas");
 
     // Shared PUT for a scanned proxy → /scenes/:id/representation (single-scene and
     // per-section registration for large scenes).
@@ -392,24 +399,16 @@ export function createPlayCanvasEngineModule(options: PlayCanvasEngineOptions): 
       teleportCamera(x, y, z) {
         camera.setPosition(x, y, z);
       },
-      createReplayDriver(hooks) {
-        return createPlayCanvasReplayDriver({
-          camera,
-          onPointer: (screen, _hitPoint, hitMesh, type) => {
-            if (screen) hooks.showCursor(screen, type);
-            if (type === "pointer_click" && hitMesh) flashMesh(hitMesh);
-          },
-          onMeshInteraction: (mesh, kind) => {
-            flashMesh(mesh);
-            hooks.setStatus(`replay: ${kind} → ${mesh}`);
-          },
-          onCustom: (name, props) => {
-            const box = props?.box;
-            if (typeof box === "string") flashMesh(box);
-            hooks.setStatus(`replay: custom "${name}" ${props ? JSON.stringify(props) : ""}`);
-          },
-        });
+      cameraView: () => {
+        const position = camera.getPosition();
+        const direction = camera.forward;
+        return {
+          position: [position.x, position.y, position.z],
+          direction: [direction.x, direction.y, direction.z],
+        };
       },
+      replaySession: (request) =>
+        replaySession({ ...request, app, camera, controls: setup.controls }),
       async registerSceneProxy(sceneId) {
         const proxy = scanSceneProxy(app, { sceneId });
         await putProxy(sceneId, proxy);

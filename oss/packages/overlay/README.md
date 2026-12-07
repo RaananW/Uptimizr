@@ -12,12 +12,13 @@ explanation.
 
 The core knows no engine. A small **projector** connects it to one:
 
-| Engine     | Import                      |
-| ---------- | --------------------------- |
-| Babylon.js | `@uptimizr/overlay/babylon` |
-| three.js   | `@uptimizr/overlay/three`   |
+| Engine     | Import                         |
+| ---------- | ------------------------------ |
+| Babylon.js | `@uptimizr/overlay/babylon`    |
+| three.js   | `@uptimizr/overlay/three`      |
+| PlayCanvas | `@uptimizr/overlay/playcanvas` |
 
-`@babylonjs/core` and `three` are optional peer dependencies. The projectors read your scene but import
+`@babylonjs/core`, `three` and `playcanvas` are optional peer dependencies. The projectors read your scene but import
 no engine code, and the package has no other dependencies.
 
 ## Usage
@@ -43,15 +44,16 @@ projector.dispose(); // you created it, so you dispose it
 ```
 
 With Babylon.js, use `createBabylonProjector({ scene })`. It follows the camera the scene renders with;
-pass `camera` to pin one.
+pass `camera` to pin one. With PlayCanvas, use `createPlayCanvasProjector({ app, camera })`, where `camera` is
+the entity with the camera component.
 
 ## Points
 
 A layer takes either kind of point, in the form Uptimizr events carry them:
 
 - `[x, y, z]`: a world point in the **canonical** frame (left-handed, y-up), like `hitPoint`. The
-  projector converts it for a right-handed engine. To mark a position you read from a three.js object,
-  negate its `z` first.
+  projector converts it for a right-handed engine. To mark a position you read from a three.js object or a
+  PlayCanvas entity, negate its `z` first.
 - `[x, y]`: a place on the canvas from 0 to 1, with the origin at the top left, like `screen`. It does
   not move with the camera.
 

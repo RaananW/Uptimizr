@@ -634,6 +634,9 @@ importers:
       jsdom:
         specifier: ^31.0.1
         version: 31.0.1
+      playcanvas:
+        specifier: 2.24.3
+        version: 2.24.3
       three:
         specifier: ^0.187.0
         version: 0.187.0

@@ -28,13 +28,14 @@ projector.dispose();
 ```
 
 three.js: `createThreeProjector({ scene, camera, renderer })` from `@uptimizr/overlay/three`.
+PlayCanvas: `createPlayCanvasProjector({ app, camera })` from `@uptimizr/overlay/playcanvas`.
 
 ## Rules for agents
 
 - World points are **canonical** (left-handed, y-up; ADR 0018), as events carry them. Never convert
   them before passing them in; the projector does.
 - Three numbers are a world point, two are a place on the canvas from 0 to 1.
-- Keep the core free of engine imports, and the projectors free of **runtime** engine imports. Both
+- Keep the core free of engine imports, and the projectors free of **runtime** engine imports. The
   engines stay optional peer dependencies.
 - A projector leaves the host's scene as it found it after `dispose()`.
 - `project()` runs for every heat point on every redraw: no DOM reads and no extra allocations there.

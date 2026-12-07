@@ -1,6 +1,6 @@
 ---
 title: Draw marks over a scene
-description: Draw dots, ripples, labels and heat at world positions over a Babylon.js or three.js scene with @uptimizr/overlay.
+description: Draw dots, ripples, labels and heat at world positions over a Babylon.js, three.js or PlayCanvas scene with @uptimizr/overlay.
 lastUpdated: 2026-12-07
 ---
 
@@ -48,6 +48,14 @@ const projector = createBabylonProjector({ scene });
 
 It follows the camera the scene renders with. Pass `camera` to use a specific one.
 
+With PlayCanvas, pass the app and the entity that has the camera component:
+
+```ts
+import { createPlayCanvasProjector } from "@uptimizr/overlay/playcanvas";
+
+const projector = createPlayCanvasProjector({ app, camera: cameraEntity });
+```
+
 ## Positions
 
 | You pass    | It means                                                                              |
@@ -56,7 +64,8 @@ It follows the camera the scene renders with. Pass `camera` to use a specific on
 | `[x, y]`    | A place on the canvas, from 0 to 1 starting at the top left, as `screen` in an event. |
 
 World positions are **left-handed with Y up**, as all Uptimizr events are. The projector converts them for
-your engine. To mark a position you read from a three.js object, negate its `z` first:
+your engine. To mark a position you read from a three.js object or a PlayCanvas entity, negate its `z` first.
+In three.js:
 
 ```ts
 const p = mesh.getWorldPosition(new THREE.Vector3());

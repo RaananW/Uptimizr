@@ -1,7 +1,7 @@
 # @uptimizr/overlay
 
 > A transparent 2D canvas over a 3D scene, with dots, ripples, labels and heat that stay on their
-> world position. Engine-free core with Babylon.js and three.js projectors.
+> world position. Engine-free core with Babylon.js, three.js and PlayCanvas projectors.
 
 ## Docs
 
@@ -16,4 +16,5 @@
 - `createDotLayer` / `createRippleLayer` / `createLabelLayer` / `createHeatLayer` — ready-made layers.
 - `createBabylonProjector({ scene, camera? })` (subpath `./babylon`) — projector for Babylon.js.
 - `createThreeProjector({ scene, camera, renderer })` (subpath `./three`) — projector for three.js.
+- `createPlayCanvasProjector({ app, camera })` (subpath `./playcanvas`) — projector for PlayCanvas.
 - `defaultColorRamp` — the cold-to-hot color ramp used for heat.

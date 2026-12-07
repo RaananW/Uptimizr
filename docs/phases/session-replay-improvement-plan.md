@@ -237,7 +237,18 @@ export interface ThreeReplaySessionOptions
   controls?: ThreeReplayControls; // { enabled: boolean; update?(): unknown }
 }
 
-// Both
+// @uptimizr/replay/playcanvas
+export interface PlayCanvasReplaySessionOptions
+  extends
+    Omit<ReplaySessionOptions, "driver" | "projector">,
+    Omit<PlayCanvasReplayDriverOptions, "onError"> {
+  // nodes?, onEvent?, …
+  app: AppBase;
+  camera: Entity;
+  controls?: PlayCanvasReplayControls | readonly PlayCanvasReplayControls[]; // { enabled: boolean }
+}
+
+// All
 export function replaySession(options): Promise<ReplaySession>;
 
 // Root entry. onEvent(event) and the deprecated positional callbacks
@@ -400,6 +411,17 @@ Found while building `replaySession` (R7), for the streams after it:
 | **R11** | PlayCanvas        | R7         | Projector (`camera.worldToScreen`, `frameend`), driver, `replaySession` and playground engine.                                                                                                                                                                               |
 | **R12** | Playback controls | R1, R7     | Framework-free `<uptimizr-replay-controls>` at `@uptimizr/replay/controls`: play/pause, speed, scrubber, event marks by type, **● LIVE** while `canFollow`. Light and dark through CSS custom properties. Docs page `guides/replay/controls.mdx`.                            |
 | **R13** | Screen heatmap    | R7         | `showScreenHeatmap` at `@uptimizr/heatmap/screen`: click hit points from `/api/v1/heatmaps/click-rays`, projected each frame, and `/api/v1/heatmaps/pointer` bins, documented as fixed-camera only. The color ramp moves to overlay and heatmap re-exports it. Own E2E spec. |
+
+Decided while building PlayCanvas (R11):
+
+- **The projector** follows `postrender`, because `frameend` also comes when nothing was rendered. It builds its
+  own view matrix: `camera.worldToScreen` applies the scale of the camera's parents, which the renderer ignores.
+- **`controls`** are passed by the host, as in three.js. PlayCanvas cameras are moved by scripts, and turning off
+  all scripts of the camera entity would also turn off its post effects.
+- **Their numbers and vectors are restored too.** The input listeners of `orbit-camera.js` move its target while
+  the script is off, so the view would jump after the replay.
+- **The recorded view is applied again before each render,** so a camera with a moving parent is right.
+- **`@uptimizr/playcanvas` didn't record `camera_sample.aspect` either.** Fixed in the connector.
 
 ### Step 5: wrap-up
 

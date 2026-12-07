@@ -1,7 +1,7 @@
 {
   "name": "@uptimizr/overlay",
   "version": "0.1.0",
-  "description": "Transparent 2D canvas over a 3D scene: dots, ripples, labels and heat at world positions. Engine-free core with Babylon.js and three.js projectors.",
+  "description": "Transparent 2D canvas over a 3D scene: dots, ripples, labels and heat at world positions. Engine-free core with Babylon.js, three.js and PlayCanvas projectors.",
   "keywords": [
     "uptimizr",
     "analytics",
@@ -10,7 +10,8 @@
     "heatmap",
     "session-replay",
     "babylonjs",
-    "threejs"
+    "threejs",
+    "playcanvas"
   ],
   "license": "Apache-2.0",
   "repository": {
@@ -37,6 +38,10 @@
       "types": "./dist/projectors/babylon.d.ts",
       "import": "./dist/projectors/babylon.js"
     },
+    "./playcanvas": {
+      "types": "./dist/projectors/playcanvas.d.ts",
+      "import": "./dist/projectors/playcanvas.js"
+    },
     "./three": {
       "types": "./dist/projectors/three.d.ts",
       "import": "./dist/projectors/three.js"
@@ -59,10 +64,14 @@
   },
   "peerDependencies": {
     "@babylonjs/core": "^7.0.0 || ^8.0.0 || ^9.0.0",
+    "playcanvas": "^2.0.0",
     "three": ">=0.150.0"
   },
   "peerDependenciesMeta": {
     "@babylonjs/core": {
+      "optional": true
+    },
+    "playcanvas": {
       "optional": true
     },
     "three": {
@@ -73,6 +82,7 @@
     "@babylonjs/core": "^9.38.0",
     "@uptimizr/sdk-core": "workspace:*",
     "jsdom": "^31.0.1",
+    "playcanvas": "2.24.3",
     "three": "^0.187.0",
     "vitest": "^5.1.2"
   }

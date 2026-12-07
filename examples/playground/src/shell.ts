@@ -515,8 +515,8 @@ function buildCapturePanel(engine: EngineModule, state: Record<string, boolean>)
 const LIVE_DELAY_MS = 4000;
 
 /**
- * Replays with `replaySession` (Babylon.js and three.js), and gives the scene back when the session is
- * over or the user stops it. What a spec can't read from the pixels is on the canvas: `data-replay` is
+ * Replays with `replaySession` (Babylon.js, three.js and PlayCanvas), and gives the scene back when the
+ * session is over or the user stops it. What a spec can't read from the pixels is on the canvas: `data-replay` is
  * `loading` or `playing`, and `data-replay-clicks` counts the clicks that have played.
  */
 function wireReplaySession(
