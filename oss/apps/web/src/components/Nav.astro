@@ -19,9 +19,10 @@ const links = [
       <img src="/logo-lockup.svg" alt="Uptimizr" height="30" width="121" />
     </a>
     <nav class="nav__links" aria-label="Primary">
-      {links.map((l) => <a href={l.href}>{l.label}</a>)}
+      {links.map((l) => <a class="nav__section" href={l.href}>{l.label}</a>)}
       <a href={liveDemo} data-track="cta_click" data-track-location="nav" data-track-target="demo">Live demo</a>
       <a href={docs} data-track="cta_click" data-track-location="nav" data-track-target="docs">Docs</a>
+      <a href="/blog/" data-track="cta_click" data-track-location="nav" data-track-target="blog">Blog</a>
       <a href={CLOUD_WAITLIST_URL} data-track="cta_click" data-track-location="nav" data-track-target="cloud_waitlist">
         Cloud <span class="nav__tag">waitlist</span>
       </a>
@@ -95,6 +96,12 @@ const links = [
   }
   .nav__ghost {
     display: none;
+  }
+  /* The full row needs about 1090px. Below that, keep the links that lead to other pages. */
+  @media (max-width: 1099px) {
+    .nav__links .nav__section {
+      display: none;
+    }
   }
   @media (max-width: 820px) {
     .nav__links {

@@ -161,6 +161,8 @@ export default defineConfig({
           label: "GitHub",
           href: "https://github.com/RaananW/Uptimizr",
         },
+        // Served by the marketing site on the same host, outside this site's `/docs` base.
+        { icon: "rss", label: "Blog", href: "/blog/" },
       ],
       editLink: {
         baseUrl: "https://github.com/RaananW/Uptimizr/edit/main/oss/apps/docs/",
