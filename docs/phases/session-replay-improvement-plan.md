@@ -129,6 +129,10 @@ export interface LiveHooks {
   onError?(error: ReplayAccessError): void; // final: the source has stopped retrying
 }
 
+export interface LiveFollowOptions extends LiveHooks {
+  loadedUntil?: number; // newest `ts` held, if not from backfill(); Infinity starts at the live tail
+}
+
 /** Replaces the built-in SSE connection (cookies, a proxy, a different protocol). */
 export interface LiveTransport {
   subscribe(sessionId: string, onEvent: (event: AnyEvent) => void, hooks?: LiveHooks): () => void;
@@ -149,7 +153,7 @@ export type CollectorSourceOptions = CollectorAuth & {
 export interface ReplaySource {
   backfill(): AsyncIterable<AnyEvent>;
   isLive(): Promise<boolean>;
-  follow(onEvents: (events: readonly AnyEvent[]) => void, hooks?: LiveHooks): () => void;
+  follow(onEvents: (events: readonly AnyEvent[]) => void, options?: LiveFollowOptions): () => void;
 }
 
 export function createCollectorSource(options: CollectorSourceOptions): ReplaySource;

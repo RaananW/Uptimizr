@@ -85,6 +85,10 @@ restart. Whenever events could be missing, `follow()` loads the whole session ag
 Read `backfill()` to the end before you call `follow()` on the same source. The source then knows what
 you hold. Without a backfill, `follow()` loads the session itself.
 
+If you loaded the events another way, pass the `ts` of the newest one as `loadedUntil`, next to `onStatus`.
+`loadedUntil: Infinity` starts with the recent events the collector sends on connect and loads nothing
+older, for example for a feed of what is happening now.
+
 ### Status
 
 `onStatus` reports these values:

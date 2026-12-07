@@ -58,7 +58,14 @@ export function createCollectorSource(options: CollectorSourceOptions): ReplaySo
   return {
     backfill,
     isLive: () => isLive(),
-    follow: (onEvents, hooks) =>
-      followSession({ openTail, load, isLive, loaded: () => loaded }, onEvents, hooks),
+    follow: (onEvents, followOptions) => {
+      const { loadedUntil } = followOptions ?? {};
+      const held = loadedUntil === undefined ? undefined : { newest: loadedUntil, ended: false };
+      return followSession(
+        { openTail, load, isLive, loaded: () => held ?? loaded },
+        onEvents,
+        followOptions,
+      );
+    },
   };
 }

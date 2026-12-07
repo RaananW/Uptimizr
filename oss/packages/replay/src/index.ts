@@ -33,6 +33,7 @@ export type { ReplayAccessErrorOptions, ReplayAccessReason } from "./errors.js";
 export type {
   CollectorAuth,
   CollectorSourceOptions,
+  LiveFollowOptions,
   LiveHooks,
   LiveStatus,
   LiveTransport,
