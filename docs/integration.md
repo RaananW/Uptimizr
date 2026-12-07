@@ -1583,6 +1583,42 @@ For a no-bundler page, the package also ships an ESM build
 (`dist/uptimizr-heatmap.babylon.js`) you can import from a
 `<script type="module">` (it expects the host page to provide `@babylonjs/core`).
 
+#### Heatmap over the scene (`@uptimizr/heatmap/screen`)
+
+`showScreenHeatmap` draws soft 2D heat on a transparent canvas over the scene. It works with every engine that
+has a projector in [`@uptimizr/overlay`](#marks-over-the-scene-uptimizroverlay) and adds nothing to the scene:
+
+```ts
+import { fetchScreenHeatmap, showScreenHeatmap } from "@uptimizr/heatmap/screen";
+import { createThreeProjector } from "@uptimizr/overlay/three"; // or createBabylonProjector from /babylon
+
+const options = {
+  endpoint: "https://collect.example.com",
+  apiKey: "your-project-api-key",
+  sceneId: "showroom", // also sessionId, source, since, until
+  cellSize: 0.1, // clicks this close together, in world units, may become one point. Default 0.5
+};
+const heatmap = await showScreenHeatmap({
+  ...options,
+  projector: createThreeProjector({ scene, camera, renderer }), // disposed with the heatmap
+  style: { radius: 24, opacity: 0.75 }, // also max, colorRamp
+});
+
+heatmap.render(await fetchScreenHeatmap(options)); // update it
+heatmap.setVisible(false);
+heatmap.dispose();
+```
+
+- **`kind: "clicks"`** (default) shows the hit points from `GET /api/v1/heatmaps/click-rays`. They are world
+  positions, so the heat stays on the objects while the camera moves.
+- **`kind: "pointer"`** shows the screen positions from `GET /api/v1/heatmaps/pointer` in a grid of `bins` (default 100) per axis. It is **for a fixed camera only**: with any other, one place on the canvas showed something
+  different to each visitor. Positions are stretched over your canvas, so its shape should be close to your
+  visitors'.
+- **Limit:** the click-rays endpoint returns at most 1,000 groups of viewpoint and clicked spot. When it returns
+  that many, `onWarning` (default `console.warn`) is called, and `fetchScreenHeatmap` returns `truncated: true`.
+- Heat is drawn on top of everything, so clicks on the back of an object shine through. Use `showWorldHeatmap`
+  if objects must hide the heat, and in WebXR.
+
 ---
 
 ### Marks over the scene (`@uptimizr/overlay`)

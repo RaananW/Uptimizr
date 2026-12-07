@@ -1,16 +1,58 @@
 # @uptimizr/heatmap
 
-Draw a world-space **heatmap overlay** into the developer's **own** 3D scene —
-the Tier 0 "dev-integrated overlay" approach.
-It re-uses the same `GET /api/v1/heatmaps/world` voxel data the dashboard renders,
-but paints the heat directly onto the live scene you already ship.
+Show heatmaps on the developer's **own** 3D scene, with the data the dashboard renders:
+
+- **Over the scene** (`@uptimizr/heatmap/screen`): soft 2D heat where visitors clicked, for every engine with
+  an `@uptimizr/overlay` projector. Start here.
+- **Inside the scene** (`@uptimizr/heatmap/babylon`, `/babylon-lite`): a world-space voxel heatmap and a gaze
+  dome. Use these if objects must hide the heat, in WebXR, or for view directions.
+
+## Heatmap over the scene
+
+```bash
+npm install @uptimizr/heatmap @uptimizr/overlay
+```
+
+```ts
+import { fetchScreenHeatmap, showScreenHeatmap } from "@uptimizr/heatmap/screen";
+import { createThreeProjector } from "@uptimizr/overlay/three";
+
+const options = {
+  endpoint: "https://collect.example.com",
+  apiKey: "utk_…",
+  sceneId: "lobby", // optional. Also sessionId, source, since, until
+  cellSize: 0.1, // clicks this close together, in world units, may become one point
+};
+const heatmap = await showScreenHeatmap({
+  ...options,
+  projector: createThreeProjector({ scene, camera, renderer }), // disposed with the heatmap
+});
+
+heatmap.render(await fetchScreenHeatmap(options)); // update it
+heatmap.setVisible(false);
+heatmap.dispose();
+```
+
+Clicks come from `GET /api/v1/heatmaps/click-rays`. They are positions in the scene, so the heat stays on the
+objects while the camera moves. It adds nothing to the scene and ignores the pointer.
+
+- **`kind: "pointer"`** shows screen positions from `GET /api/v1/heatmaps/pointer` instead. Use it **only with a
+  fixed camera** that is the same for every visitor, on a canvas of about the same shape as theirs.
+- **At most 1,000 groups** of viewpoint and clicked spot are returned. When there may be more, `onWarning`
+  (default `console.warn`) is called and the data has `truncated: true`. Narrow the query, or raise `cellSize`.
+- **`style`**: `radius` (24 CSS px), `opacity` (0.75), `max` (by default the hottest spot in view) and `colorRamp`.
+- Heat is drawn on top of everything, so clicks on the back of an object shine through.
+
+The [guide](https://www.uptimizr.com/docs/guides/overlays/) has all options.
+
+## Voxels inside the scene
 
 The core is **framework-agnostic** (it turns voxel counts into normalized,
 positioned, colored instances); engine adapters live behind subpaths. The Babylon
 adapter renders the voxels as a single thin-instanced box, so thousands of cells
 stay one draw call.
 
-## Install
+### Install
 
 ```bash
 npm install @uptimizr/heatmap @babylonjs/core
@@ -20,7 +62,7 @@ The engine (`@babylonjs/core` or `@babylonjs/lite`) is an **optional peer
 dependency** — install the one your scene already uses. The overlay reads the
 collector's `GET /api/v1/heatmaps/world` voxel data and draws into your own scene.
 
-## Usage
+### Usage
 
 ```ts
 import { showWorldHeatmap } from "@uptimizr/heatmap/babylon";
@@ -124,7 +166,8 @@ for a right-handed engine, negate Z.
 - **`HeatmapDriver`** is the engine extension point — implement
   `{ render, clear, setVisible, dispose }` for another engine and pass it to
   `HeatmapOverlay` (or `GazeOverlay`).
-- The default cold→hot ramp runs blue → cyan → green → yellow → red → white-hot.
+- The default cold→hot ramp runs blue → cyan → green → yellow → red → white-hot. It comes from
+  `@uptimizr/overlay`.
 - There is **no scene registry at this tier**: `cellSize` and the
   gaze `radius` have no inherent units, so the host supplies them (or exposes them
   as controls).

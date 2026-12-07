@@ -22,6 +22,7 @@ import type { Scene as BabylonScene } from "@babylonjs/core/scene.js";
 
 import { scanSceneProxy, trackScene } from "@uptimizr/babylon";
 import { showWorldHeatmap } from "@uptimizr/heatmap/babylon";
+import { createBabylonProjector } from "@uptimizr/overlay/babylon";
 
 import {
   BOX_COLORS,
@@ -357,6 +358,7 @@ export function createBabylonEngineModule(options: BabylonEngineOptions): Engine
           cellSize: setup.heatmapCellSize ?? 0.5,
         });
       },
+      createProjector: () => createBabylonProjector({ scene, camera }),
       async registerSceneProxy(sceneId) {
         const proxy = scanSceneProxy(scene, { sceneId });
         await putProxy(sceneId, proxy);
