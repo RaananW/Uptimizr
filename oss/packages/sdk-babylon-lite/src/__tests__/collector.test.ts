@@ -146,6 +146,27 @@ describe("liteCollector — camera", () => {
     expect(sample).toMatchObject({ target: [5, 0, -2] });
     handle.stop();
   });
+
+  it.each([
+    [{ width: 1600, height: 900 }, undefined, 16 / 9],
+    // The left half of the canvas.
+    [{ width: 1600, height: 800 }, { x: 0, y: 0, width: 0.5, height: 1 }, 1],
+    [{ width: 1600, height: 0 }, undefined, undefined],
+    [{ width: 0, height: 0 }, undefined, undefined],
+  ])("records the aspect ratio of the view: %o, viewport %o", (size, viewport, aspect) => {
+    const { ctx, events } = makeCtx();
+    const handle = liteCollector({
+      scene: emptyScene,
+      camera: Object.assign(makeCamera({ fov: 0.8 }), { viewport }),
+      canvas: Object.assign(makeCanvas(), size) as unknown as HTMLCanvasElement,
+      capture: { perf: false, meshPicks: false },
+    }).start(ctx);
+
+    const sample = events.find((e) => e.type === "camera_sample") as { aspect?: number };
+    expect(sample.aspect).toBe(aspect);
+    expect("aspect" in sample).toBe(aspect !== undefined);
+    handle.stop();
+  });
 });
 
 describe("liteCollector — gaze", () => {

@@ -1,11 +1,11 @@
 import type { Camera, Mat4, SceneContext } from "@babylonjs/lite";
-// Runtime import: Lite's per-frame hook and view-projection getter. `onBeforeRender`
+// Runtime import: Lite's per-frame hook and camera getters. `onBeforeRender`
 // is the engine's own render-loop callback (Lite has no observable the connector
 // owns), used to drive `"frame"`-cadence channels and to measure the frame delta
 // for FPS. `getViewProjectionMatrix` powers the `mesh_visibility` frustum test
 // (#37). The host page provides `@babylonjs/lite` (optional peer dependency);
 // esbuild keeps it external — it is never bundled.
-import { getViewProjectionMatrix, onBeforeRender } from "@babylonjs/lite";
+import { getEffectiveAspectRatio, getViewProjectionMatrix, onBeforeRender } from "@babylonjs/lite";
 import type {
   AggregatorConfig,
   CameraGestureSample,
@@ -799,6 +799,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const direction = toCanonicalDirection([fx, fy, fz], "left") as Vec3T;
         const fov = typeof camera.fov === "number" ? camera.fov : undefined;
 
+        // NaN or Infinity while the canvas has no size.
+        const ratio = getEffectiveAspectRatio(camera, canvas.width, canvas.height);
+        const aspect = Number.isFinite(ratio) && ratio > 0 ? ratio : undefined;
+
         // ArcRotateCamera carries an explicit look-at target — emit it so replay
         // is unambiguous (a free camera has none).
         const arc = camera as unknown as ArcRotateView;
@@ -812,6 +816,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           direction,
           ...(target ? { target } : {}),
           ...(fov !== undefined ? { fov } : {}),
+          ...(aspect !== undefined ? { aspect } : {}),
         };
         // Cheap main-thread idle pre-gate: keep at most one gaze pick per emitted
         // pose (and none while the view is static) by diffing against the last
@@ -827,6 +832,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           direction: pose.direction,
           ...(pose.target ? { target: pose.target } : {}),
           ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
+          ...(pose.aspect !== undefined ? { aspect: pose.aspect } : {}),
           ...(lastGaze.hitPoint ? { hitPoint: lastGaze.hitPoint } : {}),
           ...(lastGaze.hitMesh ? { hitMesh: lastGaze.hitMesh } : {}),
         });
