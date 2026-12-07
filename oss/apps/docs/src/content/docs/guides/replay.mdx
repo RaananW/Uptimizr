@@ -101,6 +101,148 @@ npm install @uptimizr/replay
 All four drivers take the same callbacks (`onPointer`, `onMeshInteraction`, `onCustom`,
 `onInputAction`, `onLifecycle`, `onError`) plus `nodes` and `onNodeTransform`.
 
+### Load, play and follow in one call
+
+`createReplaySession` puts the pieces on this page together. It loads a session, plays it through a
+driver, follows it while it is live, and draws the visitor's pointer, clicks and heat over your scene.
+
+The drawing part needs a second package:
+
+```bash
+npm install @uptimizr/replay @uptimizr/overlay
+```
+
+<Tabs syncKey="engine">
+  <TabItem label="Babylon.js">
+  ```ts
+  import { createReplaySession, ReplayAccessError } from "@uptimizr/replay";
+  import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
+  import { createBabylonProjector } from "@uptimizr/overlay/babylon";
+
+  try {
+    const replay = await createReplaySession({
+      driver: createBabylonReplayDriver({ scene }),
+      projector: createBabylonProjector({ scene }),
+      source: {
+        endpoint: "https://collect.example.com",
+        sessionId,
+        // Your backend mints a token for this one session.
+        getToken: async () => {
+          const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
+          if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+          return res.text();
+        },
+      },
+      live: "auto", // follow the session if it is live right now
+      overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+      client, // your app's own Uptimizr client, if it has one
+    });
+
+    // Playback has started. These are the controls of ReplayPlayer, plus dispose().
+    pauseButton.onclick = () => (replay.isPlaying ? replay.pause() : replay.play());
+    liveButton.onclick = () => replay.goLive();
+    closeButton.onclick = () => replay.dispose();
+  } catch (error) {
+    if (error instanceof ReplayAccessError) console.error(error.reason, error.hint);
+    else throw error;
+  }
+  ```
+  </TabItem>
+  <TabItem label="three.js">
+  ```ts
+  import { createReplaySession, ReplayAccessError } from "@uptimizr/replay";
+  import { createThreeReplayDriver } from "@uptimizr/replay/three";
+  import { createThreeProjector } from "@uptimizr/overlay/three";
+
+  try {
+    const replay = await createReplaySession({
+      driver: createThreeReplayDriver({ scene, camera }),
+      projector: createThreeProjector({ scene, camera, renderer }),
+      source: {
+        endpoint: "https://collect.example.com",
+        sessionId,
+        // Your backend mints a token for this one session.
+        getToken: async () => {
+          const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
+          if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+          return res.text();
+        },
+      },
+      live: "auto", // follow the session if it is live right now
+      overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+      client, // your app's own Uptimizr client, if it has one
+    });
+
+    // Playback has started. These are the controls of ReplayPlayer, plus dispose().
+    pauseButton.onclick = () => (replay.isPlaying ? replay.pause() : replay.play());
+    liveButton.onclick = () => replay.goLive();
+    closeButton.onclick = () => replay.dispose();
+  } catch (error) {
+    if (error instanceof ReplayAccessError) console.error(error.reason, error.hint);
+    else throw error;
+  }
+  ```
+  </TabItem>
+</Tabs>
+
+[Replay in a browser, safely](/docs/guides/replay/security/) has the backend code for `getToken`. For
+PlayCanvas and Babylon Lite, leave out `projector` and `overlay`: the rest works the same.
+
+| Option            | What it does                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------ |
+| `driver`          | Applies the events to your scene. Its callbacks still work. |
+| `source`          | The options of [`createCollectorSource`](/docs/guides/replay/live/), or a source of your own. |
+| `live`            | `false` (default) plays what is stored. `"auto"` follows the session if it is live right now. `true` follows it without asking, for example because it is about to start. |
+| `liveDelayMs`     | How far to play behind the newest event while following. Default `6000`. |
+| `speed`           | Playback speed. Following always runs at 1. |
+| `client`          | Your app's own client. It is [paused](/docs/guides/sessions/#pause-and-resume) so that it doesn't record the replayed camera. |
+| `projector`, `overlay` | [What to draw over the scene](#drawing-over-the-scene), and how to find the place for it. |
+| `signal`          | An `AbortSignal`. It ends the replay, also while it is still loading. |
+| `onStatus`        | The live connection changed. `replay.status` has the [current value](/docs/guides/replay/live/#status). |
+| `onError`         | Following failed for good. Playback finishes the events it has. Default: `console.error`. |
+| `onWarning`       | Explains why nothing seems to happen: no events, or none that move the camera. Default: `console.warn`. |
+
+- **Playback starts by itself.** To start paused, call `replay.pause()` right after the `await`.
+- **If loading fails,** the promise rejects with a [`ReplayAccessError`](/docs/guides/replay/live/#errors),
+  and your client captures again.
+- **`replay.dispose()` ends everything.** It stops the playback and the live connection, removes the
+  overlay, disposes the driver and the projector, and resumes your client. A client that was paused
+  before stays paused. You can call it from any callback.
+- **One replay at a time.** Dispose the old one before you start another in the same scene.
+- **If your page can go away while a session loads,** pass a `signal` and abort it. Until the promise
+  resolves there is nothing to dispose, and your client stays paused.
+
+#### Drawing over the scene
+
+The overlay is a transparent canvas on top of yours. It doesn't change your scene and lets clicks through.
+Everything is off until you turn it on, with `true` or with options for the look:
+
+| `overlay`   | What it draws                                                                      | Options                            |
+| ----------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
+| `cursor`    | A dot at the visitor's pointer.                                                    | `color`, `radius`                  |
+| `clicks`    | A ripple at each click.                                                            | `color`, `radius`, `durationMs`    |
+| `meshLabel` | The name of the mesh the visitor points at, or used last.                          | `color`, `background`              |
+| `heat`      | Heat where the pointer has been so far, at the points it hit. It grows as you play. | `radius`, `opacity`, `max`, `ramp` |
+
+Seeking is safe in both directions: the marks always show the moment you are at, and clicks that you skip
+don't ripple.
+
+Clicks, labels and heat stay on the point of the scene that was hit, so they are right on every screen
+size. The cursor stays where the pointer was on the screen, corrected for a different aspect ratio. That
+needs the visitor's aspect ratio, which `@uptimizr/babylon` records. Without it the cursor is drawn at the
+point it hit, so it moves with the scene until the next pointer event.
+
+Marks are drawn on top of everything, also when an object is in front of them. On long sessions, nearby heat
+points are merged to keep drawing fast.
+
+:::caution[Right-handed Babylon.js scenes]
+In a Babylon.js scene with `useRightHandedSystem = true`, the marks that belong to a point of the scene are
+drawn mirrored. The replayed camera is right. Leave out `overlay` there for now.
+:::
+
+To draw marks of your own, or to read about the limits of the overlay canvas, see
+[Draw marks over a scene](/docs/guides/screen-overlay/).
+
 ### Controlling the player
 
 `ReplayPlayer` is deterministic — seeking backward resets the driver and replays from the start.

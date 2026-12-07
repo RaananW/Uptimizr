@@ -41,7 +41,7 @@ const newestOf = (events: readonly AnyEvent[]): number =>
   events.reduce((newest, event) => Math.max(newest, event.ts), -Infinity);
 
 /** Settles like `promise`, but rejects at once when `signal` aborts, whatever it waits for. */
-function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export function unlessAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     promise.then(resolve, reject);

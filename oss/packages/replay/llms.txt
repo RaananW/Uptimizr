@@ -8,11 +8,15 @@
 - [Package reference](./README.md): usage, the `ReplayPlayer` / `ReplayDriver` design, Babylon driver.
 - [Agent guide](./AGENTS.md): rules and canonical usage for AI agents.
 - [Integration & API reference](https://github.com/RaananW/Uptimizr/blob/main/docs/integration.md): the replay event stream and endpoints.
+- [Replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call): `createReplaySession` with complete Babylon.js and three.js examples.
 - [Follow a live session](https://www.uptimizr.com/docs/guides/replay/live/): a complete example, authentication, errors.
 - [Architecture Decision Records](https://github.com/RaananW/Uptimizr/tree/main/docs/adr): replay on the user's own infra (0006), NDJSON streaming (0015).
 
 ## Key exports
 
+- `createReplaySession(options)` — load a session, play it through a driver, follow it while it is live
+  (`live: "auto"`) and draw cursor, clicks, mesh label and heat over the scene with `@uptimizr/overlay`.
+  Returns the player controls plus `status` and `dispose()`. Start here.
 - `ReplayPlayer` — `play` / `pause` / `seek(ms)` / `stop` / `setSpeed(n)` / `on(type, cb)`, driven by a
   pure `update(elapsedMs)`. With `{ live: true }` it follows a growing session: `append(events)`,
   `goLive()`, `end()`, `mode`, `canFollow`, and the `liveDelayMs` option (default 6000).

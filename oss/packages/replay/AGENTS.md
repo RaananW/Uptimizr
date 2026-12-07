@@ -48,6 +48,33 @@ To follow a session that is still being recorded, pass `{ live: true }` and hand
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
 
+## Session (one call)
+
+`createReplaySession({ driver, source, live, client, projector, overlay, … })` loads, plays, follows and
+draws (ADR 0058). Prefer it over wiring a source to a player by hand. `source` takes the options of
+`createCollectorSource` or any `ReplaySource`. It starts playing by itself and returns a `ReplaySession`:
+the `ReplayController` controls plus `status` and `dispose()`.
+
+```ts
+import { createReplaySession } from "@uptimizr/replay";
+import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
+import { createBabylonProjector } from "@uptimizr/overlay/babylon";
+
+const replay = await createReplaySession({
+  driver: createBabylonReplayDriver({ scene }),
+  source: { endpoint, sessionId, getToken },
+  live: "auto",
+  client, // the app's own UptimizrClient, so the replay isn't recorded
+  projector: createBabylonProjector({ scene }),
+  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+});
+replay.dispose();
+```
+
+- The session disposes the driver and the projector. Create both for this one session.
+- Dispose a session before starting another in the same scene.
+- Pass `signal` when the host can go away during the load, e.g. from a React effect.
+
 ## Live source
 
 `createCollectorSource({ endpoint, sessionId, ...auth })` returns a `ReplaySource`: `backfill()`
@@ -91,6 +118,13 @@ animations, so a backdrop can't take over the host's view.
 - `append()` runs every few seconds on sessions of 100k+ events: never sort or key the whole history
   there. It must not apply an event that belongs before one already applied, and never moves time zero
   (ADR 0058 §3).
+- Overlay layers (`src/overlay`) only remember events in `apply()` and do their work in `draw()`: a seek
+  applies the whole session again in one go. They must forget everything in `reset()`.
+- Marks that belong to the scene use `hitPoint`; the cursor uses `screen`, mapped to the viewer's aspect
+  ratio (`src/overlay/visitorView.ts`). Never draw a raw `screen` position if the aspect ratio may differ
+  and a hit point exists.
+- The root entry imports `@uptimizr/overlay`, so keep module side effects out: importing only
+  `ReplayPlayer` must not pull it into a bundle.
 - Keep `ReplayHandle` as it is; new player members go on `ReplayController`.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.

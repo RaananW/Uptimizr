@@ -21,6 +21,45 @@ a developer/debug tool and never emits analytics.
 
 ## Usage
 
+### One call: `createReplaySession`
+
+Loads a session, plays it in your scene, follows it while it is live and draws the visitor's pointer over
+it. The drawing needs `npm install @uptimizr/overlay`.
+
+```ts
+import { createReplaySession } from "@uptimizr/replay";
+import { createThreeReplayDriver } from "@uptimizr/replay/three";
+import { createThreeProjector } from "@uptimizr/overlay/three";
+
+const replay = await createReplaySession({
+  driver: createThreeReplayDriver({ scene, camera }),
+  source: { endpoint, sessionId, getToken }, // getToken asks your backend for a session token
+  live: "auto", // follow the session if it is live right now
+  client, // your app's own Uptimizr client, paused until dispose()
+  projector: createThreeProjector({ scene, camera, renderer }),
+  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+});
+
+replay.pause(); // the controls of ReplayPlayer
+replay.goLive();
+replay.dispose(); // leaves the page as it was
+```
+
+For Babylon.js use `createBabylonReplayDriver({ scene })` and `createBabylonProjector({ scene })`. Without
+`projector` and `overlay` it works with every driver.
+
+- Playback starts by itself. Call `pause()` right after the `await` to start paused.
+- The session owns the driver and the projector, and disposes both. If loading fails, that has happened
+  before the promise rejects.
+- `signal` (an `AbortSignal`) ends the replay at any time, also while it loads.
+- `onError` is called when following failed for good, `onStatus` when the live connection changes, and
+  `onWarning` when a session has no events or none that move the camera.
+
+The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) lists
+every option. The parts below also work on their own.
+
+### Driver and player
+
 ```ts
 import { ReplayPlayer, fetchSessionEvents } from "@uptimizr/replay";
 import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
@@ -180,7 +219,8 @@ holding `query:raw`.
 - `ReplayPlayer` implements `ReplayController`, which extends the smaller `ReplayHandle` with speed,
   listeners and live follow.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
-  another engine and pass it to `ReplayPlayer`. Babylon
+  another engine and pass it to `ReplayPlayer` or `createReplaySession`. An optional `dispose()`
+  gives back what the driver took from the host; only `createReplaySession` calls it. Babylon
   (`@uptimizr/replay/babylon`), Babylon Lite (`@uptimizr/replay/babylon-lite`),
   three.js (`@uptimizr/replay/three`), and PlayCanvas
   (`@uptimizr/replay/playcanvas`) drivers ship in the box.

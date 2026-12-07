@@ -86,6 +86,7 @@
     }
   },
   "dependencies": {
+    "@uptimizr/overlay": "workspace:*",
     "@uptimizr/schema": "workspace:*",
     "@uptimizr/sdk-core": "workspace:*",
     "zod": "^4.6.7"
@@ -94,6 +95,7 @@
     "@babylonjs/core": "^9.38.0",
     "@babylonjs/lite": "^1.42.0",
     "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
     "playcanvas": "2.24.3",
     "three": "^0.187.0",
     "vitest": "^5.1.2"

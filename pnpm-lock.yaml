@@ -695,6 +695,9 @@ importers:
 
   oss/packages/replay:
     dependencies:
+      '@uptimizr/overlay':
+        specifier: workspace:*
+        version: link:../overlay
       '@uptimizr/schema':
         specifier: workspace:*
         version: link:../schema
@@ -714,6 +717,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      jsdom:
+        specifier: ^31.0.1
+        version: 31.0.1
       playcanvas:
         specifier: 2.24.3
         version: 2.24.3
