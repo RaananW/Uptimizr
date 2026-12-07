@@ -1,5 +1,13 @@
 # @uptimizr/db-mssql
 
+## 2.2.2
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/db@2.2.2
+
 ## 2.2.1
 
 ### Patch Changes

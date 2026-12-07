@@ -1,5 +1,18 @@
 # @uptimizr/three
 
+## 1.1.0
+
+### Minor Changes
+
+- 1a3976f: Record the camera's aspect ratio: `camera_sample` now carries `aspect` for perspective cameras, as it already does in `@uptimizr/babylon`. Replay overlays use it to place the visitor's cursor correctly in a viewport of another shape. This also applies to `@uptimizr/r3f` and `@uptimizr/aframe`, which capture through this package.
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+- Updated dependencies [fe272ed]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/sdk-core@1.3.0
+
 ## 1.0.12
 
 ### Patch Changes

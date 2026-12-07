@@ -1,5 +1,15 @@
 # @uptimizr/unreal
 
+## 0.3.6
+
+### Patch Changes
+
+- Updated dependencies [1a3976f]
+- Updated dependencies [fe272ed]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/sdk-core@1.3.0
+  - @uptimizr/web-export@0.3.6
+
 ## 0.3.5
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "name": "@uptimizr/agent-eval",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "description": "Evaluation harness for the Uptimizr analytics agent — a question bank scored against the seeded parity fixtures through the real collector and the generated read-tool catalog (ADR 0051 §8).",
   "license": "Apache-2.0",

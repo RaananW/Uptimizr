@@ -1,5 +1,28 @@
 # @uptimizr/replay
 
+## 1.2.0
+
+### Minor Changes
+
+- db10263: `ReplayPlayer` can follow a session that is still being recorded. Pass `live: true` and hand it new events with `append()`: the playhead stays `liveDelayMs` (default 6000) behind the newest event, `pause()` and `seek()` switch to review, and `goLive()` returns to the live edge. `end()` finishes a session whose `session_end` never arrived. The player also gains `setSpeed()`, `elapsedMs`, `speed` and `on()` listeners, described by the new `ReplayController` type. `seek()` during playback now continues from the new position; before, the next frame undid it.
+- 87139a7: Add `createCollectorSource`, which loads a session from the collector and follows it while it is live. It reconnects by itself, loads the session again when events could have been missed, and works without a 3D engine. Reading a session, also with `fetchSessionEvents` and `fetchSessionEventsStream`, now throws a `ReplayAccessError` with a `reason` and a `hint` instead of a plain `Error` when the collector refuses or can't be reached. Endpoints with a trailing slash now work.
+- 55ed00b: `follow()` of `createCollectorSource` takes `loadedUntil`: the `ts` of the newest event you hold, if you loaded the session without `backfill()`. With `Infinity` it starts at the live tail and loads nothing older.
+- 0af5a86: Add `createReplaySession`, which replays a session in your scene with one call: it loads the events, plays them through a driver, follows the session while it is live, and pauses your own SDK client until `dispose()`. With a projector from `@uptimizr/overlay` it also draws the visitor's cursor, click ripples, the name of the mesh they use and heat so far over the scene. `ReplayDriver` gains an optional `dispose()`.
+- 04b1ca0: Add `replaySession` to `@uptimizr/replay/babylon` and `@uptimizr/replay/three`: replay a session in your scene, follow it while it is live and draw the visitor's pointer over it, with one call and without creating a driver or a projector. The replay has your camera until `dispose()`. Its controls are off, and afterwards they and the view your user had are restored.
+
+  The Babylon.js and three.js drivers take `onEvent(event)`, which receives every replayed event as recorded. The positional callbacks (`onPointer`, `onMeshInteraction`, `onCustom` and the others) still work there and are deprecated.
+
+### Patch Changes
+
+- 04b1ca0: - Calling `seek()`, `stop()`, `play()` or `append()` from a driver callback no longer skips, repeats or endlessly replays events. `pause()` in a callback stops the playback at that event.
+  - Replay in right-handed Babylon.js scenes (`useRightHandedSystem`) is right for every session: those recorded before and after `@uptimizr/babylon` converted their coordinates, and those from other engines. Overlay marks are no longer mirrored there.
+  - The Babylon.js driver applies the recorded field of view, replays with the first of `scene.activeCameras` if there are several, and turns free cameras to the right point while they move.
+- Updated dependencies [1a3976f]
+- Updated dependencies [fe272ed]
+  - @uptimizr/schema@1.3.0
+  - @uptimizr/sdk-core@1.3.0
+  - @uptimizr/overlay@0.1.0
+
 ## 1.1.0
 
 ### Minor Changes
