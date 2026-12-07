@@ -1166,8 +1166,27 @@ const driver = createBabylonReplayDriver({
 });
 const player = new ReplayPlayer(events, driver, { speed: 1 });
 player.play();
-// player.pause(); player.seek(ms); player.stop();
+// player.pause(); player.seek(ms); player.stop(); player.setSpeed(2);
+// player.on("progress" | "complete" | "mode" | "append", callback) returns an unsubscribe function
 ```
+
+The player can also follow a session that is **still being recorded** (ADR 0058). Pass `live: true` and
+hand it new events with `append()`:
+
+```ts
+const player = new ReplayPlayer(events, driver, { live: true }); // events may be empty
+player.play();
+
+player.append(newEvents); // repeats are dropped, so batches may overlap
+player.seek(4_000); // pause(), seek() and stop() switch to "review" mode
+player.goLive(); // back to "follow"
+```
+
+Follow mode plays `liveDelayMs` (default `6000`) behind the newest event, which hides the gaps between
+the SDK's 5-second batches. `player.mode` is `"follow"` or `"review"`. `player.canFollow` turns false, and
+`complete` fires, once the session's `session_end` has played. If you know the session is over but no
+`session_end` arrived, call `player.end()`. The
+[replay guide](../oss/apps/docs/src/content/docs/guides/replay.mdx) has the details.
 
 To replay **scene actors** (`node_transform`, ADR 0027), pass a `nodes` map from
 each recorded `nodeId` to the engine node to drive, and/or an `onNodeTransform`

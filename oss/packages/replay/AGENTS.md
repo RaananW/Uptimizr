@@ -37,8 +37,13 @@ const driver = createBabylonReplayDriver({
 });
 
 const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {} });
-player.play(); // play / pause / seek(ms) / stop
+player.play(); // play / pause / seek(ms) / stop / setSpeed(n) / on(type, cb)
 ```
+
+To follow a session that is still being recorded, pass `{ live: true }` and hand new events to
+`player.append(events)`. The playhead stays `liveDelayMs` (default 6000) behind the newest event;
+`pause()` and `seek()` switch to review, `goLive()` switches back. If the session is over but no
+`session_end` arrived, call `player.end()`; otherwise the player keeps waiting.
 
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
@@ -67,6 +72,10 @@ animations, so a backdrop can't take over the host's view.
   dynamically, and the global path resolves the host's loader instead of bundling one.
 - `ReplayPlayer` is driven by a pure `update(elapsedMs)`; seeking backward resets the driver and
   replays from the start, so playback stays deterministic — preserve this contract.
+- `append()` runs every few seconds on sessions of 100k+ events: never sort or key the whole history
+  there. It must not apply an event that belongs before one already applied, and never moves time zero
+  (ADR 0058 §3).
+- Keep `ReplayHandle` as it is; new player members go on `ReplayController`.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
 - Treat `@babylonjs/core` as an optional peer dependency.

@@ -39,8 +39,28 @@ const driver = createBabylonReplayDriver({
 });
 
 const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {} });
-player.play(); // play / pause / seek(ms) / stop
+player.play(); // play / pause / seek(ms) / stop / setSpeed(n)
 ```
+
+### Follow a session that is still growing
+
+With `live: true` the player follows a session while it is being recorded. Hand it new events with
+`append()`:
+
+```ts
+const player = new ReplayPlayer(events, driver, { live: true }); // events may be empty
+player.play();
+
+player.append(newEvents); // repeats are dropped, so batches may overlap
+player.seek(4_000); // pause(), seek() and stop() switch to "review" mode
+player.goLive(); // back to "follow"
+player.on("complete", () => {}); // also "progress", "mode" and "append"
+```
+
+Follow mode plays `liveDelayMs` (default 6000) behind the newest event, so the camera moves smoothly
+between the SDK's 5-second batches. The session completes once its `session_end` has played. If it
+ended without one, after a crash for example, call `player.end()`. See the
+[replay guide](https://www.uptimizr.com/docs/guides/replay/) for the rules.
 
 ### Scene backdrop (load a `.glb` to re-drive over)
 
@@ -137,6 +157,8 @@ holding `query:raw`.
 - `ReplayPlayer` is driven by a pure `update(elapsedMs)`; `play()` just ticks it
   from an animation loop. Seeking backward resets the driver and replays from the
   start, so playback is deterministic.
+- `ReplayPlayer` implements `ReplayController`, which extends the smaller `ReplayHandle` with speed,
+  listeners and live follow.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer`. Babylon
   (`@uptimizr/replay/babylon`), Babylon Lite (`@uptimizr/replay/babylon-lite`),
