@@ -1423,6 +1423,9 @@ if (live) {
 - **Repeats:** `follow()` reconnects by itself. When events could have been missed it loads
   the whole session again and delivers all of it, so the callback must accept events it
   already has. `player.append()` does.
+- **`loadedUntil`:** pass it to `follow()`, next to `onStatus`, if you loaded the session without
+  `backfill()`: the `ts` of the newest event you hold. `Infinity` starts with the recent events the
+  collector sends on connect and loads nothing older.
 - **Authentication:** pass exactly one option. In a browser, use `getToken`: it returns a
   [token for this one session](#tokens-for-one-session) from your backend. `getHeaders` returns
   the headers for a proxy on your own backend. Both are called for every request. `apiKey` is for
@@ -3438,6 +3441,13 @@ methods, `CollectorApi` exposes two seams for session replay:
   mirroring `ctx.live.subscribe`; returns an unsubscribe function. Each `CollectorApi`
   implementation owns its own connection details (auth, `withCredentials`), so a host tails
   however its transport works.
+  - `options.onReset` fires before each (re)connection. The connection then starts with the
+    session's recent events, so clear what you collected. If those leave a gap after what this client
+    last delivered or returned from `sessionEvents()`, it starts with the whole session instead. No
+    event comes twice within a connection.
+  - `options.onState` reports `{ status, gated, count }`. `gated` means the collector refused the tail
+    with a `403`, the only answer that isn't retried. `status` returns to `idle` when the session has
+    ended.
 
 A `CollectorApi` shares a GET that is already in flight: panels that ask for the same URL on
 the same refresh get one request, each with its own copy of the result. It also keeps each

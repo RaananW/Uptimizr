@@ -322,6 +322,8 @@ grows in real time. Events reach the dashboard in batches (an SDK flushes every 
 following live a click's ray and glow play from the moment it arrives rather than from its own
 timestamp, which may already be a few seconds in the past. Clicks that arrive in the same batch keep
 their real spacing, so each one pulses in turn. Scrubbing back shows every click at its own time.
+If the dashboard loses its connection, it fills in what it missed. Missed clicks more than 30 seconds old
+are only marked at their own time, so they don't hold up the ones that are live.
 Every event of a click is kept, even when several share one millisecond (a click is a press, a
 release, the click and the pick, often all with the same timestamp). The replay canvas carries
 what it has drawn for tests and embedders that can't read WebGL: `data-click-rays-shown` counts

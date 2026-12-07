@@ -83,8 +83,6 @@ export interface ReplayTracks {
   rays: InteractionRay[];
   /** Tracked actors (ADR 0027) keyed by `nodeId[/childPath]`, each in time order. */
   actorSamples: Map<string, ActorSample[]>;
-  /** The latest camera position seen, the origin of a later mesh pick. */
-  latestCamera: Vec3Tuple | null;
 }
 
 const tuple = (v: unknown): Vec3Tuple | null => {
@@ -103,29 +101,39 @@ export function actorKey(e: ReplayEventLike): string | null {
 }
 
 /**
+ * Add `item` to `items`, which are in time order, after any of the same time. A
+ * live event can arrive after newer ones, when the SDK's batches overtake each other.
+ */
+export function insertByTime<T extends { at: number }>(items: T[], item: T): void {
+  items.splice(latestIndex(items, item.at) + 1, 0, item);
+}
+
+/**
  * Add one event to `tracks`. Camera samples, actor samples and the two kinds of
  * interaction rays are kept; everything else only shows on the timeline.
  * `arrivedAt` places a live ray (see {@link InteractionRay.arrivedAt}).
- * Returns what kind of track it extended, if any.
+ * Returns what kind of track it extended, if any, and where in the world.
  */
 export function addEvent(
   tracks: ReplayTracks,
   e: ReplayEventLike,
   arrivedAt?: (type: "pointer_click" | "mesh_interaction", at: number) => number,
-): "camera" | "ray" | "actor" | null {
+): { kind: "camera" | "ray" | "actor"; point: Vec3Tuple } | null {
   const at = e.ts - tracks.baseTs;
+  // A pick carries no ray, and a click may not: theirs start at the camera.
+  const cameraPosition = (): Vec3Tuple | null =>
+    findCameraAt(tracks.cameraSamples, at)?.position ?? null;
   if (e.type === "camera_sample") {
     const position = tuple(e.position);
     const direction = tuple(e.direction);
     if (!position || !direction) return null;
-    tracks.latestCamera = position;
-    tracks.cameraSamples.push({
+    insertByTime(tracks.cameraSamples, {
       at,
       position,
       direction,
       ...(typeof e.fov === "number" ? { fov: e.fov } : {}),
     });
-    return "camera";
+    return { kind: "camera", point: position };
   }
   if (e.type === "node_transform") {
     const key = actorKey(e);
@@ -136,15 +144,14 @@ export function addEvent(
       samples = [];
       tracks.actorSamples.set(key, samples);
     }
-    samples.push({ at, position });
-    return "actor";
+    insertByTime(samples, { at, position });
+    return { kind: "actor", point: position };
   }
   if (e.type === "pointer_click") {
     const hit = tuple(e.hitPoint);
-    const origin =
-      tuple((e.ray as { origin?: unknown } | undefined)?.origin) ?? tracks.latestCamera;
+    const origin = tuple((e.ray as { origin?: unknown } | undefined)?.origin) ?? cameraPosition();
     if (!hit || !origin) return null;
-    tracks.rays.push({
+    insertByTime(tracks.rays, {
       at,
       ...(arrivedAt ? { arrivedAt: arrivedAt("pointer_click", at) } : {}),
       type: "pointer_click",
@@ -152,13 +159,13 @@ export function addEvent(
       hit,
       ...(typeof e.hitMesh === "string" && e.hitMesh ? { mesh: e.hitMesh } : {}),
     });
-    return "ray";
+    return { kind: "ray", point: hit };
   }
   if (e.type === "mesh_interaction") {
     const hit = tuple(e.point);
-    const origin = tracks.latestCamera;
+    const origin = cameraPosition();
     if (!hit || !origin) return null;
-    tracks.rays.push({
+    insertByTime(tracks.rays, {
       at,
       ...(arrivedAt ? { arrivedAt: arrivedAt("mesh_interaction", at) } : {}),
       type: "mesh_interaction",
@@ -166,7 +173,7 @@ export function addEvent(
       hit,
       ...(typeof e.mesh === "string" && e.mesh ? { mesh: e.mesh } : {}),
     });
-    return "ray";
+    return { kind: "ray", point: hit };
   }
   return null;
 }
@@ -185,7 +192,6 @@ export function extractTracks(events: readonly ReplayEventLike[]): ReplayTracks 
     cameraSamples: [],
     rays: [],
     actorSamples: new Map(),
-    latestCamera: null,
   };
   for (const e of sorted) addEvent(tracks, e);
   if (

@@ -1,11 +1,13 @@
+import { ReplayPlayer } from "@uptimizr/replay";
+import type { AnyEvent } from "@uptimizr/schema";
 import { describe, expect, it } from "vitest";
-import { liveEventKey } from "../liveEventKey";
-import {
-  countSeparatePulses,
-  createLiveFrontier,
-  createLiveRayScheduler,
-  type LiveEventLike,
-} from "../liveIngest";
+import { countSeparatePulses, createLiveRayScheduler } from "../liveIngest";
+
+interface LiveEventLike {
+  type: string;
+  ts: number;
+  [key: string]: unknown;
+}
 
 /**
  * The live replay's bookkeeping, run over whole event streams shaped like the
@@ -34,10 +36,10 @@ function cameras(from: number, to: number, step = 100): LiveEventLike[] {
   return out;
 }
 
-const byTs = (a: LiveEventLike, b: LiveEventLike): number => (a.ts as number) - (b.ts as number);
+const byTs = (a: LiveEventLike, b: LiveEventLike): number => a.ts - b.ts;
 
 /**
- * Feed `batches` through a frontier and scheduler the way the replay does. Each
+ * Feed `batches` through a player and scheduler the way the replay does. Each
  * batch arrives with the playhead at `arriveAt` (session-relative ms).
  */
 function replay(
@@ -45,56 +47,30 @@ function replay(
   batches: { arriveAt: number; events: LiveEventLike[] }[],
   baseTs = 0,
 ) {
-  const frontier = createLiveFrontier(loaded);
+  const player = new ReplayPlayer(
+    loaded as unknown as AnyEvent[],
+    { reset() {}, apply() {} },
+    { live: true, liveDelayMs: 0 },
+  );
   let playhead = 0;
   const scheduler = createLiveRayScheduler(() => playhead);
   const accepted: LiveEventLike[] = [];
   const clicks: { at: number; shownAt: number }[] = [];
   const picks: { at: number; shownAt: number }[] = [];
-  for (const batch of batches) {
-    playhead = batch.arriveAt;
-    for (const ev of batch.events) {
-      if (!frontier.accept(ev)) continue;
+  player.on("append", (events) => {
+    for (const ev of events as unknown as LiveEventLike[]) {
       accepted.push(ev);
-      const at = (ev.ts as number) - baseTs;
+      const at = ev.ts - baseTs;
       if (ev.type === "pointer_click") clicks.push({ at, shownAt: scheduler.click(at) });
       if (ev.type === "mesh_interaction") picks.push({ at, shownAt: scheduler.pick(at) });
     }
+  });
+  for (const batch of batches) {
+    playhead = batch.arriveAt;
+    for (const ev of batch.events) player.append([ev as unknown as AnyEvent]);
   }
   return { accepted, clicks, picks };
 }
-
-describe("createLiveFrontier", () => {
-  it("accepts every event of a click, though they share one millisecond", () => {
-    const frontier = createLiveFrontier([]);
-    expect(click(1_000).map((e) => frontier.accept(e))).toEqual([true, true, true, true]);
-  });
-
-  it("rejects the backfill's repeat of what the replay already loaded", () => {
-    const loaded = [...cameras(0, 1_100), ...click(1_000)].sort(byTs);
-    const frontier = createLiveFrontier(loaded);
-    // The backfill repeats the loaded tail, the click included, then goes on.
-    const backfill = [...cameras(500, 2_000), ...click(1_000), ...click(1_500)].sort(byTs);
-    const accepted = backfill.filter((e) => frontier.accept(e));
-    expect(accepted.filter((e) => e.type === "pointer_click").map((e) => e.ts)).toEqual([1_500]);
-    expect(accepted.every((e) => (e.ts as number) > 1_000)).toBe(true);
-  });
-
-  it("still accepts a new event in the loaded tail's last millisecond", () => {
-    // The replay loaded the click's press and release; the click itself was
-    // still in flight and arrives on the stream.
-    const quad = click(1_000);
-    const frontier = createLiveFrontier(quad.slice(0, 2));
-    expect(quad.map((e) => frontier.accept(e))).toEqual([false, false, true, true]);
-  });
-
-  it("rejects an event without a usable timestamp", () => {
-    const frontier = createLiveFrontier([]);
-    expect(frontier.accept({ type: "pointer_click" })).toBe(false);
-    expect(frontier.accept({ type: "pointer_click", ts: Number.NaN })).toBe(false);
-    expect(frontier.accept({ type: "pointer_click", ts: "1000" })).toBe(false);
-  });
-});
 
 describe("createLiveRayScheduler", () => {
   it("plays a click that arrives late from the moment it arrives", () => {
@@ -120,6 +96,20 @@ describe("createLiveRayScheduler", () => {
     scheduler.click(2_000);
     now = 4_200;
     expect(scheduler.click(1_500)).toBe(4_200);
+  });
+});
+
+describe("clicks a lost connection missed", () => {
+  it("leaves minutes-old ones at their own time, and plays the recent ones", () => {
+    const scheduler = createLiveRayScheduler(() => 300_000);
+    expect([100_000, 160_000, 269_999].map((at) => scheduler.click(at))).toEqual([
+      100_000, 160_000, 269_999,
+    ]);
+    expect(scheduler.pick(269_999)).toBe(269_999);
+    // Recent clicks don't queue up behind them.
+    expect(scheduler.click(298_000)).toBe(300_000);
+    expect(scheduler.pick(298_000)).toBe(300_000);
+    expect(scheduler.click(299_000)).toBe(301_000);
   });
 });
 
@@ -160,10 +150,12 @@ describe("a live session, end to end", () => {
     // millisecond on different meshes are both kept.
     expect(clicks.map((c) => c.at)).toEqual([11_000, 11_000, 14_500]);
     // No event is accepted twice, and every new camera sample is.
-    expect(new Set(accepted.map(liveEventKey)).size).toBe(accepted.length);
+    expect(new Set(accepted.map((e) => [e.type, e.ts, e.hitMesh, e.mesh].join())).size).toBe(
+      accepted.length,
+    );
     expect(accepted.filter((e) => e.type === "camera_sample")).toHaveLength(29 + 30);
     // Nothing older than the loaded history is accepted.
-    expect(accepted.every((e) => (e.ts as number) > 10_000)).toBe(true);
+    expect(accepted.every((e) => e.ts > 10_000)).toBe(true);
   });
 });
 

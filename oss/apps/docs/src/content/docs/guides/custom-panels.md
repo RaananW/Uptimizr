@@ -1,7 +1,7 @@
 ---
 title: Custom dashboard panels
 description: Write your own dashboard panels with the @uptimizr/react panel contract and register them in the dashboard.
-lastUpdated: 2026-12-06
+lastUpdated: 2026-12-07
 ---
 
 The dashboard is built from **panels** — self-contained widgets like the pointer heatmap, the
@@ -218,6 +218,11 @@ session-surface birdview replay, Babylon-backed and code-split like the other 3D
 real time when `ctx.live` shows it as live). The per-session live-follow hook `useLiveSession`
 (and the `LiveStatus` / `LiveSessionState` types) are exported from the package root for panels
 that drive their own tail.
+
+A tail starts over with every connection: `onReset` runs first, then you receive the session's recent
+events, then the new ones. Clear what you collected in `onReset`. If a lost connection missed more than
+the recent events cover, you receive the whole session again, so nothing is missing. Within a connection
+no event comes twice. The status returns to `idle` when the session has ended.
 
 The host (`PanelHost`, part of the dashboard app rather than `@uptimizr/react`) filters the array by
 the active surface and each panel's `enabled` gate, then renders the bodies into the grid. There is

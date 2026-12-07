@@ -3,6 +3,8 @@ import type { AnyEvent } from "@uptimizr/schema";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CollectorApi } from "../api";
 import type { LiveEvent, LiveSessionState } from "../live";
+// The client imports this on first use. Loaded up front, so no test waits for it.
+import "../liveSession";
 
 // The contract of `CollectorApi.liveSession`, which hosts call and override: what a
 // consumer sees of the connection, whatever reads the stream underneath.
@@ -380,4 +382,113 @@ describe("CollectorApi.liveSession", () => {
     expect(c.events.map((e) => e.type)).toEqual(["camera_sample", "session_end"]);
     c.stop();
   });
+});
+
+describe("events that a connection could have missed", () => {
+  it("starts with the recent events when they reach what sessionEvents() returned", async () => {
+    const api = new CollectorApi(BASE, "k");
+    collector.ingest(...range(1, 300));
+    await api.sessionEvents(SESSION);
+    collector.ingest(...range(301, 400));
+    const c = consume(api);
+    await pass(5_000);
+    expect(c.held).toEqual(ts(range(201, 400)));
+    expect(collector.count(EVENTS)).toBe(1); // the caller's own
+    c.stop();
+  });
+
+  it("starts with the whole session when more came in after sessionEvents()", async () => {
+    const api = new CollectorApi(BASE, "k");
+    collector.ingest(...range(1, 300));
+    await api.sessionEvents(SESSION);
+    collector.ingest(...range(301, 800));
+    const c = consume(api);
+    await pass();
+    expect(c.held).toEqual(ts(range(1, 800)));
+    expect(c.state).toEqual({ status: "open", gated: false, count: 800 });
+    collector.ingest(event(801));
+    await pass();
+    expect(c.held.at(-1)).toBe(801);
+    expect(c.resets).toBe(1);
+    c.stop();
+  });
+
+  it("delivers the whole session once, after the reset, when a reconnection left a gap", async () => {
+    collector.ingest(...range(1, 10));
+    const c = consume(new CollectorApi(BASE, "k"));
+    await pass();
+    collector.drop();
+    collector.ingest(...range(11, 500));
+    await pass(1_000);
+    expect(c.resets).toBe(2);
+    expect(c.held).toEqual(ts(range(1, 500)));
+    expect(c.state).toEqual({ status: "open", gated: false, count: 500 });
+    // The next connection has no gap, and starts over as usual.
+    collector.drop();
+    await pass(2_000);
+    expect(c.resets).toBe(3);
+    expect(c.held).toEqual(ts(range(301, 500)));
+    c.stop();
+  });
+
+  it.each([401, 403, 500])("goes on live when loading the session answers %i", async (status) => {
+    let refusing = true;
+    collector.answer[EVENTS] = () =>
+      refusing ? Response.json({ error: "no", code: "missing_capability" }, { status }) : undefined;
+    collector.ingest(...range(1, 10));
+    const c = consume(new CollectorApi(BASE, "k"));
+    await pass();
+    collector.drop();
+    collector.ingest(...range(11, 500));
+    await pass(1_000);
+    collector.ingest(event(501));
+    await pass();
+    expect(c.state.status).toBe("open");
+    expect(c.held).toEqual(ts(range(301, 501)));
+    refusing = false;
+    await pass(15_000);
+    // What was missing comes late, and nothing comes twice.
+    expect([...c.held].sort((a, b) => a - b)).toEqual(ts(range(1, 501)));
+    expect(c.resets).toBe(2);
+    c.stop();
+  });
+
+  it("does not load a silent session, nor reset while it checks whether it is over", async () => {
+    collector.stored = range(1, 300);
+    const c = consume(new CollectorApi(BASE, "k"));
+    const heartbeat = setInterval(() => collector.send(": ping\n\n"), 15_000);
+    await pass(31 * 60_000);
+    expect(collector.count("/api/v1/live/presence")).toBeGreaterThan(0);
+    expect(collector.count(EVENTS)).toBe(0);
+    expect(c.resets).toBe(1);
+    expect(c.state).toEqual({ status: "open", gated: false, count: 0 });
+    clearInterval(heartbeat);
+    c.stop();
+  });
+});
+
+describe("the end of the session", () => {
+  it("closes the connection shortly after, and is idle but not gated", async () => {
+    const c = consume(new CollectorApi(BASE, "k"));
+    await pass();
+    collector.ingest(event(1), event(2, { type: "session_end", durationMs: 2, reason: "manual" }));
+    await pass(1_000);
+    collector.ingest(event(3)); // a closing page sends its last batches in parallel
+    await pass(2_000);
+    expect(c.held).toEqual([1, 2, 3]);
+    expect(c.state).toEqual({ status: "idle", gated: false, count: 3 });
+    expect(collector.openTails).toBe(0);
+    await pass(60_000);
+    expect(collector.count(TAIL)).toBe(1);
+    c.stop();
+  });
+});
+
+it("skips events the schema doesn't know", async () => {
+  const c = consume(new CollectorApi(BASE, "k"));
+  await pass();
+  collector.ingest(event(1, { type: "from_the_future" }), event(2));
+  await pass();
+  expect(c.held).toEqual([2]);
+  c.stop();
 });

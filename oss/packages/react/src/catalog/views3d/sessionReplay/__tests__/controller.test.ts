@@ -319,6 +319,14 @@ describe("historical playback", () => {
   });
 });
 
+it("does not get stuck on Pause for a session without a length", () => {
+  const t = play(false, [camera(1000)]);
+  t.scene.togglePlay();
+  t.run(50);
+  expect(t.playing).toBe(false);
+  t.scene.dispose();
+});
+
 describe("live follow", () => {
   it("runs with the clock between batches, and the duration grows with it", () => {
     const t = play(true);
@@ -523,6 +531,89 @@ describe("live follow", () => {
     t.receive(camera(5900));
     t.run(1000);
     expect(t.marks).toEqual({ interaction: 2, actors: 1, camera: 4, pointer: 1, lifecycle: 1 });
+    t.scene.dispose();
+  });
+
+  it("adds an event that arrives after newer ones in its place, and plays its click", () => {
+    const t = play(true);
+    t.run(5000); // playhead at 7 s
+    t.receive(camera(5000, 5), camera(6500, 6));
+    t.run(10);
+    // The batch before that one took longer.
+    t.receive(
+      camera(4000, 4),
+      ...click(4200),
+      ev("node_transform", 1050, { nodeId: "npc", position: [1, 0, 0] }),
+    );
+    t.run(20);
+    expect(t.shown).toEqual([2, 2]);
+    expect(t.calls.glow).not.toBeNull();
+    // Its ray starts at the camera of its own time.
+    expect(t.calls.rays.at(-1)!.a).toEqual([4, 2, 0]);
+    // The camera didn't jump back, and every sample is found when scrubbing.
+    const cameraX = () => t.calls.camera.at(-1)!.pose!.position[0];
+    expect(cameraX()).toBe(6);
+    for (const [ms, x] of [
+      [3100, 4],
+      [4100, 5],
+      [5600, 6],
+    ] as const) {
+      t.scene.seek(ms);
+      t.run(10);
+      expect(cameraX()).toBe(x);
+    }
+    t.scene.seek(60);
+    t.run(10);
+    expect(t.calls.actors[0]!.at.at(-1)![0]).toBeCloseTo(1.4);
+    t.scene.dispose();
+  });
+
+  it("redraws a paused frame when an event from before it arrives", () => {
+    const t = play(true);
+    t.run(5000);
+    t.receive(camera(6000, 6));
+    t.scene.seek(4000);
+    t.run(10);
+    expect(t.calls.loop!.beforeFrame(performance.now())).toBe(false);
+    t.receive(camera(4500, 4));
+    expect(t.calls.loop!.beforeFrame(performance.now())).toBe(true);
+    expect(t.calls.camera.at(-1)!.pose!.position[0]).toBe(4);
+    t.scene.dispose();
+  });
+
+  it("returns to the newest event, not to where follow mode was left", () => {
+    const t = play(true);
+    t.run(1000);
+    t.scene.seek(100);
+    t.receive(camera(9000));
+    t.run(5000);
+    t.scene.jumpToLive();
+    expect([t.following, t.progress]).toEqual([true, 8000]);
+    t.scene.dispose();
+  });
+
+  it("keeps the duration in step with the timeline while reviewing", () => {
+    const t = play(true);
+    t.scene.seek(100);
+    t.receive(camera(9000), camera(9500), camera(10000));
+    t.run(300);
+    // Every event of the batch is marked, on a scale that the scrubber shares.
+    expect(t.duration).toBe(9000);
+    expect(t.marks.camera).toBe(5);
+    const lanes = t.cb.onTimeline.mock.lastCall![0] as TimelineLane[];
+    expect(lanes.find((l) => l.key === "camera")!.marks.at(-1)).toBe(1);
+    t.scene.dispose();
+  });
+
+  it("counts the time in a hidden tab once", () => {
+    const t = play(true);
+    // No animation frames for a minute, but batches keep arriving.
+    for (let i = 1; i <= 12; i++) {
+      vi.advanceTimersByTime(5000);
+      t.receive(camera(3000 + i * 5000));
+    }
+    t.run(10);
+    expect(t.progress).toBe(62_010);
     t.scene.dispose();
   });
 
