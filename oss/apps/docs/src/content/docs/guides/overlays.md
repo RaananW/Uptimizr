@@ -1,7 +1,7 @@
 ---
 title: In-scene heatmap overlays
 description: Show world heatmaps and gaze domes inside your own running 3D scene with @uptimizr/heatmap.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-07
 ---
 
 Beyond the dashboard viewers, you can paint analytics **into your own running scene** (a
@@ -114,6 +114,7 @@ these to fetch the data or draw through your own `HeatmapDriver`.
 
 ## See also
 
+- [Draw marks over a scene](/docs/guides/screen-overlay/): dots, ripples, labels and heat on a 2D canvas, also for three.js.
 - [Performance & diagnostics → gaze](/docs/guides/performance/#world-space-gaze-gaze--opt-in) — capture the data this
   dome visualizes.
 - [Session replay](/docs/guides/replay/) — re-drive a full session instead of an aggregate overlay.

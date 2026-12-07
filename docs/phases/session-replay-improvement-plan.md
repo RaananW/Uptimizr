@@ -287,8 +287,8 @@ page moves and no URL or anchor changes. Each stream adds its page's sidebar ent
 ### Publish `@uptimizr/overlay` (project owner)
 
 npm's trusted publishing can't create a package, and one that is missing aborts the whole release.
-Before R6 merges: remove `private`, publish the first version by hand and add its trusted publisher,
-as `CONTRIBUTING.md` describes.
+Before R6 merges: publish the first version by hand from the branch that removes `private`, add its trusted
+publisher as `CONTRIBUTING.md` describes, and only then merge that branch.
 
 ### Step 3: Babylon.js and three.js end to end
 

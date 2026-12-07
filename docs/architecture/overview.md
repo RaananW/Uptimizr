@@ -106,7 +106,8 @@ flowchart LR
   mesh and navigation panels, performance and XR views, session replay and the in-browser assistant.
 - **`@uptimizr/react`** — the embeddable panel catalog and `CollectorApi` client
   ([ADR 0047](../adr/0047-react-owns-oss-panel-catalog.md)), so the same panels drop into a
-  host app; `@uptimizr/heatmap` renders in-scene overlays.
+  host app; `@uptimizr/heatmap` renders in-scene overlays, and `@uptimizr/overlay`
+  draws marks on a 2D canvas over the scene.
 - **`@uptimizr/replay`** — fetches a session's ordered event stream and re-drives camera, pointer,
   picks and named scene actors **in the user's own scene, on their own infrastructure**
   ([ADR 0006](../adr/0006-session-replay.md), [ADR 0049](../adr/0049-session-replay-live-presence-portable-panels.md)).

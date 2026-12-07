@@ -9,9 +9,6 @@ A transparent 2D canvas over a 3D scene's canvas, with layers for dots, ripples,
 world positions (ADR 0058 §7). The core is engine-free; one `SceneProjector` per engine maps world
 points to the canvas.
 
-**It is not published yet** (`"private": true`). Don't tell users to install it, and don't make a
-published package depend on it before its first version is on npm.
-
 ## Canonical usage
 
 ```ts
@@ -48,3 +45,4 @@ three.js: `createThreeProjector({ scene, camera, renderer })` from `@uptimizr/ov
 ## More
 
 - Package reference: [README.md](./README.md)
+- Guide: https://www.uptimizr.com/docs/guides/screen-overlay/
