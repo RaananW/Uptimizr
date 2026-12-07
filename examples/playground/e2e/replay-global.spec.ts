@@ -49,7 +49,10 @@ type Vec3 = [number, number, number];
 interface Host {
   scene: ReplayInSceneOptions["scene"];
   camera: { position: { asArray(): Vec3 }; fov: number };
-  UptimizrReplay: { replayInScene(options: ReplayInSceneOptions): Promise<ReplaySession> };
+  UptimizrReplay: {
+    replayInScene(options: ReplayInSceneOptions): Promise<ReplaySession>;
+    createReplayControls(session: ReplaySession): HTMLElement;
+  };
   replay: ReplaySession;
   statuses: string[];
   completed: number;
@@ -185,7 +188,11 @@ test("replays a session with the overlay, and leaves the page usable", async ({
   expect(await eye(page)).toEqual(near([0, 0, -10]));
   expect(await dragMoves(page)).toBe(true);
 
-  await page.evaluate(() => (window as unknown as Host).replay.dispose());
+  await page.evaluate(() => {
+    const { UptimizrReplay, replay } = window as unknown as Host;
+    document.body.append(UptimizrReplay.createReplayControls(replay));
+  });
+  await page.getByRole("button", { name: "Close replay" }).click();
   expect(await eye(page)).toEqual(near(own));
   expect(own).not.toEqual(near(before));
   expect(await dragMoves(page)).toBe(true);

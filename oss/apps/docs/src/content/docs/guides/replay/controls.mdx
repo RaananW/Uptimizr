@@ -62,6 +62,16 @@ npm install @uptimizr/replay
   }
   ```
   </TabItem>
+  <TabItem label="Script tag">
+  ```js
+  // With https://cdn.jsdelivr.net/npm/@uptimizr/replay/dist/uptimizr-replay.global.js on the page
+  const replay = await UptimizrReplay.replayInScene({ scene, endpoint, sessionId, getToken, live: "auto" });
+
+  const bar = UptimizrReplay.createReplayControls(replay);
+  document.body.append(bar);
+  replay.on("dispose", () => bar.remove());
+  ```
+  </TabItem>
 </Tabs>
 
 The bar is as wide as the place you put it in. To show it over your canvas, position it:

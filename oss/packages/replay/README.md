@@ -221,6 +221,7 @@ const replay = await UptimizrReplay.replayInScene({
   overlay: { cursor: true, clicks: true },
   backdropUrl: "https://example.com/room.glb", // optional: a model to load first
 });
+document.body.append(UptimizrReplay.createReplayControls(replay)); // optional: playback controls
 ```
 
 - The user can move the camera whenever nothing plays, also if you never call `dispose()`.

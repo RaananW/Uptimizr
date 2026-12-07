@@ -508,6 +508,7 @@ r.onload = async () => {
     overlay: { cursor: true, clicks: true },
     debug: true, // log each step to the console
   });
+  document.body.append(UptimizrReplay.createReplayControls(replay)); // or your own buttons
   // replay.pause(), replay.seek(4_000), replay.goLive(), replay.dispose(), …
 };
 document.head.appendChild(r);
@@ -542,6 +543,8 @@ to them as in the example, and returns the same controls. These are different or
 - **`dispose()`** ends the replay, as it does for `replaySession`: it brings back the view from before, removes
   the overlay and resumes your `client`. Here it also removes the backdrop. You need it if you use `overlay` or
   `client`, and before you replay another session in the same scene.
+- **`UptimizrReplay.createReplayControls(replay)`** creates a [control bar](/docs/guides/replay/controls/) with
+  a button that calls `dispose()`.
 - **If nothing seems to happen,** look at the console. It has a warning for a session without events or
   without `camera_sample` and for a scene without an active camera, and an error if the session can't be read.
 

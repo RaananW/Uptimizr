@@ -16,5 +16,5 @@ docs:
   - /docs/connectors/cdn/
 ---
 
-The bundles for pages without a build step are 60 to 75% smaller, so adding Uptimizr with a script tag costs your
+The bundles for pages without a build step are less than half their old size, so adding Uptimizr with a script tag costs your
 visitors less. Your code stays the same.
