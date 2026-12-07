@@ -85,6 +85,9 @@ engine demo so analytics flow immediately — edit them to build your own geomet
 | react-three-fiber | `r3f`          |   ✅    |      —       |   —    |    —    |      —      |    —     |
 | A-Frame (WebXR)   | `aframe`       |  (own)  |      —       |   —    |    —    |      —      |    —     |
 
+The **Heatmap** column is the voxel heatmap inside the scene. **Heatmap over the scene** in the panel draws clicks
+or pointer positions on a 2D canvas instead, for every engine module that has `createProjector`.
+
 The **top bar** holds the primary navigation — the Scene and Engine selectors —
 always visible, plus a **Controls** button that toggles the side panel. The panel
 **starts collapsed** (every signal is captured by default, so there is rarely
@@ -230,6 +233,8 @@ The suite covers the stack, including:
 - **`live-in-scene.spec.ts`** — one browser visits while another follows that session live in its own scene
   with `replaySession`, on Babylon.js and three.js: the same view, the pointer and clicks drawn in the right
   places, nothing recorded meanwhile, and camera and capture back after **Stop replay**.
+- **`screen-heatmap.spec.ts`** — clicks shown over the scene with `showScreenHeatmap`, on Babylon.js and three.js:
+  the heat is on the clicked box, stays there when the camera moves and doesn't affect the next click.
 - **`large-scene.spec.ts` / `expanse.spec.ts`** — the large-scene path (ADR 0040).
   `large-scene` drives a Babylon session and exercises the world-heatmap **stats**
   (true cell/hit totals behind the truncated voxel list), **region** AABB

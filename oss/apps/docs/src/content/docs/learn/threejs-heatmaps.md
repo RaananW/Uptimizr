@@ -1,7 +1,7 @@
 ---
 title: Heatmaps for three.js scenes
 description: Click, view-direction, gaze and floor-plan heatmaps for three.js and React Three Fiber, what each one answers, and how to draw one inside your own scene.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-07
 ---
 
 A page heatmap shows where people clicked on a flat page. A three.js scene needs more than one kind,
@@ -76,11 +76,33 @@ These scenes usually use `PointerLockControls`. While pointer lock is held, the 
 clicks from the crosshair at the centre of the screen, so the screen pointer heatmap clusters in the
 middle. Use the gaze, floor-plan and world heatmaps for these scenes instead.
 
-## Draw a heatmap inside your own three.js scene
+## Show clicks on your own three.js scene
 
 The dashboard draws world and gaze heatmaps in 3D. If you register a proxy of your scene's
 bounding boxes with `scanSceneProxy` from `@uptimizr/three`, it draws them against that backdrop.
-To see them on your real models, fetch the voxels and draw them yourself. `@uptimizr/heatmap` has an
+
+To see clicks on your real models, draw them over your scene with one call:
+
+```ts
+import { showScreenHeatmap } from "@uptimizr/heatmap/screen";
+import { createThreeProjector } from "@uptimizr/overlay/three";
+
+const heatmap = await showScreenHeatmap({
+  projector: createThreeProjector({ scene, camera, renderer }),
+  endpoint: "https://collect.example.com",
+  apiKey: "your-project-api-key",
+  sceneId: "showroom",
+  cellSize: 0.1,
+});
+```
+
+The heat is drawn on a 2D canvas over the scene and stays on the objects while the camera moves. See
+[Heatmap over the scene](/docs/guides/overlays/#heatmap-over-the-scene) for the options and limits.
+
+## Draw voxels inside your own three.js scene
+
+A 2D canvas can't be hidden by objects in front of it or shown in WebXR. For that, fetch the voxels and draw
+them in the scene yourself. `@uptimizr/heatmap` has an
 engine-free core that turns voxels into positioned, coloured cubes. Its ready-made drivers are for
 Babylon.js, so for three.js you provide a small driver built on `InstancedMesh`:
 

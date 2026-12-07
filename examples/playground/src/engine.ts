@@ -7,6 +7,7 @@
 // and the small glue for picking, flashing, replay-driver and scene-proxy. This
 // is what lets one playground serve five engines without N copies of the shell.
 
+import type { SceneProjector } from "@uptimizr/overlay";
 import type { Transport, UptimizrClient } from "@uptimizr/sdk-core";
 import type {
   ReplayCallbackOptions,
@@ -331,6 +332,8 @@ export interface EngineInstance {
   loadBackdrop?(source: string | File): Promise<{ meshCount: number; dispose(): void }>;
   /** Draw an in-scene heatmap overlay for a scene id; returns a disposer. */
   showHeatmap?(sceneId: string): Promise<{ dispose(): void }>;
+  /** Connects `@uptimizr/overlay` to this scene, for the heatmap over it. The caller disposes it. */
+  createProjector?(): SceneProjector;
   /** Scan + register a scene proxy; resolves with the mesh count. */
   registerSceneProxy?(sceneId: string): Promise<number>;
   /**

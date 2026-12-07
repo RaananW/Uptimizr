@@ -20,7 +20,7 @@ to be extractable into a standalone repository.
 - [`packages/sdk-core`](./packages/sdk-core) — `@uptimizr/sdk-core`: transport, batching, session, cookieless.
 - [`packages/replay`](./packages/replay) — `@uptimizr/replay`: re-drive a session in the user's own scene.
 - [`packages/react`](./packages/react) — `@uptimizr/react`: embeddable React analytics panels and shared collector client.
-- [`packages/heatmap`](./packages/heatmap) — `@uptimizr/heatmap`: framework-agnostic 3D heatmap overlay core.
+- [`packages/heatmap`](./packages/heatmap) — `@uptimizr/heatmap`: framework-agnostic heatmaps in and over the scene.
 - [`packages/overlay`](./packages/overlay) — `@uptimizr/overlay`: dots, ripples, labels and heat on a 2D canvas over the scene.
 - [`packages/metrics`](./packages/metrics) — `@uptimizr/metrics`: semantic metric registry, the source of the agent tool catalog, OpenAPI and docs tables.
 - [`packages/agent-core`](./packages/agent-core) — `@uptimizr/agent-core`: generated read-tool catalog, LLM provider adapters and agent loop.
