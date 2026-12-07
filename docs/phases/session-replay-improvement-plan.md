@@ -157,8 +157,10 @@ export function createCollectorSource(options: CollectorSourceOptions): ReplaySo
 
 - **Gaps:** the collector replays at most the last 200 events of a session on connect. If the first
   event after a connection is newer than the newest one held, the source reloads the session and
-  hands it to `onEvents`; `append()` drops the repeats. If a reconnect finds that the session is no
-  longer live, the source reloads once and reports `ended`.
+  hands it to `onEvents`; `append()` drops the repeats.
+- **`ended`** follows `session_end`. Without one, the source reports it only after 30 minutes of
+  connected time with no event, if the session isn't live. Not being live proves little: a background tab
+  sends nothing, a collector restart clears presence, and connections end whenever a token expires.
 - **`isLive()`** opens presence, reads one snapshot and closes it.
 - **Tokens** are fetched per connection, so an expired one is replaced on reconnect. A refusal other
   than `token_expired` stops the retries. A `503` (connection limit) is retried.

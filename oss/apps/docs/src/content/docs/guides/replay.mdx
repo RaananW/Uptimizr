@@ -121,7 +121,8 @@ plus the two live options below.
 ### Following a session that is still growing
 
 With `live: true` the player follows a session while it is being recorded. You deliver the new events
-with `append()`; the player handles the timing.
+with `append()`; the player handles the timing. To get them from a collector, use
+[`createCollectorSource`](/docs/guides/replay/live/).
 
 ```ts
 const player = new ReplayPlayer(events, driver, { live: true });

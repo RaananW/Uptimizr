@@ -42,20 +42,28 @@ The collector must run with `ENABLE_RAW_SESSION_RETENTION=true`, as for any repl
 
 ## 2. Use it in the page
 
-Send the token as a bearer header:
+`createCollectorSource` asks for a token before every request and sends it as a bearer header:
 
 ```ts
-import { ReplayPlayer } from "@uptimizr/replay";
+import { createCollectorSource, ReplayPlayer } from "@uptimizr/replay";
 
-const token = await fetch(`/replay-token/${sessionId}`, { method: "POST" }).then((res) => res.text());
-
-const res = await fetch(`https://collect.example.com/api/v1/sessions/${sessionId}/events`, {
-  headers: { authorization: `Bearer ${token}` },
+const source = createCollectorSource({
+  endpoint: "https://collect.example.com",
+  sessionId,
+  getToken: async () => {
+    const res = await fetch(`/replay-token/${sessionId}`, { method: "POST" });
+    if (!res.ok) throw new Error(`no replay token: ${res.status}`);
+    return res.text();
+  },
 });
-if (!res.ok) throw new Error((await res.json()).code); // for example "token_expired"
 
-new ReplayPlayer(await res.json(), driver).play();
+const events = [];
+for await (const event of source.backfill()) events.push(event);
+new ReplayPlayer(events, driver).play();
 ```
+
+To keep watching while the session is live, see [Follow a live session](/docs/guides/replay/live/). Without
+the package, send `Authorization: Bearer <token>` to the routes below.
 
 `driver` is the engine driver from the [replay guide](/docs/guides/replay/). Add your page's origin to
 `COLLECTOR_CORS_ORIGINS` on the collector.

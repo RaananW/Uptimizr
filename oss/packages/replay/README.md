@@ -42,25 +42,45 @@ const player = new ReplayPlayer(events, driver, { speed: 1, onComplete: () => {}
 player.play(); // play / pause / seek(ms) / stop / setSpeed(n)
 ```
 
-### Follow a session that is still growing
+### Follow a live session
 
-With `live: true` the player follows a session while it is being recorded. Hand it new events with
-`append()`:
+`createCollectorSource` loads a session and then delivers new events while it is live. With
+`live: true` the player plays them as they arrive:
 
 ```ts
-const player = new ReplayPlayer(events, driver, { live: true }); // events may be empty
+import { createCollectorSource, ReplayPlayer } from "@uptimizr/replay";
+
+const source = createCollectorSource({ endpoint, sessionId, getToken });
+
+const recorded = [];
+for await (const event of source.backfill()) recorded.push(event);
+
+const live = await source.isLive();
+const player = new ReplayPlayer(recorded, driver, { live });
 player.play();
 
-player.append(newEvents); // repeats are dropped, so batches may overlap
-player.seek(4_000); // pause(), seek() and stop() switch to "review" mode
-player.goLive(); // back to "follow"
-player.on("complete", () => {}); // also "progress", "mode" and "append"
+if (live) {
+  const stop = source.follow((events) => player.append(events), {
+    onStatus: (status) => status === "ended" && player.end(),
+    onError: (error) => console.error(error.reason, error.hint),
+  });
+}
 ```
 
-Follow mode plays `liveDelayMs` (default 6000) behind the newest event, so the camera moves smoothly
-between the SDK's 5-second batches. The session completes once its `session_end` has played. If it
-ended without one, after a crash for example, call `player.end()`. See the
-[replay guide](https://www.uptimizr.com/docs/guides/replay/) for the rules.
+The source reconnects by itself and loads the session again when events could have been missed.
+`append()` drops the repeats. `getToken` fetches a token for this one session from your own backend.
+`apiKey` works too, but only for development: a `query:raw` key in a page opens every session of the
+project. The [live session guide](https://www.uptimizr.com/docs/guides/replay/live/) has the details.
+
+The player stays `liveDelayMs` (default 6000) behind the newest event, so the camera moves smoothly
+between the SDK's 5-second batches. `pause()`, `seek()` and `stop()` switch to `"review"` mode, and
+`goLive()` returns to the live edge.
+
+### Errors
+
+Reading a session throws a `ReplayAccessError` when the collector refuses or can't be reached.
+`error.reason` is one of `retention_off`, `missing_capability`, `unauthorized`, `token_expired`,
+`token_scope` and `network`, and `error.hint` says how to fix it.
 
 ### Scene backdrop (load a `.glb` to re-drive over)
 

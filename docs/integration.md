@@ -1393,6 +1393,50 @@ cause is an **API-key / project mismatch**: reads are scoped to the key's projec
 so a valid session id looked up with another project's key returns nothing. Copy
 the session id and the API key from the **same** dashboard project.
 
+### Following a live session (`createCollectorSource`)
+
+`createCollectorSource` loads a session and then delivers new events while it is live. It
+needs no engine and no player, and the same access as replay (`ENABLE_RAW_SESSION_RETENTION`
+and `query:raw`).
+
+```ts
+import { createCollectorSource, ReplayPlayer } from "@uptimizr/replay";
+
+const source = createCollectorSource({ endpoint, sessionId, getToken });
+
+const recorded = [];
+for await (const event of source.backfill()) recorded.push(event); // what is stored so far
+
+const live = await source.isLive();
+const player = new ReplayPlayer(recorded, driver, { live });
+player.play();
+
+if (live) {
+  const stop = source.follow((events) => player.append(events), {
+    // connecting | open | reconnecting | ended | idle
+    onStatus: (status) => status === "ended" && player.end(),
+    onError: (error) => {}, // a ReplayAccessError, and the source has stopped
+  });
+}
+```
+
+- **Repeats:** `follow()` reconnects by itself. When events could have been missed it loads
+  the whole session again and delivers all of it, so the callback must accept events it
+  already has. `player.append()` does.
+- **Authentication:** pass exactly one option. In a browser, use `getToken`: it returns a
+  [token for this one session](#tokens-for-one-session) from your backend. `getHeaders` returns
+  the headers for a proxy on your own backend. Both are called for every request. `apiKey` is for
+  development only, because a `query:raw` key in a page opens every session of the project.
+- **`transport`** replaces the live connection, for example with your own WebSocket.
+  **`fetchImpl`** replaces `fetch`.
+- **Errors:** `backfill()`, `isLive()`, `fetchSessionEvents` and `fetchSessionEventsStream`
+  throw a `ReplayAccessError` with a `reason` (`retention_off`, `missing_capability`,
+  `unauthorized`, `token_expired`, `token_scope` or `network`), a `hint` that says how to fix
+  it, and the HTTP `status` if there was a response.
+
+The [live session guide](https://www.uptimizr.com/docs/guides/replay/live/) has a complete
+example and lists what a proxy must forward.
+
 ### In-scene heatmap & gaze overlays (`@uptimizr/heatmap`)
 
 Beyond the dashboard viewers, you can paint analytics **into your own running

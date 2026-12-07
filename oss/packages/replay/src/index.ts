@@ -27,3 +27,14 @@ export type {
   Vec3 as ReconstructVec3,
   Quat as ReconstructQuat,
 } from "./reconstruct.js";
+export { createCollectorSource } from "./source/collectorSource.js";
+export { ReplayAccessError } from "./errors.js";
+export type { ReplayAccessErrorOptions, ReplayAccessReason } from "./errors.js";
+export type {
+  CollectorAuth,
+  CollectorSourceOptions,
+  LiveHooks,
+  LiveStatus,
+  LiveTransport,
+  ReplaySource,
+} from "./source/types.js";
