@@ -17,6 +17,7 @@ import {
 import type {
   CollectorAuth,
   CollectorSourceOptions,
+  LiveFollowOptions,
   LiveHooks,
   LiveTransport,
 } from "../source/types.js";
@@ -60,7 +61,11 @@ async function collect(events: AsyncIterable<AnyEvent>): Promise<AnyEvent[]> {
 }
 
 /** Follow with recording callbacks. */
-function follow(from: ReturnType<typeof source>, onBatch?: () => void) {
+function follow(
+  from: ReturnType<typeof source>,
+  onBatch?: () => void,
+  options: Pick<LiveFollowOptions, "loadedUntil"> = {},
+) {
   const batches: number[][] = [];
   const log: string[] = [];
   const errors: ReplayAccessError[] = [];
@@ -70,6 +75,7 @@ function follow(from: ReturnType<typeof source>, onBatch?: () => void) {
       onBatch?.();
     },
     {
+      ...options,
       onStatus: (status) => log.push(status),
       onError: (error) => {
         log.push("error");
@@ -436,6 +442,49 @@ describe("gaps", () => {
     await tick();
     expect(batches).toEqual([numbers(1, 400), numbers(201, 400)]);
     stop();
+  });
+
+  describe("loadedUntil", () => {
+    it("stands in for backfill(): only a gap after it is loaded", async () => {
+      collector.ingest(range(1, 300));
+      const near = follow(source(), undefined, { loadedUntil: 250 });
+      await tick(2_000);
+      expect(near.batches).toEqual([numbers(101, 300)]);
+      expect(collector.count(EVENTS)).toBe(0);
+      near.stop();
+      const far = follow(source(), undefined, { loadedUntil: 50 });
+      await tick(2_000);
+      expect(far.batches).toEqual([numbers(1, 300), numbers(101, 300)]);
+      far.stop();
+    });
+
+    it("Infinity starts at the live tail, and still covers a later gap", async () => {
+      collector.ingest(range(1, 300));
+      const { batches, stop } = follow(source(), undefined, { loadedUntil: Infinity });
+      await tick(2_000);
+      expect(batches).toEqual([numbers(101, 300)]);
+      expect(collector.count(EVENTS)).toBe(0);
+      collector.drop();
+      collector.ingest(range(301, 600));
+      await tick(1_000);
+      expect(batches.slice(1)).toEqual([numbers(1, 600), numbers(401, 600)]);
+      stop();
+    });
+
+    it("Infinity loads nothing for a session that is silent", async () => {
+      collector.stored = range(1, 300);
+      const { batches, log, stop } = follow(source(), undefined, { loadedUntil: Infinity });
+      const heartbeat = setInterval(() => collector.sendRaw(": ping\n\n"), 15_000);
+      await tick(61 * MINUTE);
+      expect(batches).toEqual([]);
+      expect(log).toEqual(["connecting", "open"]);
+      collector.ingest(range(301, 302));
+      await tick();
+      expect(batches).toEqual([[301, 302]]);
+      expect(collector.count(EVENTS)).toBe(0);
+      clearInterval(heartbeat);
+      stop();
+    });
   });
 
   it("covers a collector restart, which empties the ring", async () => {

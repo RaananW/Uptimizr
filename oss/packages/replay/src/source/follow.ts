@@ -3,9 +3,12 @@ import { isFinalRefusal, type ReplayAccessError } from "../errors.js";
 import { retryDelay, sleep, type OpenTail } from "./tail.js";
 import type { LiveHooks, LiveStatus } from "./types.js";
 
-/** What a host already holds from a completed `backfill()`. */
+/** What a host already holds before it follows. */
 export interface Loaded {
-  /** `ts` of the newest event, or `-Infinity` before the first one. */
+  /**
+   * `ts` of the newest event, or `-Infinity` before the first one. `Infinity` if
+   * nothing from before the live tail is wanted.
+   */
   newest: number;
   /** Whether the session's `session_end` was among them. */
   ended: boolean;
@@ -124,7 +127,10 @@ export function followSession(
     stop();
   };
 
-  const heldNewest = (): number => Math.max(newest, options.loaded().newest);
+  const heldNewest = (): number => {
+    const before = options.loaded().newest;
+    return before === Infinity && newest !== -Infinity ? newest : Math.max(newest, before);
+  };
 
   const deliver = (events: readonly AnyEvent[]): void => {
     if (signal.aborted || events.length === 0) return;
@@ -196,7 +202,7 @@ export function followSession(
     const live = await options.isLive(signal).catch(() => undefined);
     if (signal.aborted || openedAt !== connection || !awaitingFirst) return;
     // Without any event the session hasn't started yet, so keep waiting.
-    if (live === false && heldNewest() !== -Infinity) {
+    if (live === false && Number.isFinite(heldNewest())) {
       endDue = true;
       void reload();
     } else {
@@ -208,7 +214,9 @@ export function followSession(
     awaitingFirst = true;
     openedAt = Date.now();
     clearQuietTimers();
-    quietTimer = setTimeout(() => void reload(), QUIET_MS);
+    quietTimer = setTimeout(() => {
+      if (heldNewest() !== Infinity) void reload();
+    }, QUIET_MS);
     silenceTimer = setTimeout(() => void checkSilence(), silenceLeft);
   };
 

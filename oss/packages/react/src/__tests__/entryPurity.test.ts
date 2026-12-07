@@ -66,4 +66,9 @@ describe("`.` entry purity (ADR 0047 / ADR 0050)", () => {
     );
     expect(forbidden).toEqual([]);
   });
+
+  it("does not statically pull the replay package, which only loads with a session", () => {
+    expect([...bare].filter((s) => s.startsWith("@uptimizr/replay"))).toEqual([]);
+    expect([...files].filter((f) => f.endsWith("liveSession.ts"))).toEqual([]);
+  });
 });

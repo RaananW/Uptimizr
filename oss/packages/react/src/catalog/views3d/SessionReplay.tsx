@@ -300,7 +300,7 @@ export function SessionReplayView({
     isLive && phase === "ready",
     (event) => sceneRef.current?.ingestLive(event),
     () => {
-      /* The live frontier dedupes the connect-time backfill; nothing to reset. */
+      /* The player drops the events it already holds; nothing to reset. */
     },
   );
 

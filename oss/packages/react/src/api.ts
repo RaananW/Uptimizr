@@ -10,7 +10,7 @@
 // breaking existing readers.
 
 import type { AnyEvent, PanelSpecV1, PanelSpecV1Input, QueryV1Input } from "@uptimizr/schema";
-import type { LiveEvent, LiveSessionState, LiveStatus } from "./live";
+import type { LiveEvent, LiveSessionState } from "./live";
 
 export interface SessionSummary {
   session_id: string;
@@ -994,51 +994,17 @@ const num = (value: unknown): number => (typeof value === "number" ? value : Num
 const numOrNull = (value: unknown): number | null =>
   value == null ? null : Number.isFinite(Number(value)) ? Number(value) : null;
 
-const RECONNECT_BASE_MS = 1_000;
-const RECONNECT_MAX_MS = 15_000;
-
-/**
- * Parse a chunked SSE response body, invoking `onEvent` for each `event: event`
- * frame's `data` payload. Resolves when the stream ends; rejects on read error.
- * Reads the stream over `fetch` (not `EventSource`) so the caller can see the
- * HTTP status — a `403` means raw-session retention is off (ADR 0032 §3).
- */
-async function pumpSseBody(
-  body: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
-  onEvent: (data: string) => void,
-): Promise<void> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  signal.addEventListener("abort", () => void reader.cancel().catch(() => {}));
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return;
-    buffer += decoder.decode(value, { stream: true });
-    let sep = buffer.indexOf("\n\n");
-    while (sep >= 0) {
-      const frame = buffer.slice(0, sep);
-      buffer = buffer.slice(sep + 2);
-      let event = "message";
-      const dataLines: string[] = [];
-      for (const line of frame.split("\n")) {
-        if (line.startsWith(":")) continue; // comment / heartbeat
-        if (line.startsWith("event:")) event = line.slice(6).trim();
-        else if (line.startsWith("data:")) dataLines.push(line.slice(5).replace(/^ /, ""));
-      }
-      if (event === "event" && dataLines.length > 0) onEvent(dataLines.join("\n"));
-      sep = buffer.indexOf("\n\n");
-    }
-  }
-}
-
 /** Optional lifecycle hooks for {@link CollectorApi.liveSession}. */
 export interface LiveSessionOptions {
-  /** Fired before each (re)connection so the consumer can clear connect-time backfill state. */
+  /**
+   * Fired before each (re)connection so the consumer can clear connect-time backfill
+   * state. Within a connection no event is delivered twice.
+   */
   onReset?: () => void;
-  /** Fired whenever the connection lifecycle changes (status / gated / applied count). */
+  /**
+   * Fired whenever the connection lifecycle changes (status / gated / applied count).
+   * The status is `idle` again once the session has ended.
+   */
   onState?: (state: LiveSessionState) => void;
 }
 
@@ -1089,6 +1055,8 @@ export class CollectorApi {
     string,
     { at: number; value: Promise<SceneRepresentation | null> }
   >();
+  /** `ts` of the newest event {@link sessionEvents} returned, by session (see {@link liveSession}). */
+  private readonly loadedUntil = new Map<string, number>();
 
   private async get<T>(path: string, params: QueryParams = {}): Promise<T> {
     const url = new URL(path, ensureTrailingSlash(this.baseUrl));
@@ -2228,7 +2196,13 @@ export class CollectorApi {
    */
   async sessionEvents(sessionId: string): Promise<AnyEvent[]> {
     const { fetchSessionEvents } = await import("@uptimizr/replay");
-    return fetchSessionEvents({ endpoint: this.baseUrl, apiKey: this.apiKey, sessionId });
+    const events = await fetchSessionEvents({
+      endpoint: this.baseUrl,
+      apiKey: this.apiKey,
+      sessionId,
+    });
+    this.loadedUntil.set(sessionId, events.at(-1)?.ts ?? -Infinity);
+    return events;
   }
 
   /**
@@ -2243,6 +2217,14 @@ export class CollectorApi {
    * before each (re)connection so the consumer can clear connect-time backfill;
    * `options.onState` surfaces the lifecycle, including the retention `gated`
    * 403 that stops the reconnect loop.
+   *
+   * A connection starts with the collector's recent events of the session. When
+   * those don't reach back to what this client has already delivered or returned
+   * from {@link sessionEvents}, it starts with the whole session instead, so that
+   * nothing is missing. Events the schema doesn't know are skipped. The connection
+   * closes when the session has ended.
+   *
+   * Like {@link sessionEvents}, the replay package is imported lazily.
    */
   liveSession(
     sessionId: string,
@@ -2254,80 +2236,37 @@ export class CollectorApi {
       return () => {};
     }
 
-    let cancelled = false;
-    let attempt = 0;
-    let abort: AbortController | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let count = 0;
-    let status: LiveStatus = "idle";
-    let gated = false;
-    const emit = (): void => options?.onState?.({ status, gated, count });
-    const setStatus = (next: LiveStatus): void => {
-      status = next;
-      emit();
-    };
+    options?.onState?.({ status: "connecting", gated: false, count: 0 });
+    options?.onReset?.();
+    options?.onState?.({ status: "connecting", gated: false, count: 0 });
 
-    const scheduleReconnect = (): void => {
-      if (cancelled) return;
-      setStatus("reconnecting");
-      const delay = Math.min(RECONNECT_BASE_MS * 2 ** attempt, RECONNECT_MAX_MS);
-      attempt += 1;
-      timer = setTimeout(() => void connect(), delay);
-    };
-
-    const connect = async (): Promise<void> => {
-      if (cancelled) return;
-      setStatus(attempt === 0 ? "connecting" : "reconnecting");
-      options?.onReset?.();
-      count = 0;
-      emit();
-      let token: string;
-      try {
-        ({ token } = await this.liveToken());
-      } catch {
-        scheduleReconnect();
-        return;
-      }
-      if (cancelled) return;
-      abort = new AbortController();
-      try {
-        const res = await fetch(this.liveSessionUrl(token, sessionId), {
-          headers: { accept: "text/event-stream" },
-          cache: "no-store",
-          signal: abort.signal,
-        });
-        if (res.status === 403) {
-          gated = true;
-          setStatus("idle");
-          return; // Retention disabled — do not retry.
-        }
-        if (!res.ok || !res.body) {
-          scheduleReconnect();
-          return;
-        }
-        attempt = 0;
-        setStatus("open");
-        await pumpSseBody(res.body, abort.signal, (data) => {
-          try {
-            handler(JSON.parse(data) as LiveEvent);
-            count += 1;
-            emit();
-          } catch {
-            /* ignore malformed frame */
-          }
-        });
-        if (!cancelled) scheduleReconnect(); // Stream ended; reopen.
-      } catch {
-        if (!cancelled) scheduleReconnect();
-      }
-    };
-
-    void connect();
-
+    let stopped = false;
+    let stop: (() => void) | undefined;
+    import("./liveSession").then(
+      ({ followLiveSession }) => {
+        if (stopped) return;
+        stop = followLiveSession(
+          {
+            endpoint: this.baseUrl,
+            apiKey: this.apiKey,
+            sessionId,
+            loadedUntil: this.loadedUntil.get(sessionId) ?? Infinity,
+            liveToken: () => this.liveToken(),
+            liveSessionUrl: (token) => this.liveSessionUrl(token, sessionId),
+          },
+          handler,
+          options,
+        );
+      },
+      (err: unknown) => {
+        if (stopped) return;
+        console.error("[uptimizr] could not load the live session client:", err);
+        options?.onState?.({ status: "idle", gated: false, count: 0 });
+      },
+    );
     return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-      abort?.abort();
+      stopped = true;
+      stop?.();
     };
   }
 }

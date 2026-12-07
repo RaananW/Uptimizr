@@ -16,6 +16,16 @@ export interface LiveHooks {
   onError?(error: ReplayAccessError): void;
 }
 
+export interface LiveFollowOptions extends LiveHooks {
+  /**
+   * `ts` of the newest event you hold, if you loaded the session some other way
+   * than with this source's `backfill()`. Only a gap after it loads the session
+   * again. `Infinity` starts at the live tail: the recent events the collector
+   * sends on connect come first, and nothing older is loaded for them.
+   */
+  loadedUntil?: number;
+}
+
 /**
  * Replaces the built-in SSE connection of {@link ReplaySource.follow} (a
  * WebSocket, a bus your app already has). Report `open` through `hooks.onStatus`
@@ -57,5 +67,5 @@ export interface ReplaySource {
    * Reconnects by itself. When events may have been missed it delivers the whole
    * session again, so `onEvents` must tolerate events it already has.
    */
-  follow(onEvents: (events: readonly AnyEvent[]) => void, hooks?: LiveHooks): () => void;
+  follow(onEvents: (events: readonly AnyEvent[]) => void, options?: LiveFollowOptions): () => void;
 }

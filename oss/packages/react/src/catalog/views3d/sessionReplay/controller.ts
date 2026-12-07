@@ -3,16 +3,11 @@
 // through a `ReplayRenderer`, so the same replay runs on Babylon Lite and on the
 // core fallback (ADR 0056). Loaded with the backend, never in the initial bundle.
 
-import { ReplayPlayer } from "@uptimizr/replay";
+import { ReplayPlayer, type PlayerEnv } from "@uptimizr/replay";
 import type { AnyEvent } from "@uptimizr/schema";
 
 import type { LiveEvent } from "../../../live";
-import {
-  countSeparatePulses,
-  createLiveFrontier,
-  createLiveRayScheduler,
-  type LiveEventLike,
-} from "../../lib/liveIngest";
+import { countSeparatePulses, createLiveRayScheduler } from "../../lib/liveIngest";
 import type { Vec3Tuple } from "../../lib/panelScene";
 import { mergeSceneProxies } from "../../lib/sceneProxies";
 import {
@@ -25,6 +20,7 @@ import {
   findActorPos,
   findCameraAt,
   GLOW_MS,
+  insertByTime,
   labelAnchor,
   labelMatches,
   LIVE_BACKDROP_REFRESH_MS,
@@ -81,7 +77,7 @@ export function createReplayScene(
 ): ReplayScene {
   const { canvas, api, data, isLive, state, callbacks: cb } = inputs;
   const { tracks } = data;
-  const { rays, cameraSamples, sorted, baseTs } = tracks;
+  const { rays, cameraSamples, baseTs } = tracks;
   let disposed = false;
   let dirty = true;
   let model: LoadedModel | null = null;
@@ -134,7 +130,7 @@ export function createReplayScene(
       cb.onActorLabels(markers.map((m) => m.key));
     }
     if (key === marker.driveKey) {
-      marker.samples.push(sample);
+      insertByTime(marker.samples, sample);
     } else if (key === root && marker.driveKey !== root) {
       marker.driveKey = root;
       marker.samples = [sample];
@@ -154,24 +150,42 @@ export function createReplayScene(
   const { markerScale, coneReach } = markerSizing(bounds.span);
   renderer.setMarkerScale(markerScale);
 
-  // --- playback state -----------------------------------------------------------
-  let progress = 0;
-  let durationMs = sorted.length > 0 ? sorted[sorted.length - 1]!.ts - baseTs : 0;
-  let liveEdge = durationMs;
-  let following = false;
-  let playing = false;
-  const setFollowing = (v: boolean) => {
-    following = v;
-    cb.onFollowing(v);
+  // --- playback -----------------------------------------------------------------
+  // The player owns the playhead, for recorded and live sessions alike. What is
+  // drawn follows from the playhead time alone, so its driver has nothing to apply.
+  // It runs on the render loop: one clock, and one step per drawn frame.
+  let now = performance.now();
+  let nextFrame: (() => void) | null = null;
+  const frameClock: PlayerEnv = {
+    now: () => now,
+    requestFrame(callback) {
+      nextFrame = callback;
+      return 1;
+    },
+    cancelFrame() {
+      nextFrame = null;
+    },
   };
-  const setPlaying = (v: boolean) => {
-    playing = v;
-    cb.onPlaying(v);
+  // The player ends for good at a `session_end`. A live panel goes by presence
+  // instead (`isLive`) and follows until then, so the last clicks still play (ADR
+  // 0035). Its player gets an event that only marks the time.
+  const playable = (e: ReplayEventLike): AnyEvent =>
+    (isLive && e.type === "session_end"
+      ? { ...e, type: "custom", name: "session_end" }
+      : e) as unknown as AnyEvent;
+  const player = new ReplayPlayer(
+    tracks.sorted.map(playable),
+    { reset() {}, apply() {} },
+    { live: isLive, liveDelayMs: 0 },
+    frameClock,
+  );
+  const publishPlayback = (): void => {
+    const following = player.mode === "follow";
+    cb.onFollowing(following);
+    cb.onPlaying(player.isPlaying && !following);
   };
-  const setProgress = (ms: number) => {
-    progress = ms;
-    cb.onProgress(ms);
-  };
+  player.on("progress", (elapsed) => cb.onProgress(elapsed));
+  player.on("complete", publishPlayback);
 
   // --- drawing ------------------------------------------------------------------
   let lastRendered = -1;
@@ -194,7 +208,7 @@ export function createReplayScene(
 
     // Following live, a ray pulses from when it arrived (see `arrivedAt`);
     // scrubbing, or a historical replay, places it at its own timestamp.
-    const liveFollow = isLive && following;
+    const liveFollow = player.mode === "follow";
     const shownAt = (r: InteractionRay): number =>
       liveFollow && r.arrivedAt !== undefined ? r.arrivedAt : r.at;
     const overlay = overlayAt(rays, elapsed, hidden, markerScale, shownAt);
@@ -217,21 +231,41 @@ export function createReplayScene(
     return true;
   };
 
+  // --- timeline -----------------------------------------------------------------
+  const timelineEvents = tracks.sorted.map((e) => ({ type: e.type, ts: e.ts }));
+  let timelineStale = true;
+  let shownDuration = -1;
+  let lastTimelinePush = -Infinity;
+  // A live timeline grows with every frame and every event: publish it ~4×/s.
+  const pushTimeline = (): void => {
+    if (now - lastTimelinePush < 250) return;
+    lastTimelinePush = now;
+    const { durationMs } = player;
+    if (durationMs !== shownDuration) cb.onDuration(durationMs);
+    shownDuration = durationMs;
+    if (timelineStale) cb.onTimeline(buildTimeline(timelineEvents, baseTs, durationMs));
+    timelineStale = false;
+  };
+
   // --- live follow (ADR 0035) ---------------------------------------------------
-  // A live timeline grows as events arrive, which the fixed-duration ReplayPlayer
-  // can't represent, so live drives the playhead from the frame clock and appends
-  // events into the same tracks the historical path uses.
-  const frontier = createLiveFrontier(sorted as unknown as LiveEventLike[]);
-  const scheduler = createLiveRayScheduler(() => progress);
-  const timelineEvents = sorted.map((e) => ({ type: e.type, ts: e.ts }));
-  let lastTimelineBuild = 0;
+  const scheduler = createLiveRayScheduler(() => player.elapsedMs);
+  let isNew = false;
+  player.on("append", () => {
+    isNew = true;
+  });
 
   const ingestLive = (ev: LiveEvent): void => {
-    if (disposed || !frontier.accept(ev)) return;
+    if (disposed) return;
     const e = ev as unknown as ReplayEventLike;
+    // The stream repeats events on every connection: the player drops those it holds.
+    isNew = false;
+    player.append([playable(e)]);
+    if (!isNew) return;
     const at = e.ts - baseTs;
-    if (at > durationMs) durationMs = at;
     timelineEvents.push({ type: e.type, ts: e.ts });
+    timelineStale = true;
+    // It belongs before what is on screen, which may be paused.
+    if (at <= lastRendered) dirty = true;
 
     if (e.type === "node_transform") {
       // Routed to the markers directly: their tracks are the extracted arrays.
@@ -242,55 +276,26 @@ export function createReplayScene(
         ingestActorSample(key, { at, position });
         bounds.grow(position);
       }
-    } else {
-      const kind = addEvent(tracks, e, (type, t) =>
-        type === "pointer_click" ? scheduler.click(t) : scheduler.pick(t),
-      );
-      if (kind === "camera") {
-        bounds.grow(tracks.latestCamera!);
-        frame();
-      } else if (kind === "ray") {
-        bounds.grow(rays[rays.length - 1]!.hit);
-        dirty = true;
-      }
+      return;
     }
-
-    // Rebuild the timeline strip at most ~4×/s; live batches are seconds apart.
-    const now = performance.now();
-    if (now - lastTimelineBuild > 250) {
-      lastTimelineBuild = now;
-      cb.onTimeline(buildTimeline(timelineEvents, baseTs, Math.max(1, durationMs)));
-    }
-    if (following && at > progress) progress = at;
+    const added = addEvent(tracks, e, (type, t) =>
+      type === "pointer_click" ? scheduler.click(t) : scheduler.pick(t),
+    );
+    if (!added) return;
+    bounds.grow(added.point);
+    if (added.kind === "camera") frame();
+    else dirty = true;
   };
 
-  let player: ReplayPlayer | null = null;
   let liveBackdropTimer: ReturnType<typeof setInterval> | null = null;
   if (isLive) {
-    // The frame clock owns the playhead. Start pinned to the live edge, following.
-    setFollowing(true);
-    setPlaying(false);
-    cb.onDuration(durationMs);
-    setProgress(durationMs);
-    cb.onTimeline(buildTimeline(timelineEvents, baseTs, Math.max(1, durationMs)));
-    redrawAt(durationMs);
+    player.play(); // follows from the live edge
     liveBackdropTimer = setInterval(() => void refreshLiveBackdrop(), LIVE_BACKDROP_REFRESH_MS);
-  } else {
-    // Drawing follows the playhead time alone, so the driver has nothing to apply.
-    const driver = { reset() {}, apply() {} };
-    player = new ReplayPlayer(sorted as unknown as AnyEvent[], driver, {
-      onProgress: (elapsed) => {
-        if (!disposed) setProgress(elapsed);
-      },
-      onComplete: () => {
-        if (!disposed) setPlaying(false);
-      },
-    });
-    cb.onDuration(player.durationMs);
-    cb.onTimeline(buildTimeline(sorted, baseTs, player.durationMs));
-    player.update(0);
-    redrawAt(0);
   }
+  publishPlayback();
+  pushTimeline();
+  player.update(player.elapsedMs);
+  redrawAt(player.elapsedMs);
 
   // --- floating labels ----------------------------------------------------------
   // Each label is projected from its anchor after every drawn frame. The DOM is
@@ -340,59 +345,35 @@ export function createReplayScene(
   };
 
   // --- frame loop ---------------------------------------------------------------
-  let lastTick = performance.now();
-  let lastDurationPush = 0;
   renderer.start({
-    beforeFrame(now) {
-      if (isLive) {
-        const dt = now - lastTick;
-        lastTick = now;
-        if (following) {
-          // Free-run at the live edge so trails fade in real time; the edge (and
-          // duration) grow with the wall clock between event batches.
-          const p = progress + dt;
-          if (p > durationMs) durationMs = p;
-          liveEdge = durationMs;
-          setProgress(p);
-          if (now - lastDurationPush > 250) {
-            lastDurationPush = now;
-            cb.onDuration(durationMs);
-          }
-        } else if (playing) {
-          // Hold at the edge: a live session never "completes".
-          setProgress(Math.min(progress + dt, durationMs));
-        }
-      }
-      return redrawAt(progress);
+    beforeFrame(time) {
+      now = Math.max(now, time);
+      const step = nextFrame;
+      nextFrame = null;
+      step?.();
+      pushTimeline();
+      return redrawAt(player.elapsedMs);
     },
     afterRender: positionLabels,
   });
 
   return {
     togglePlay() {
-      if (isLive) {
-        // Pause or resume the frame clock, and leave follow mode.
-        setFollowing(false);
-        setPlaying(!playing);
-        return;
-      }
-      if (!player) return;
-      if (playing) player.pause();
+      // Leaves follow mode without stopping the clock.
+      if (player.mode === "follow") player.seek(player.elapsedMs);
+      else if (player.isPlaying) player.pause();
       else player.play();
-      setPlaying(!playing);
+      publishPlayback();
     },
     seek(ms) {
       // Scrubbing a live session reviews history: leave follow and pause.
-      if (isLive) setFollowing(false);
-      player?.pause();
-      player?.seek(ms);
-      setPlaying(false);
-      setProgress(ms);
+      player.pause();
+      player.seek(ms);
+      publishPlayback();
     },
     jumpToLive() {
-      setFollowing(true);
-      setPlaying(false);
-      setProgress(liveEdge);
+      player.goLive();
+      publishPlayback();
     },
     ingestLive,
     invalidate() {
@@ -422,7 +403,7 @@ export function createReplayScene(
       if (disposed) return;
       disposed = true;
       if (liveBackdropTimer) clearInterval(liveBackdropTimer);
-      player?.pause();
+      player.pause();
       model?.dispose();
       model = null;
       renderer.dispose();
