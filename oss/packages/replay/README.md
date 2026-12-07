@@ -23,7 +23,7 @@ a developer/debug tool and never emits analytics.
 
 ### One call: `replaySession`
 
-For Babylon.js, three.js and Babylon Lite. It loads a session, plays it in your scene, follows it while it is
+For Babylon.js, Babylon Lite, three.js and PlayCanvas. It loads a session, plays it in your scene, follows it while it is
 live and draws the visitor's pointer over it.
 
 ```ts
@@ -53,6 +53,9 @@ With Babylon Lite, import it from `@uptimizr/replay/babylon-lite` and pass `scen
 `scene.camera`. An `ArcRotateCamera` or a `FreeCamera` ignores its controls and your own code until `dispose()`.
 Other cameras can't be moved, and `onWarning` says so.
 
+With PlayCanvas, import it from `@uptimizr/replay/playcanvas` and pass `app`, the `camera` entity, and as
+`controls` the script or scripts that move it, e.g. `cameraEntity.script.get("cameraControls")`.
+
 - Playback starts by itself. Call `pause()` right after the `await` to start paused.
 - `dispose()` also restores the view your user had. If loading fails, all of that has happened before the
   promise rejects.
@@ -63,24 +66,40 @@ Other cameras can't be moved, and `onWarning` says so.
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) lists
 every option.
 
-### Other engines: `createReplaySession`
+### Playback controls
+
+`<uptimizr-replay-controls>` is a control bar for a session or a `ReplayPlayer`: play and pause, speed, a
+timeline with event marks, **LIVE**, and a close button that disposes the session.
+
+```ts
+import { createReplayControls } from "@uptimizr/replay/controls";
+
+const bar = createReplayControls(replay);
+document.body.append(bar);
+replay.on("dispose", () => bar.remove());
+```
+
+To use the tag in your markup, call `defineReplayControls()` and set the element's `session` property. The
+[controls guide](https://www.uptimizr.com/docs/guides/replay/controls/) has the keys, the events and the
+custom properties for its look.
+
+### Your own engine: `createReplaySession`
 
 The same, with a driver in place of `scene` and `camera`:
 
 ```ts
 import { createReplaySession } from "@uptimizr/replay";
-import { createPlayCanvasReplayDriver } from "@uptimizr/replay/playcanvas";
 
 const replay = await createReplaySession({
-  driver: createPlayCanvasReplayDriver({ camera: cameraEntity }),
+  driver: { apply: (event) => {}, reset: () => {}, dispose: () => {} }, // moves your camera, for example
   source: { endpoint, sessionId, getToken },
   live: "auto",
   client,
 });
 ```
 
-The session disposes the driver. It doesn't turn off your camera controls. `overlay` needs a `projector` from
-[`@uptimizr/overlay`](https://www.npmjs.com/package/@uptimizr/overlay) or your own. The parts below also work
+The session disposes the driver. It doesn't turn off your camera controls. `overlay` needs a `projector`: implement
+the `SceneProjector` of [`@uptimizr/overlay`](https://www.npmjs.com/package/@uptimizr/overlay). The parts below also work
 without a session.
 
 ### Driver and player
@@ -193,18 +212,31 @@ loader lazily imports Lite's `loadGltf`, which reads `.glb` and self-contained `
 detects the format from their content, so there is no `pluginExtension`. Pass `options.load` for
 a custom loader.
 
-With the **global** one-call entry point, pass `backdropUrl` (it reuses the host
-page's Babylon loader so the IIFE never bundles a second `SceneLoader`):
+### Without a bundler
+
+`dist/uptimizr-replay.global.js` exposes `window.UptimizrReplay` for Babylon.js pages. `replayInScene` takes the
+options of `replaySession`, with those of `source` next to them, and returns the same controls:
 
 ```js
-await window.UptimizrReplay.replayInScene({
-  scene,
+const replay = await UptimizrReplay.replayInScene({
+  scene, // of the page's own Babylon.js
   endpoint: "https://collect.example.com",
-  apiKey: "utk_…",
   sessionId: "…",
-  backdropUrl: "https://example.com/room.glb",
+  getToken, // or apiKey, on your own machine
+  live: "auto",
+  overlay: { cursor: true, clicks: true },
+  backdropUrl: "https://example.com/room.glb", // optional: a model to load first
 });
+document.body.append(UptimizrReplay.createReplayControls(replay)); // optional: playback controls
 ```
+
+- The user can move the camera whenever nothing plays, also if you never call `dispose()`.
+- `onError` is called for recorded errors. If following fails, `onStatus` gets `"idle"` and the console the
+  reason.
+- `backdropUrl` uses the page's own Babylon loader, so the bundle has no second one. `dispose()` removes the
+  model.
+
+The [replay guide](https://www.uptimizr.com/docs/guides/replay/#option-b--script-tag) has the rest.
 
 ### three.js
 
@@ -246,8 +278,7 @@ holding `query:raw`.
 - The player's controls can be used in any callback. `pause()` stops the playback at the event that called
   it, but doesn't cut a seek short.
 - `onEvent` receives the recorded event, with positions in the canonical frame (left-handed, y-up). The
-  positional callbacks (`onPointer`, `onCustom`, …) are deprecated in the Babylon.js, three.js and Babylon Lite
-  drivers. The PlayCanvas driver has only those.
+  positional callbacks (`onPointer`, `onCustom`, …) still work but are deprecated.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer` or `createReplaySession`. An optional `dispose()`
   gives back what the driver took from the host; only `createReplaySession` calls it. Babylon

@@ -21,7 +21,8 @@ function attachOrbit(
   camera: pc.Entity,
   target: pc.Vec3,
   startRadius: number,
-): void {
+): PlayCanvasSceneSetup["controls"] {
+  const controls = { enabled: true };
   let radius = startRadius;
   let azimuth = 0.6;
   let polar = 0.5;
@@ -41,7 +42,7 @@ function attachOrbit(
   applyPose();
 
   canvas.addEventListener("pointerdown", (e) => {
-    dragging = true;
+    dragging = controls.enabled;
     lastX = e.clientX;
     lastY = e.clientY;
   });
@@ -49,7 +50,7 @@ function attachOrbit(
     dragging = false;
   });
   canvas.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
+    if (!dragging || !controls.enabled) return;
     azimuth -= (e.clientX - lastX) * 0.005;
     polar = Math.max(0.05, Math.min(1.45, polar + (e.clientY - lastY) * 0.005));
     lastX = e.clientX;
@@ -59,15 +60,17 @@ function attachOrbit(
   canvas.addEventListener(
     "wheel",
     (e) => {
+      e.preventDefault();
+      if (!controls.enabled) return;
       radius = Math.max(
         startRadius * 0.5,
         Math.min(startRadius * 4, radius + Math.sign(e.deltaY) * 0.4),
       );
       applyPose();
-      e.preventDefault();
     },
     { passive: false },
   );
+  return controls;
 }
 
 async function buildShowcaseScene(
@@ -147,12 +150,13 @@ async function buildShowcaseScene(
   model.setLocalScale(scale, scale, scale);
   model.setPosition(-center.x * scale, -center.y * scale + framedHeight, -center.z * scale);
 
-  attachOrbit(canvas, camera, new pc.Vec3(0, framedHeight, 0), TARGET_SIZE * 1.8);
+  const controls = attachOrbit(canvas, camera, new pc.Vec3(0, framedHeight, 0), TARGET_SIZE * 1.8);
   app.start();
 
   return {
     app,
     camera,
+    controls,
     // Any named model mesh is pickable (the ground is not).
     isPickable: (name) => name.length > 0 && name !== "ground",
     pickEvent: "model_part_picked",

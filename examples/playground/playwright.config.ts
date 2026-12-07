@@ -60,7 +60,11 @@ export default defineConfig({
       // project above has no adapter, so every other spec exercises the Babylon core
       // (WebGL) fallback.
       name: "chromium-webgpu",
-      testMatch: ["**/lite-renderer.spec.ts", "**/live-in-scene.spec.ts"],
+      testMatch: [
+        "**/lite-renderer.spec.ts",
+        "**/live-in-scene.spec.ts",
+        "**/screen-heatmap.spec.ts",
+      ],
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: {

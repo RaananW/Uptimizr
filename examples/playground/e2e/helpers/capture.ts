@@ -5,7 +5,7 @@
  * timeline back from the collector to assert each event type survived the full
  * browser → SDK → collector → DuckDB round trip.
  */
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { API_KEY, COLLECTOR_URL } from "../constants.js";
 
@@ -51,6 +51,23 @@ export async function enableAllCapture(page: Page, engineId: string): Promise<vo
     },
     [engineId, config] as const,
   );
+}
+
+/**
+ * For specs that run in both Playwright projects. Babylon Lite needs WebGPU, so it runs only in
+ * `chromium-webgpu`, and the other engines only in `chromium`. WebGPU renders in software there, so Lite gets a
+ * smaller page and twice the time. Call it after `test.setTimeout()`.
+ */
+export async function matchProject(page: Page, engineId: string): Promise<void> {
+  const { project, timeout } = test.info();
+  const isLite = engineId === "babylon-lite";
+  test.skip(
+    isLite !== (project.name === "chromium-webgpu"),
+    "Runs in the other Playwright project.",
+  );
+  if (!isLite) return;
+  test.setTimeout(2 * timeout);
+  await page.setViewportSize({ width: 800, height: 600 });
 }
 
 /** Boot the playground for an engine and return its stamped session id. */

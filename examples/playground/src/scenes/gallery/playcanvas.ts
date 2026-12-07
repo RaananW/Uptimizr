@@ -111,6 +111,7 @@ async function buildGalleryScene(
   return {
     app: walkable.app,
     camera: walkable.camera,
+    controls: walkable.controls,
     flashMaterials: walkable.materials,
     // Pick any entity that belongs to one of the loaded models.
     isPickable: (name) => pickable.has(name),

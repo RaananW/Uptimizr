@@ -1,7 +1,7 @@
 {
   "name": "@uptimizr/replay",
   "version": "1.2.0",
-  "description": "Framework-agnostic session-replay core + Babylon driver. Re-drives a captured session in the user's own scene.",
+  "description": "Replays a captured session in the user's own 3D scene, also live. Engine-free core with drivers for Babylon.js, Babylon Lite, three.js and PlayCanvas.",
   "keywords": [
     "uptimizr",
     "analytics",
@@ -31,6 +31,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./controls": {
+      "types": "./dist/controls/index.d.ts",
+      "import": "./dist/controls/index.js"
     },
     "./babylon": {
       "types": "./dist/drivers/babylon.d.ts",

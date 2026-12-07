@@ -140,6 +140,8 @@ describe("a recorded session", () => {
     expect(() => replay.setSpeed(0)).toThrow(RangeError);
     replay.append(seconds(11, 11));
     expect(replay.durationMs).toBe(11_000);
+    expect(replay.startTs).toBe(0);
+    expect(replay.events.map((e) => e.ts)).toEqual(seconds(0, 11).map((e) => e.ts));
     replay.stop();
     expect(replay).toMatchObject({ isPlaying: false, elapsedMs: 0 });
     replay.play();
@@ -483,6 +485,22 @@ describe("dispose", () => {
     expect(listener).not.toHaveBeenCalled();
     expect(onStatus).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it("tells its listeners last, when the host has everything back", async () => {
+    const { log, driver, client } = makeHost();
+    const replay = await createReplaySession({ driver, client, source: makeSource().source });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    replay.on("dispose", () => {
+      throw new Error("host");
+    });
+    replay.on("dispose", () => log.push(`disposed ${replay.isDisposed}`));
+    replay.on("dispose", () => log.push("removed"))();
+    expect(replay.isDisposed).toBe(false);
+    log.length = 0;
+    replay.dispose();
+    replay.dispose();
+    expect(log).toEqual(["reset", "driver.dispose", "resume", "disposed true"]);
   });
 
   it("works from a driver callback in the middle of a step", async () => {

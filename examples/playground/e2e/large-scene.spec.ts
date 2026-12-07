@@ -63,32 +63,26 @@ test("world heatmap exposes true totals, region drill-down, and a derived cellSi
   await enableAllCapture(page, "babylon");
   const sessionId = await bootEngine(page, "babylon");
   await driveInteractions(page, { keyboard: false });
-  await waitForEventTypes(request, sessionId, ["pointer_click"]);
+  // Leaving the page ends the session, so the totals below hold still between two queries.
+  await page.goto("about:blank");
+  await waitForEventTypes(request, sessionId, ["pointer_click", "session_end"]);
 
-  // 2) The world heatmap returns occupied voxels for this session. Poll until the
-  //    mesh-pick hit has flushed and aggregated.
+  // 2) The world heatmap returns occupied voxels for this session, and the stats report the
+  //    real cell/hit totals behind the (here untruncated) list. Retried, because the batches
+  //    sent on leaving are stored in any order.
   let world: WorldVoxel[] = [];
-  await expect
-    .poll(
-      async () => {
-        world = await getJson<WorldVoxel[]>(request, worldQuery(sessionId));
-        return world.length;
-      },
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThan(0);
-
-  const totalHits = world.reduce((sum, v) => sum + v.count, 0);
-
-  // 3) Stats report the real cell/hit totals behind the (here untruncated) list.
-  const stats = await getJson<SpatialStats>(request, worldStatsQuery(sessionId));
+  let stats!: SpatialStats;
+  await expect(async () => {
+    world = await getJson<WorldVoxel[]>(request, worldQuery(sessionId));
+    stats = await getJson<SpatialStats>(request, worldStatsQuery(sessionId));
+    expect(stats.cells).toBeGreaterThan(0);
+    expect(stats.cells).toBe(world.length);
+    expect(stats.hits).toBe(world.reduce((sum, v) => sum + v.count, 0));
+  }).toPass({ timeout: 20_000 });
   expect(stats.cellSize).toBe(CELL);
-  expect(stats.cells).toBe(world.length);
-  expect(stats.hits).toBe(totalHits);
-  expect(stats.cells).toBeGreaterThan(0);
   expect(stats.hits).toBeGreaterThanOrEqual(stats.cells);
 
-  // 4) Region drill-down. A box around every occupied voxel keeps all of them…
+  // 3) Region drill-down. A box around every occupied voxel keeps all of them…
   const axisMin = (k: "vx" | "vy" | "vz") => Math.min(...world.map((v) => v[k])) * CELL - CELL;
   const axisMax = (k: "vx" | "vy" | "vz") =>
     (Math.max(...world.map((v) => v[k])) + 1) * CELL + CELL;
@@ -118,7 +112,7 @@ test("world heatmap exposes true totals, region drill-down, and a derived cellSi
   expect(statsFar.cells).toBe(0);
   expect(statsFar.hits).toBe(0);
 
-  // 5) A malformed region is rejected at the query boundary.
+  // 4) A malformed region is rejected at the query boundary.
   const bad = await request.get(
     `${COLLECTOR_URL}/api/v1/heatmaps/world?session=${sessionId}&region=1,2,3`,
     {
@@ -127,7 +121,7 @@ test("world heatmap exposes true totals, region drill-down, and a derived cellSi
   );
   expect(bad.status()).toBe(400);
 
-  // 6) Omitting cellSize still resolves to a positive effective cell size (ADR
+  // 5) Omitting cellSize still resolves to a positive effective cell size (ADR
   //    0040 §1 — derived from scene/region bounds, or the fixed default).
   const auto = await getJson<SpatialStats>(
     request,
@@ -135,7 +129,7 @@ test("world heatmap exposes true totals, region drill-down, and a derived cellSi
   );
   expect(auto.cellSize).toBeGreaterThan(0);
 
-  // 7) The gaze stats sibling answers over the same path with a valid shape.
+  // 6) The gaze stats sibling answers over the same path with a valid shape.
   const gazeStats = await getJson<SpatialStats>(
     request,
     `${COLLECTOR_URL}/api/v1/heatmaps/gaze/stats?session=${sessionId}`,

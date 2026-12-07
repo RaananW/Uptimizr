@@ -107,6 +107,7 @@ export default defineConfig({
                 "guides/performance",
                 "guides/replay",
                 "guides/replay/live",
+                "guides/replay/controls",
                 "guides/replay/security",
                 "guides/overlays",
                 "guides/screen-overlay",
@@ -235,6 +236,7 @@ export default defineConfig({
           items: [
             { label: "Session replay", slug: "guides/replay" },
             { label: "Follow a live session", slug: "guides/replay/live" },
+            { label: "Playback controls", slug: "guides/replay/controls" },
             { label: "Replay in a browser, safely", slug: "guides/replay/security" },
             { label: "In-scene heatmap overlays", slug: "guides/overlays" },
             { label: "Draw marks over a scene", slug: "guides/screen-overlay" },

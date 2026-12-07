@@ -88,8 +88,9 @@ function buildExpanseScene(
   // Pointer-lock FPS controller (yaw/pitch + WASD) with height-field walking.
   let yaw = 180; // face north (+Z)
   let pitch = 0;
+  const controls = { enabled: true };
   const onMouseMove = (e: pc.MouseEvent): void => {
-    if (!pc.Mouse.isPointerLocked()) return;
+    if (!pc.Mouse.isPointerLocked() || !controls.enabled) return;
     yaw -= e.dx * LOOK_SENS;
     pitch = Math.max(-89, Math.min(89, pitch - e.dy * LOOK_SENS));
   };
@@ -104,6 +105,7 @@ function buildExpanseScene(
 
   let floorY = 0;
   const onUpdate = (dt: number): void => {
+    if (!controls.enabled) return;
     camera.setEulerAngles(pitch, yaw, 0);
     const kb = app.keyboard;
     if (kb && pc.Mouse.isPointerLocked()) {
@@ -139,6 +141,7 @@ function buildExpanseScene(
   return {
     app,
     camera,
+    controls,
     isPickable: (name) => name.startsWith("landmark-"),
     pickEvent: "landmark_picked",
     cameraType: "free",

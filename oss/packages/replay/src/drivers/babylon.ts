@@ -15,7 +15,7 @@ import {
 } from "../session.js";
 import type { ReplayDriver } from "../types.js";
 import { createFrameReader } from "../worldFrame.js";
-import { takeBabylonCamera, viewCamera } from "./babylonCamera.js";
+import { takeBabylonCamera, takenCameras, viewCamera } from "./babylonCamera.js";
 import { notifyHost, type ReplayCallbackOptions } from "./callbacks.js";
 
 export { loadSceneBackdrop } from "./babylonBackdrop.js";
@@ -220,11 +220,13 @@ export async function replaySession(options: BabylonReplaySessionOptions): Promi
     );
   }
   const projector = options.overlay && createBabylonProjector({ scene, camera });
-  const giveBack = camera && takeBabylonCamera(camera);
-  return createReplaySession({
+  const taken = camera && takeBabylonCamera(camera);
+  const session = await createReplaySession({
     ...rest,
     onError,
     projector,
-    driver: { ...createBabylonReplayDriver({ ...rest, scene, camera }), dispose: giveBack },
+    driver: { ...createBabylonReplayDriver({ ...rest, scene, camera }), dispose: taken?.giveBack },
   });
+  if (taken) takenCameras.set(session, taken);
+  return session;
 }

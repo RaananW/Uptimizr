@@ -54,6 +54,10 @@ export type CollectorSourceOptions = CollectorAuth & {
   transport?: LiveTransport;
   /** Override the global `fetch`, e.g. to send cookies cross-origin. */
   fetchImpl?: typeof fetch;
+  /**
+   * Called when `backfill()` skips a stored event that isn't valid, with the number skipped so far.
+   */
+  onMalformedLine?: (count: number) => void;
 };
 
 /** Where a replay gets its events: the recorded part and, for a live session, the rest. */

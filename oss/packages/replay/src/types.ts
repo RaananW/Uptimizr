@@ -61,6 +61,8 @@ export interface ReplayEventMap {
   progress: (elapsedMs: number, durationMs: number) => void;
   /** Playback reached the end. A live session completes after its `session_end`. */
   complete: () => void;
+  /** Playback started or stopped, also at the end of the session. */
+  playing: (isPlaying: boolean) => void;
   /** The mode changed. */
   mode: (mode: ReplayMode) => void;
   /** `append()` added events: only the new ones, in time order. */
@@ -91,6 +93,14 @@ export interface ReplayController extends ReplayHandle {
   end(): void;
   /** Listen to a player event. Returns a function that stops listening. */
   on<K extends keyof ReplayEventMap>(type: K, cb: ReplayEventMap[K]): () => void;
+}
+
+/** The events behind a {@link ReplayController}, for example to mark them on a timeline. */
+export interface ReplayTimeline {
+  /** The events held so far, as they were recorded, in time order. `append()` adds to this array. */
+  readonly events: readonly AnyEvent[];
+  /** Time zero, as a `ts`: an event plays at `event.ts - startTs`. `0` until there are events. */
+  readonly startTs: number;
 }
 
 /**

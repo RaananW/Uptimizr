@@ -22,11 +22,15 @@ import {
   type ObservableVec3,
 } from "@babylonjs/lite";
 import type { AnyEvent } from "@uptimizr/schema";
+import * as pc from "playcanvas";
+// @ts-expect-error the scripts of the engine have no types
+import { CameraControls } from "playcanvas/scripts/esm/camera-controls.mjs";
 import { PerspectiveCamera, Scene as ThreeScene, Vector3 as ThreeVector3 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replaySession as replayInBabylon } from "../drivers/babylon.js";
 import { replaySession as replayInLite } from "../drivers/babylon-lite.js";
+import { replaySession as replayInPlayCanvas } from "../drivers/playcanvas.js";
 import { replaySession as replayInThree } from "../drivers/three.js";
 import type { ReplaySession } from "../session.js";
 import type { ReplaySource } from "../source/types.js";
@@ -74,6 +78,8 @@ const withoutTarget = { ...view, target: undefined } as AnyEvent;
 function normalize(v: number[]): number[] {
   return v.map((n) => n / Math.hypot(...v));
 }
+/** In the frame of three.js and PlayCanvas. */
+const rightHanded = ([x, y, z]: number[]): number[] => [x!, y!, -z!];
 /** Turned around the y-axis, clockwise from above in a left-handed world. */
 function rotateY([x, y, z]: Vec3, angle: number): Vec3 {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
@@ -88,6 +94,7 @@ function makeCanvas(): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   Object.defineProperty(canvas, "clientWidth", { value: WIDTH });
   Object.defineProperty(canvas, "clientHeight", { value: HEIGHT });
+  canvas.setPointerCapture = canvas.releasePointerCapture = () => {}; // missing in jsdom
   document.body.append(canvas);
   return canvas;
 }
@@ -348,8 +355,7 @@ describe("Babylon.js", () => {
 describe("Babylon Lite", () => {
   function setup() {
     const canvas = makeCanvas();
-    const pointerCapture = { setPointerCapture: () => {}, releasePointerCapture: () => {} };
-    Object.assign(canvas, { width: WIDTH, height: HEIGHT, ...pointerCapture });
+    Object.assign(canvas, { width: WIDTH, height: HEIGHT });
     const engine = Object.assign(createNullEngine(), { canvas });
     const scene = createSceneContext(engine, { defaultRenderTask: false });
     const orbit = () => createArcRotateCamera(1, 1.2, 10, { x: 1, y: 2, z: 3 });
@@ -539,7 +545,6 @@ describe("three.js", () => {
   }
   const direction = (camera: PerspectiveCamera): number[] =>
     camera.getWorldDirection(new ThreeVector3()).toArray();
-  const inThree = ([x, y, z]: number[]): number[] => [x!, y!, -z!];
 
   it("takes camera and orbit controls over and gives them back as they were", async () => {
     const { scene, camera, controls, renderer, frames, look } = setup();
@@ -559,8 +564,8 @@ describe("three.js", () => {
     expect(controls.enabled).toBe(false);
     await vi.advanceTimersByTimeAsync(20);
     frames(3);
-    expectNear(camera.position.toArray(), inThree(EYE));
-    expectNear(direction(camera), inThree((view as never)["direction"]));
+    expectNear(camera.position.toArray(), rightHanded(EYE));
+    expectNear(direction(camera), rightHanded((view as never)["direction"]));
     expect(camera.fov).toBeCloseTo((FOV * 180) / Math.PI);
     expectNear(marks.at(-1)!, [WIDTH / 2, HEIGHT / 2]);
 
@@ -587,5 +592,242 @@ describe("three.js", () => {
     expect(controls.update).not.toBe(update);
     await expect(loading).rejects.toThrow("refused");
     expect(controls.update).toBe(update);
+  });
+});
+
+describe("PlayCanvas", () => {
+  function setup() {
+    const canvas = makeCanvas();
+    navigator.getGamepads ??= () => []; // missing in jsdom
+    vi.stubGlobal("pc", pc); // for `orbit-camera.js`
+    cleanups.push(() => vi.unstubAllGlobals());
+    const app = new pc.AppBase(canvas);
+    const options = new pc.AppOptions();
+    options.graphicsDevice = new pc.NullGraphicsDevice(canvas);
+    options.componentSystems = [pc.CameraComponentSystem, pc.ScriptComponentSystem];
+    options.resourceHandlers = [];
+    options.mouse = new pc.Mouse(canvas);
+    app.init(options);
+    app.setCanvasResolution(pc.RESOLUTION_FIXED, WIDTH, HEIGHT);
+    const rig = new pc.Entity("rig");
+    app.root.addChild(rig);
+    const camera = new pc.Entity("camera");
+    rig.addChild(camera);
+    camera.addComponent("camera", { fov: 50 });
+    camera.addComponent("script");
+    camera.setPosition(0, 3, 12);
+    camera.lookAt(0, 0, 0);
+    app.start();
+    cleanups.push(() => app.destroy());
+
+    /** Runs the app's own loop, at 60 frames per second. */
+    const frames = (n: number) => vi.advanceTimersByTimeAsync(n * 16);
+    const look = () => [
+      ...camera.getLocalPosition().toArray(),
+      ...camera.getLocalRotation().toArray(),
+      camera.camera!.fov,
+      camera.camera!.orthoHeight,
+    ];
+    /** What was on the canvas in each frame since it was last called: position and direction. */
+    const seen: number[][] = [];
+    app.on("postrender", () =>
+      seen.push([...camera.getPosition().toArray(), ...camera.forward.toArray()]),
+    );
+    const rendered = (): number[][] => seen.splice(0);
+    const drag = async () => {
+      const at = (type: string, x: number, buttons: number) => {
+        const init = { bubbles: true, clientX: x, clientY: 200, screenX: x, screenY: 200, buttons };
+        canvas.dispatchEvent(new MouseEvent(`mouse${type}`, init));
+        canvas.dispatchEvent(
+          new PointerEvent(`pointer${type}`, { ...init, pointerId: 1, pointerType: "mouse" }),
+        );
+      };
+      at("down", 400, 1);
+      for (let x = 400; x <= 500; x += 20) {
+        at("move", x, 1);
+        await frames(1);
+      }
+      at("up", 500, 0);
+      canvas.dispatchEvent(new WheelEvent("wheel", { bubbles: true, clientX: 500, deltaY: 100 }));
+    };
+    return { app, rig, camera, script: camera.script!, frames, look, rendered, drag };
+  }
+  const replayed = [
+    ...rightHanded(EYE),
+    ...rightHanded((view as unknown as { direction: number[] }).direction),
+  ];
+
+  /** Adds the engine's own camera scripts, and returns what to pass as `controls`. */
+  const cameraScripts = {
+    "camera-controls.mjs": async ({ script }: ReturnType<typeof setup>) => {
+      const controls = script.create(CameraControls) as pc.Script & { focusPoint: pc.Vec3 };
+      controls.focusPoint = new pc.Vec3(0, 0, 0);
+      return controls;
+    },
+    "orbit-camera.js": async ({ script }: ReturnType<typeof setup>) => {
+      // @ts-expect-error as above
+      await import("playcanvas/scripts/camera/orbit-camera.js");
+      const orbit = script.create("orbitCamera", { attributes: { inertiaFactor: 0.05 } });
+      script.create("orbitCameraInputMouse");
+      Object.assign(orbit!, { distance: 12 });
+      return script; // the component, with both of them
+    },
+  };
+
+  it.each(Object.entries(cameraScripts))(
+    "takes %s over and gives it back as it was",
+    async (_, addScripts) => {
+      const scene = setup();
+      const { app, camera, frames, look, rendered, drag } = scene;
+      const controls = await addScripts(scene);
+      await drag();
+      await frames(120); // the last of its movement
+      const before = look();
+
+      const click = event(0, "pointer_click", { hitPoint: LOOKED_AT, button: 0 });
+      const replay = track(
+        await replayInPlayCanvas({
+          app,
+          camera,
+          controls,
+          source: sourceOf(withoutTarget, click),
+          overlay: { clicks: true },
+        }),
+      );
+      expect(controls.enabled).toBe(false);
+      await frames(2);
+      expectNear(marks.at(-1)!, [WIDTH / 2, HEIGHT / 2]);
+      rendered();
+      await drag();
+      for (const shown of rendered()) expectNear(shown, replayed);
+      expectNear([camera.camera!.fov], [(FOV * 180) / Math.PI]);
+
+      replay.dispose();
+      expect(controls.enabled).toBe(true);
+      expect(look()).toEqual(before);
+      await frames(20); // the drag had no effect on what the script does next
+      expectNear(look(), before);
+      await drag();
+      expect(camera.getLocalPosition().distance(new pc.Vec3(before.slice(0, 3)))).toBeGreaterThan(
+        1,
+      );
+    },
+  );
+
+  it("shows the recorded view from a moving parent, against a script it doesn't know", async () => {
+    const { app, rig, camera, script, frames, look, rendered } = setup();
+    class Sway extends pc.Script {
+      static override scriptName = "sway";
+      override update(): void {
+        this.entity.rotateLocal(0, 5, 0);
+        this.entity.camera!.fov += 1;
+        rig.rotate(0, 3, 1);
+        rig.translate(0.1, 0, 0);
+      }
+    }
+    rig.setLocalScale(2, 2, 2);
+    const before = look();
+    const replay = track(await replayInPlayCanvas({ app, camera, source: sourceOf(view) }));
+    await frames(1);
+    script.create(Sway);
+    rendered();
+    await frames(5);
+    const shown = rendered();
+    expect(shown.length).toBeGreaterThan(3);
+    for (const frame of shown) expectNear(frame, replayed);
+
+    replay.dispose();
+    expect(look()).toEqual(before); // its place on the parent
+    await frames(1);
+    expect(look()).not.toEqual(before);
+  });
+
+  it("drops the movement that an input source collects, but not a key that is released", async () => {
+    const { app, camera, script, frames } = setup();
+    const { canvas } = app.graphicsDevice;
+    class FirstPerson extends pc.Script {
+      static override scriptName = "firstPerson";
+      input = new pc.KeyboardMouseSource();
+      yaw = 0;
+      forward = 0;
+      override initialize(): void {
+        this.input.attach(canvas);
+        this.on("destroy", () => this.input.destroy());
+      }
+      override update(): void {
+        const { key, mouse } = this.input.read();
+        this.yaw += mouse[0]!;
+        this.forward += key[pc.KeyboardMouseSource.keyCode.W!]!;
+      }
+    }
+    const controls = script.create(FirstPerson) as FirstPerson;
+    const press = (type: string) => window.dispatchEvent(new KeyboardEvent(type, { code: "KeyW" }));
+    const pointer = (type: string, screenX: number) =>
+      canvas.dispatchEvent(
+        new PointerEvent(type, { pointerId: 1, pointerType: "mouse", screenX, clientX: screenX }),
+      );
+    press("keydown");
+    pointer("pointerdown", 0);
+    pointer("pointermove", 30);
+    await frames(2);
+    expect(controls).toMatchObject({ yaw: 30, forward: 1 });
+
+    const replay = track(
+      await replayInPlayCanvas({ app, camera, controls, source: sourceOf(view) }),
+    );
+    pointer("pointermove", 90);
+    press("keyup");
+    await frames(2);
+    replay.dispose();
+    await frames(2);
+    expect(controls).toMatchObject({ yaw: 30, forward: 0 });
+  });
+
+  it("leaves controls off that were off, also when the load fails or is aborted", async () => {
+    const { app, camera, frames, look } = setup();
+    await frames(1);
+    const before = look();
+    const on = { enabled: true };
+    const off = { enabled: false };
+    const options = { app, camera, controls: [on, off], overlay: { cursor: true } };
+
+    const loading = replayInPlayCanvas({ ...options, source: failing() });
+    expect([on, off]).toEqual([{ enabled: false }, { enabled: false }]);
+    await expect(loading).rejects.toThrow("refused");
+    expect([on, off]).toEqual([{ enabled: true }, { enabled: false }]);
+
+    const abort = new AbortController();
+    await replayInPlayCanvas({ ...options, source: sourceOf(view), signal: abort.signal });
+    await frames(2);
+    expect(look()).not.toEqual(before);
+    camera.camera!.orthoHeight = 3; // what `orbit-camera.js` does on the wheel, also when it is off
+    abort.abort();
+    expect([on, off]).toEqual([{ enabled: true }, { enabled: false }]);
+    await frames(2);
+    expect(look()).toEqual(before);
+    expect(document.querySelector("[data-uptimizr-overlay]")).toBeNull();
+
+    const onRig = { ...options, camera: camera.parent as pc.Entity };
+    await expect(replayInPlayCanvas({ ...onRig, source: sourceOf(view) })).rejects.toThrow(
+      "no camera component",
+    );
+    expect(on.enabled).toBe(true);
+  });
+
+  it("looks straight down, and can be disposed after the camera is gone", async () => {
+    const { app, camera, script, frames } = setup();
+    const down = { ...view, position: [5, 9, 2], direction: [0, -1, 0], target: undefined };
+    const replay = track(
+      await replayInPlayCanvas({ app, camera, controls: script, source: sourceOf(down as never) }),
+    );
+    await frames(2);
+    expectNear(camera.forward.toArray(), [0, -1, 0]);
+    expectNear(camera.up.toArray(), [0, 0, -1]);
+
+    const onConsole = vi.spyOn(console, "error");
+    camera.destroy();
+    await frames(1);
+    replay.dispose();
+    expect(onConsole).not.toHaveBeenCalled();
   });
 });

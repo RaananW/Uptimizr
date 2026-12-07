@@ -30,6 +30,21 @@ export default tseslint.config(
     },
   },
   {
+    // These end up in the script-tag bundles. esbuild can't shake the `z` object, so a single import of
+    // it adds all of Zod with every translation of its messages, about 350 KB.
+    files: ["oss/packages/{schema,sdk-core,replay}/src/**/*.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "ImportDeclaration[source.value='zod'][importKind!='type'] > :matches(ImportSpecifier[imported.name='z'], ImportDefaultSpecifier)",
+          message: 'Use `import * as z from "zod"`, which can be tree-shaken.',
+        },
+      ],
+    },
+  },
+  {
     // Build/tooling config files run in Node and may read `process.env`.
     files: ["**/*.config.{js,cjs,mjs}"],
     languageOptions: { globals: { process: "readonly" } },

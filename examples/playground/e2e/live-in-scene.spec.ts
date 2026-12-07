@@ -2,15 +2,15 @@ import { chromium, expect, test, type Page } from "@playwright/test";
 
 import type { CameraView, PlaygroundTestControl } from "../src/engine.js";
 import { PLAYGROUND_URL } from "./constants.js";
-import { bootEngine, openControls, readSessionEvents } from "./helpers/capture.js";
+import { bootEngine, matchProject, readSessionEvents } from "./helpers/capture.js";
 
 /**
  * Follow a visitor live in one's own scene, with `replaySession` from
- * `@uptimizr/replay/babylon`, `/three` and `/babylon-lite` (ADR 0058).
+ * `@uptimizr/replay/<engine>` (ADR 0058).
  *
  * One browser visits the playground. A second one opens the same scene with `?follow=<sessionId>`, reads
  * the session with a token for just that session, and must show what the visitor sees, draw their
- * pointer, record nothing itself, and work as before once the replay is stopped.
+ * pointer, record nothing itself, and work as before once the replay is closed.
  */
 
 /** What the visitor does takes about 8 s to show: until the next flush, and then the live delay. */
@@ -97,22 +97,14 @@ function recordRipples(): void {
 const ripples = (page: Page): Promise<number[][]> =>
   page.evaluate(() => (window as unknown as { ripples: number[][] }).ripples);
 
-for (const engine of ["babylon", "three", "babylon-lite"] as const) {
+for (const engine of ["babylon", "three", "playcanvas", "babylon-lite"] as const) {
   test(`[${engine}] a second browser follows a visitor live in its own scene`, async ({
     page: visitor,
     request,
     launchOptions,
-  }, { project }) => {
-    test.skip(
-      (engine === "babylon-lite") !== (project.name === "chromium-webgpu"),
-      "Babylon Lite needs WebGPU, and runs in the Playwright project that has it.",
-    );
+  }) => {
     test.setTimeout(120_000);
-    if (engine === "babylon-lite") {
-      // WebGPU renders in software here, and two pages of the usual size are too slow for CI.
-      test.setTimeout(240_000);
-      await visitor.setViewportSize({ width: 800, height: 600 });
-    }
+    await matchProject(visitor, engine);
     const sessionId = await bootEngine(visitor, engine);
     const home = await settledView(visitor);
 
@@ -166,10 +158,9 @@ for (const engine of ["babylon", "three", "babylon-lite"] as const) {
       await drag(follower);
       expect(distance(await settledView(follower), seen)).toBeLessThan(0.01);
 
-      // Stopping gives the scene back: the view from before, the controls and the capture.
-      await openControls(follower);
+      // Closing it gives the scene back: the view from before, the controls and the capture.
       const stopped = await follower.evaluate(() => Date.now());
-      await follower.locator("#replayStopButton").click();
+      await follower.getByRole("button", { name: "Close replay" }).click();
       await expect(canvas).not.toHaveAttribute("data-replay");
       await expect(follower.locator("canvas[data-uptimizr-overlay]")).toHaveCount(0);
       expect(distance(await view(follower), home)).toBeLessThan(1e-3);

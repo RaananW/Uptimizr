@@ -75,12 +75,8 @@ for (const engineId of CAPTURE_MATRIX_ENGINES) {
       const start = events.find((e) => e.type === "session_start");
       expect(start?.connector?.worldFrame).toBe("canonical");
     }
-    if (engineId !== "playcanvas") {
-      const camera = events.find((e) => e.type === "camera_sample");
-      expect(camera?.aspect, `${engineId} camera_sample carries the aspect ratio`).toBeGreaterThan(
-        0,
-      );
-    }
+    const camera = events.find((e) => e.type === "camera_sample");
+    expect(camera?.aspect, `${engineId} camera_sample carries the aspect ratio`).toBeGreaterThan(0);
 
     // The aggregations the dashboard renders are populated for this session.
     const counts = await request

@@ -319,8 +319,7 @@
 
       /* On-canvas cursor overlay — mirrors the tracked pointer position.
          Color-coded: cyan = moving, amber = button down, with a ring pulse on
-         release. `live` vs `replay` get different hues so you can tell a
-         recorded session apart from your own pointer. */
+         release. */
       #cursor {
         position: fixed;
         top: 0;
@@ -353,16 +352,6 @@
         background: rgba(245, 158, 11, 0.28);
         box-shadow: 0 0 12px rgba(245, 158, 11, 0.7);
       }
-      #cursor.replay {
-        border-color: #a855f7;
-        background: rgba(168, 85, 247, 0.18);
-        box-shadow: 0 0 8px rgba(168, 85, 247, 0.6);
-      }
-      #cursor.replay.down {
-        border-color: #f43f5e;
-        background: rgba(244, 63, 94, 0.3);
-        box-shadow: 0 0 12px rgba(244, 63, 94, 0.7);
-      }
       #cursorPulse {
         position: fixed;
         top: 0;
@@ -388,6 +377,15 @@
           opacity: 0;
           transform: scale(2.6);
         }
+      }
+      #replayControls {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        left: 16px;
+        max-width: 760px;
+        margin: 0 auto;
+        z-index: 9;
       }
       /* "Click to explore" prompt for walkable (pointer-lock) scenes. It covers
          the canvas while unlocked so the lock-engaging click lands here — never
@@ -565,6 +563,16 @@
       <div id="heatmapSection">
         <button id="heatmapButton" type="button">Show 3D heatmap overlay</button>
       </div>
+      <div id="screenHeatmapSection">
+        <label>
+          Heatmap over the scene
+          <select id="screenHeatmap">
+            <option value="">Off</option>
+            <option value="clicks">Clicks</option>
+            <option value="pointer">Pointer positions (for a fixed camera)</option>
+          </select>
+        </label>
+      </div>
       <div id="proxySection">
         <button id="registerProxyButton" type="button" class="secondary">
           Register scene proxy
@@ -585,7 +593,6 @@
           <input id="replayLive" type="checkbox" /> Follow it if it is live
         </label>
         <button id="replayButton" type="button" class="secondary">Replay session</button>
-        <button id="replayStopButton" type="button" class="secondary" hidden>Stop replay</button>
       </div>
 
       <div id="backdropSection">

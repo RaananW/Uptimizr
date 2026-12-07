@@ -1,7 +1,7 @@
 {
   "name": "@uptimizr/heatmap",
   "version": "1.0.4",
-  "description": "Framework-agnostic 3D heatmap overlay core + Babylon adapter. Draws a world-space (voxel) heatmap into the developer's own scene (Tier 0 overlay, ADR 0010).",
+  "description": "Heatmaps on the developer's own 3D scene: clicks as 2D heat over the canvas of any engine with an @uptimizr/overlay projector, and world-space voxels and gaze domes inside a Babylon scene.",
   "keywords": [
     "uptimizr",
     "analytics",
@@ -40,6 +40,10 @@
     "./babylon-lite": {
       "types": "./dist/drivers/babylon-lite.d.ts",
       "import": "./dist/drivers/babylon-lite.js"
+    },
+    "./screen": {
+      "types": "./dist/screen.d.ts",
+      "import": "./dist/screen.js"
     }
   },
   "files": [
@@ -58,6 +62,9 @@
     "lint": "eslint .",
     "clean": "rimraf dist"
   },
+  "dependencies": {
+    "@uptimizr/overlay": "workspace:*"
+  },
   "peerDependencies": {
     "@babylonjs/core": "^7.0.0 || ^8.0.0 || ^9.0.0",
     "@babylonjs/lite": "^1.0.1"
@@ -74,6 +81,7 @@
     "@babylonjs/core": "^9.38.0",
     "@babylonjs/lite": "^1.42.0",
     "esbuild": "^0.28.2",
+    "jsdom": "^31.0.1",
     "vitest": "^5.1.2"
   }
 }

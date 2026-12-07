@@ -14,17 +14,18 @@ live behind subpaths. A replay driver only reads/writes the scene — it **never
 
 ```bash
 pnpm add @uptimizr/replay
-# @babylonjs/core is an optional peer dependency — only for the Babylon driver.
+# The engines are optional peer dependencies. You need only the one you replay in.
 ```
 
 ## Canonical usage
 
-For Babylon.js, three.js and Babylon Lite, `replaySession` loads, plays, follows and draws (ADR 0058). Prefer it
-over wiring a source, a driver and a player by hand.
+`replaySession` loads, plays, follows and draws (ADR 0058). Every engine we have a driver for has one. Prefer it over
+wiring a source, a driver and a player by hand.
 
 ```ts
 import { replaySession } from "@uptimizr/replay/babylon"; // or /babylon-lite
-// three: /three, plus camera, renderer, controls
+// three.js: /three, plus camera, renderer, controls
+// PlayCanvas: /playcanvas, with app in place of scene, plus camera (the entity), controls
 
 const replay = await replaySession({
   scene,
@@ -40,17 +41,42 @@ replay.dispose();
 - It starts playing by itself and returns a `ReplaySession`: the `ReplayController` controls plus `status`
   and `dispose()`. `source` takes the options of `createCollectorSource` or any `ReplaySource`.
 - It holds the camera and its controls from the call until `dispose()`, then restores them and the view.
-  In three.js that needs the host's `controls`. In Babylon Lite the camera must be an `ArcRotateCamera` or a
-  `FreeCamera`; any other stays still, with a warning.
+  In three.js and PlayCanvas that needs the host's `controls`. In Babylon Lite the camera must be an
+  `ArcRotateCamera` or a `FreeCamera`; any other stays still, with a warning.
 - `onError` means that following failed. A recorded `runtime_error` arrives in `onEvent`.
 - Dispose a session before starting another in the same scene.
 - Pass `signal` when the host can go away during the load, e.g. from a React effect.
 
-Other engines use `createReplaySession({ driver, projector?, … })` from the root entry, which `replaySession`
+An engine of your own uses `createReplaySession({ driver, projector?, … })` from the root entry, which `replaySession`
 wraps. It disposes the driver and the projector, so create both for this one session.
 
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
+
+## Playback controls
+
+```ts
+import { createReplayControls } from "@uptimizr/replay/controls";
+
+const bar = createReplayControls(replay); // a ReplaySession or a ReplayPlayer
+document.body.append(bar);
+replay.on("dispose", () => bar.remove());
+```
+
+- Importing registers nothing. `createReplayControls()` and `defineReplayControls()` do; both can be repeated.
+- The close button dispatches a cancelable `close` event, then disposes the session.
+- Prefer it over hand-written buttons. If you need your own, use `events`, `startTs` and the `playing`,
+  `progress`, `mode` and `append` events.
+
+## Script tag
+
+`src/global.ts` builds `dist/uptimizr-replay.global.js` (`window.UptimizrReplay`), for Babylon.js pages without
+a bundler. `replayInScene(options)` runs `replaySession` with the `source` options at the top level, plus
+`onProgress`, `onComplete`, `debug` and `backdropUrl`. Two things differ from `replaySession`:
+
+- The host can move the camera whenever nothing plays (paused, stopped, completed), because older callers never
+  call `dispose()`. `dispose()` still restores the view, and removes the overlay and the backdrop.
+- `onError` gets recorded `runtime_error`s. A failure to follow is `onStatus("idle")` plus `console.error`.
 
 ## Driver and player
 
@@ -125,7 +151,7 @@ animations, so a backdrop can't take over the host's view.
   (ADR 0058 §3).
 - A callback may use the player's controls: after each `apply()`, a step checks whether it has been replaced.
 - Plain drivers must not touch the host's camera controls. Only `replaySession` takes them
-  (`src/drivers/{babylon,three,babylonLite}Camera.ts`), and everything it takes it gives back.
+  (`src/drivers/*Camera.ts`), and everything it takes it gives back.
 - Babylon Lite controls can't be detached from outside, so `babylonLiteCamera.ts` makes the camera ignore
   writes instead. Write to a taken camera only inside `move()`.
 - Drivers and the session read events through `createFrameReader()`, which converts the sessions that old
@@ -137,7 +163,14 @@ animations, so a backdrop can't take over the host's view.
   and a hit point exists.
 - The root entry imports `@uptimizr/overlay`, so keep module side effects out: importing only
   `ReplayPlayer` must not pull it into a bundle.
-- Keep `ReplayHandle` as it is; new player members go on `ReplayController`.
+- Keep `ReplayHandle` and `ReplayController` as they are, because others implement them. `ReplayTimeline` has
+  the events, and what only a session can do goes on `ReplaySession`.
+- The controls (`src/controls`) render once per animation frame and never read layout there. They build their DOM
+  without `innerHTML` or `style` attributes, which a strict CSP or Trusted Types block, and must stay
+  importable on a server.
+- The global build runs on the page's own Babylon.js and bundles a second copy of its vectors. Never use
+  `instanceof` on a host object or read state from a bundled Babylon module. Import Zod as
+  `import * as z from "zod"`: `{ z }` adds 350 KB to the bundle.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
 - Never put a key or token in an error message, or a session-scoped token in a URL.

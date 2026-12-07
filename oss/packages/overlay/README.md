@@ -8,19 +8,20 @@ npm install @uptimizr/overlay
 ```
 
 The [guide](https://www.uptimizr.com/docs/guides/screen-overlay/) has the same material with more
-explanation.
+explanation. For a heatmap of what visitors clicked, use `showScreenHeatmap` from
+`@uptimizr/heatmap/screen`, which loads the data and draws it with this package.
 
 The core knows no engine. A small **projector** connects it to one:
 
 | Engine       | Import                           |
 | ------------ | -------------------------------- |
 | Babylon.js   | `@uptimizr/overlay/babylon`      |
-| three.js     | `@uptimizr/overlay/three`        |
 | Babylon Lite | `@uptimizr/overlay/babylon-lite` |
+| three.js     | `@uptimizr/overlay/three`        |
+| PlayCanvas   | `@uptimizr/overlay/playcanvas`   |
 
-`@babylonjs/core`, `three` and `@babylonjs/lite` are optional peer dependencies, and the package has no
-other dependencies. The projectors only read your scene. The one for Babylon Lite imports four small functions
-of the engine, the others import no engine code.
+The engines are optional peer dependencies, and the package has no other dependencies. The projectors only read
+your scene. The one for Babylon Lite imports four small functions of the engine, the others import no engine code.
 
 ## Usage
 
@@ -46,15 +47,16 @@ projector.dispose(); // you created it, so you dispose it
 
 With Babylon.js, use `createBabylonProjector({ scene })`, and with Babylon Lite
 `createBabylonLiteProjector({ scene })`. They follow the camera the scene renders with; pass `camera` to pin
-one.
+one. With PlayCanvas, use `createPlayCanvasProjector({ app, camera })`, where `camera` is the entity with the
+camera component.
 
 ## Points
 
 A layer takes either kind of point, in the form Uptimizr events carry them:
 
 - `[x, y, z]`: a world point in the **canonical** frame (left-handed, y-up), like `hitPoint`. The
-  projector converts it for a right-handed engine. To mark a position you read from a three.js object,
-  negate its `z` first.
+  projector converts it for a right-handed engine. To mark a position you read from a three.js object or a
+  PlayCanvas entity, negate its `z` first.
 - `[x, y]`: a place on the canvas from 0 to 1, with the origin at the top left, like `screen`. It does
   not move with the camera.
 
@@ -73,7 +75,7 @@ scene, so geometry does not hide them.
 Heat is colored relative to the hottest spot in view, so colors shift as the camera moves. Set `max`
 to the summed weight that should get the hottest color to keep them fixed. Every point is projected
 again when the view changes: about 1 ms per 1,000 points on a desktop computer, and nothing while the
-view is still.
+view is still. Heat with only canvas positions isn't rebuilt when the camera moves.
 
 For your own drawing, implement `OverlayLayer`. `draw(ctx, projector, nowMs)` works in CSS pixels, and
 `isDirty(nowMs)` returns `true` while the layer must be drawn again although the view is still.

@@ -1,6 +1,6 @@
 # Session replay improvement plan
 
-- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done except for R8
+- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done
 - **Scope:** `@uptimizr/replay`, new `@uptimizr/overlay`, `@uptimizr/heatmap`, `@uptimizr/react`,
   `@uptimizr/sdk-core`, collector-server, docs
 - **Decision record:** [ADR 0058](../adr/0058-in-scene-live-replay.md)
@@ -247,6 +247,17 @@ export interface BabylonLiteReplaySessionOptions
   camera?: Camera; // default: scene.camera
 }
 
+// @uptimizr/replay/playcanvas (R11)
+export interface PlayCanvasReplaySessionOptions
+  extends
+    Omit<ReplaySessionOptions, "driver" | "projector">,
+    Omit<PlayCanvasReplayDriverOptions, "onError"> {
+  // nodes?, onEvent?, …
+  app: AppBase;
+  camera: Entity;
+  controls?: PlayCanvasReplayControls | readonly PlayCanvasReplayControls[]; // { enabled: boolean }
+}
+
 // All
 export function replaySession(options): Promise<ReplaySession>;
 
@@ -276,6 +287,67 @@ export interface ReplayCallbackOptions {}
   until it is given back.
 - **Babylon Lite cameras:** `ArcRotateCamera` and `FreeCamera`. Others, such as `GeospatialCamera`, have no
   position that could be set. They stay still, with one warning, and everything else plays.
+
+### Playback controls (R12)
+
+```ts
+// @uptimizr/replay/controls
+export function defineReplayControls(): void; // registers <uptimizr-replay-controls>
+export function createReplayControls(session?: ReplayController): ReplayControlsElement;
+
+// The element
+session: ReplayController | null; // null: hidden
+// event "close", cancelable: then the session is disposed (a bare player is stopped)
+
+// Added for it. ReplayPlayer and ReplaySession implement ReplayTimeline
+export interface ReplayTimeline {
+  readonly events: readonly AnyEvent[]; // grows with append()
+  readonly startTs: number; // time zero
+}
+// ReplayEventMap
+playing: (isPlaying: boolean) => void;
+// ReplaySession
+readonly isDisposed: boolean;
+on("dispose", () => void): () => void; // the last callback
+```
+
+- **Registration is a function call.** With `sideEffects: false` a bundler drops an import that only registers.
+- **`ReplayTimeline` is its own interface,** so code that implements `ReplayController` still compiles.
+- **The slider under the timeline keeps its value during playback while it has the keyboard focus,** because
+  screen readers speak every change.
+- **The global build** exports both functions.
+
+### Script tag (R8)
+
+```ts
+// window.UptimizrReplay
+type ReplayInSceneOptions = CollectorSourceOptions & // endpoint, sessionId, apiKey | getToken | getHeaders, …
+  Omit<BabylonReplaySessionOptions, "source" | "onError"> & {
+    onError?; // a recorded runtime_error, as before
+    onProgress?;
+    onComplete?;
+    debug?;
+    backdropUrl?;
+    backdropPluginExtension?;
+    loadBackdrop?;
+  };
+export function replayInScene(options: ReplayInSceneOptions): Promise<ReplaySession>;
+
+// Added to CollectorSourceOptions, for the warning about skipped events
+onMalformedLine?: (count: number) => void;
+```
+
+- **The host moves the camera whenever nothing plays:** paused, stopped and completed. Existing callers never
+  call `dispose()`, and their page must stay usable. The view stays where playback left it, as before. `play()`
+  and `goLive()` take the camera again, and `dispose()` restores the view from before the replay.
+- **A failure to follow** is `onStatus("idle")` and `console.error`, because `onError` was taken.
+- **The backdrop loads at the end of the backfill,** so after the session and before playback. `dispose()`, an
+  abort and a failed load remove it.
+- **Following starts one task after the session is returned,** so that `onComplete` isn't missed and can use the
+  session, also when the session is already over.
+- **Bundle size:** 549 KB before (118 KB gzipped), 231 KB after (68 KB), with the playback controls. All of Zod's translations were in it,
+  because esbuild can't shake `import { z }`. The connector bundles had the same problem and shrank from about
+  500 KB to 150 KB. An ESLint rule keeps it that way.
 
 ### Overlay (R5)
 
@@ -307,13 +379,44 @@ export interface ScreenOverlay {
 }
 
 export function createScreenOverlay(projector: SceneProjector): ScreenOverlay;
-// Engine projectors at subpaths: @uptimizr/overlay/{babylon,three,babylon-lite}, later playcanvas
+// Engine projectors at subpaths: @uptimizr/overlay/{babylon,three,babylon-lite,playcanvas}
 ```
 
 - **Babylon Lite has only `onBeforeRender` (R10),** which runs before the camera controls and can't be removed.
   A scene gets one callback for good, shared by all projectors. It calls them from a microtask, which runs when
   the frame has been submitted. `runFrameInterpolation` can be removed, but needs Lite 1.9, and the peer range
   starts at 1.0.1.
+
+### Screen heatmap (R13)
+
+```ts
+// @uptimizr/heatmap/screen
+export interface FetchScreenHeatmapOptions {
+  endpoint: string;
+  apiKey: string;
+  kind?: "clicks" | "pointer"; // default "clicks"
+  sceneId?: string; // and sessionId, source, since, until
+  cellSize?: number; // clicks, default 0.5
+  bins?: number; // pointer, default 100
+  fetchImpl?: typeof fetch;
+}
+export interface ShowScreenHeatmapOptions extends FetchScreenHeatmapOptions {
+  projector: SceneProjector; // disposed by the heatmap
+  style?: ScreenHeatmapStyle; // radius, opacity, max, colorRamp
+  onWarning?: (message: string) => void; // default console.warn
+}
+
+export function fetchScreenHeatmap(options): Promise<ScreenHeatmapData>; // { points, truncated? }
+export function showScreenHeatmap(options): Promise<ScreenHeatmapHandle>; // render, clear, setVisible, dispose
+```
+
+- **Ownership:** as in `createReplaySession`, the projector is disposed with the heatmap and when loading fails.
+- **No merging:** the click-rays endpoint returns at most 1,000 rows, about 1 ms per frame, so `heatPoints`
+  stays in replay. Heat made only of canvas positions isn't rebuilt when the camera moves.
+- **The 1,000 rows are per viewpoint and clicked spot,** so a busy scene with a free camera exceeds them soon.
+  The heatmap asks for the maximum and warns when it gets that many. Grouping by clicked spot alone
+  would need a new query in the collector.
+- **Aspect ratio:** pointer bins carry none, so they are stretched over the canvas, and the docs say so.
 
 ### Capture pause (R4)
 
@@ -411,15 +514,8 @@ Found while building `replaySession` (R7), for the streams after it:
 - **R12:** the controls can be used from any callback. A session that reaches its end keeps the camera until
   `dispose()`, so the element needs a way to close the replay.
 - **Cameras with a moving parent.** The drivers write the recorded world position to the camera's local
-  `position`, so a camera parented to a vehicle, for example, is replayed in the wrong place. On Babylon Lite
-  this is solved (R10).
-
-Found while building Babylon Lite (R10):
-
-- **No aspect ratio from Babylon Lite.** As with three.js, the connector didn't record `camera_sample.aspect`.
-  Fixed there. `@uptimizr/playcanvas` doesn't record it either (R11).
-- **Right-handed builds of Babylon Lite** (bundler condition `babylon-lite-rh`) aren't supported by the
-  connector, which always reports and reads a left-handed scene.
+  `position`, so a camera parented to a vehicle, for example, is replayed in the wrong place. Solved on
+  Babylon Lite (R10) and PlayCanvas (R11).
 
 ### Step 4: the rest (four parallel PRs)
 
@@ -429,6 +525,24 @@ Found while building Babylon Lite (R10):
 | **R11** | PlayCanvas        | R7         | Projector (`camera.worldToScreen`, `frameend`), driver, `replaySession` and playground engine.                                                                                                                                                                               |
 | **R12** | Playback controls | R1, R7     | Framework-free `<uptimizr-replay-controls>` at `@uptimizr/replay/controls`: play/pause, speed, scrubber, event marks by type, **● LIVE** while `canFollow`. Light and dark through CSS custom properties. Docs page `guides/replay/controls.mdx`.                            |
 | **R13** | Screen heatmap    | R7         | `showScreenHeatmap` at `@uptimizr/heatmap/screen`: click hit points from `/api/v1/heatmaps/click-rays`, projected each frame, and `/api/v1/heatmaps/pointer` bins, documented as fixed-camera only. The color ramp moves to overlay and heatmap re-exports it. Own E2E spec. |
+
+Found while building Babylon Lite (R10):
+
+- **No aspect ratio from Babylon Lite.** As with three.js, the connector didn't record `camera_sample.aspect`.
+  Fixed there.
+- **Right-handed builds of Babylon Lite** (bundler condition `babylon-lite-rh`) aren't supported by the
+  connector, which always reports and reads a left-handed scene.
+
+Decided while building PlayCanvas (R11):
+
+- **The projector** follows `postrender`, because `frameend` also comes when nothing was rendered. It builds its
+  own view matrix: `camera.worldToScreen` applies the scale of the camera's parents, which the renderer ignores.
+- **`controls`** are passed by the host, as in three.js. PlayCanvas cameras are moved by scripts, and turning off
+  all scripts of the camera entity would also turn off its post effects.
+- **Their numbers and vectors are restored too.** The input listeners of `orbit-camera.js` move its target while
+  the script is off, so the view would jump after the replay.
+- **The recorded view is applied again before each render,** so a camera with a moving parent is right.
+- **`@uptimizr/playcanvas` didn't record `camera_sample.aspect` either.** Fixed in the connector.
 
 ### Step 5: wrap-up
 

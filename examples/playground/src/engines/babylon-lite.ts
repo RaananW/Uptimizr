@@ -29,6 +29,7 @@ import type { ArcRotateCamera, EngineContext, Mesh, SceneContext } from "@babylo
 import { createClickGuard } from "@uptimizr/sdk-core";
 import { createScenePicker, scanSceneProxy, trackSceneAsync } from "@uptimizr/babylon-lite";
 import { showWorldHeatmap } from "@uptimizr/heatmap/babylon-lite";
+import { createBabylonLiteProjector } from "@uptimizr/overlay/babylon-lite";
 
 import {
   BOX_COLORS,
@@ -181,6 +182,7 @@ async function mount(ctx: EngineMountContext): Promise<EngineInstance> {
       };
     },
     replaySession: (request) => replaySession({ ...request, scene, camera }),
+    createProjector: () => createBabylonLiteProjector({ scene, camera }),
     async showHeatmap(sceneId) {
       return showWorldHeatmap({
         scene,

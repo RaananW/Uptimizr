@@ -1187,16 +1187,17 @@ npm install @uptimizr/replay
 
 #### In one call (`replaySession`)
 
-For Babylon.js, three.js and Babylon Lite. It loads a session, plays it, and follows it while it is live (ADR 0058):
+For Babylon.js, Babylon Lite, three.js and PlayCanvas. It loads a session, plays it, and follows it while it is live
+(ADR 0058):
 
 ```ts
-import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /babylon-lite
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon, /babylon-lite, /playcanvas
 
 const replay = await replaySession({
-  scene,
+  scene, // PlayCanvas: `app` instead
   camera, // Babylon.js and Babylon Lite: optional, the default is the camera the scene renders with
   renderer, // three.js only
-  controls, // three.js only: your OrbitControls or similar, if any
+  controls, // three.js: your OrbitControls or similar. PlayCanvas: the script(s) that move the camera
   source: { endpoint, sessionId, getToken }, // your backend mints a token for this session
   live: "auto", // follow it if it is live now; true: always; false (default): play what is stored
   client, // your app's own client, paused until dispose()
@@ -1214,20 +1215,46 @@ replay.dispose(); // the scene is as it was before
 
 - **The camera belongs to the replay until `dispose()`.** In Babylon.js its controls, behaviors and
   locked target are off. In three.js the `controls` you pass are off, and their `update()` does nothing.
-  In Babylon Lite the camera ignores its controls and your code, and has no parent meanwhile. That works with an
-  `ArcRotateCamera` and a `FreeCamera`; other cameras stay still, with a warning.
+  In PlayCanvas the `controls` are off: one or more scripts, or an object of your own with an `enabled` flag.
+  In Babylon Lite the camera ignores its controls and your code. That works with an `ArcRotateCamera` and a
+  `FreeCamera`; other cameras stay still, with a warning.
   `dispose()` restores them and the view your user had, including the field of view.
 - **Your own code** must not move the camera meanwhile, and must keep rendering. If you render on demand,
-  use `replay.on("progress", render)`. The camera must not have a parent that moves.
-  Babylon Lite takes care of both the camera's movement and its parent. Actors passed
-  in `nodes` stay where the replay left them.
+  use `replay.on("progress", render)`. In Babylon.js and three.js the camera must not have a parent that
+  moves. Actors passed in `nodes` stay where the replay left them.
 - **`onError`** means that following failed for good, as in `createReplaySession`. An error that was recorded
   in the session is a `runtime_error` in `onEvent`.
 - **Right-handed Babylon.js scenes** work, also with sessions that a connector recorded before it converted
   their coordinates.
 - All other options are those of
   [`createReplaySession`](#load-play-and-follow-in-any-engine-createreplaysession), which does the same for
-  other engines.
+  an engine of your own.
+
+#### Playback controls (`<uptimizr-replay-controls>`)
+
+A control bar for a replay, as a custom element without dependencies:
+
+```ts
+import { createReplayControls } from "@uptimizr/replay/controls";
+
+const bar = createReplayControls(replay); // a ReplaySession or a ReplayPlayer
+document.body.append(bar);
+
+replay.on("dispose", () => bar.remove()); // whoever ended the replay
+bar.addEventListener("close", (event) => event.preventDefault()); // optional: you dispose it yourself
+```
+
+- **It has** play and pause, speed, a timeline with marks for interactions, custom events, scene changes and
+  errors, and **LIVE** while the session can still grow. The close button calls `replay.dispose()`.
+- **In markup,** call `defineReplayControls()` once and set the element's `session` property. It is hidden
+  without a session.
+- **Input stays in the bar,** so using it doesn't orbit the scene. It works with the keyboard.
+- **Light and dark** follow `color-scheme`. Colors are the `--uptimizr-replay-*` custom properties, and
+  `::part()` reaches the rest.
+- **For controls of your own,** a session and a player have `events` and `startTs` (an event plays at
+  `event.ts - startTs`), and report `playing`. A session also has `isDisposed` and reports `dispose`.
+
+The [controls guide](https://www.uptimizr.com/docs/guides/replay/controls/) lists the keys, marks and styles.
 
 #### A driver and a player
 
@@ -1248,15 +1275,14 @@ const driver = createBabylonReplayDriver({
 const player = new ReplayPlayer(events, driver, { speed: 1 });
 player.play();
 // player.pause(); player.seek(ms); player.stop(); player.setSpeed(2);
-// player.on("progress" | "complete" | "mode" | "append", callback) returns an unsubscribe function
+// player.on("progress" | "playing" | "complete" | "mode" | "append", callback) returns an unsubscribe function
 ```
 
 A driver on its own leaves your camera controls and your client alone. You can use the player's controls in
 any callback. `pause()` stops the playback at the event that called it, but doesn't cut a seek short.
 
-The Babylon.js, three.js and Babylon Lite drivers call `onEvent`. The positional callbacks `onPointer`,
-`onMeshInteraction`, `onNodeTransform`, `onCustom`, `onInputAction`, `onLifecycle` and `onError` still work
-there, but are deprecated. The PlayCanvas driver has only those.
+Every driver calls `onEvent`. The positional callbacks `onPointer`, `onMeshInteraction`, `onNodeTransform`,
+`onCustom`, `onInputAction`, `onLifecycle` and `onError` still work, but are deprecated.
 
 The player can also follow a session that is **still being recorded** (ADR 0058). Pass `live: true` and
 hand it new events with `append()`:
@@ -1394,28 +1420,43 @@ wireframe proxy boxes with the real model, re-driving the session over it (**Rep
 model** swaps files, **Remove model** restores the boxes). The model stays in the
 browser for that view — nothing is uploaded.
 
-The global build exposes `window.UptimizrReplay`, with a one-call
-`replayInScene` convenience that fetches and plays a session:
+### Option B — `<script>` tag (`replayInScene`)
+
+The global build exposes `window.UptimizrReplay` for Babylon.js pages without a bundler. Its
+`replayInScene` runs [`replaySession`](#in-one-call-replaysession) on the page's own Babylon.js:
 
 ```js
 const r = document.createElement("script");
 r.src = "https://cdn.jsdelivr.net/npm/@uptimizr/replay/dist/uptimizr-replay.global.js";
-r.onload = () => {
-  UptimizrReplay.replayInScene({
+r.onload = async () => {
+  const replay = await UptimizrReplay.replayInScene({
     scene,
     endpoint: "https://collect.example.com",
-    apiKey: "your-project-api-key",
+    apiKey: "your-project-api-key", // in a public page: getToken, a token for this one session
     sessionId: "<copy from the dashboard Sessions table>",
+    live: "auto", // follow the session if it is live right now
+    overlay: { cursor: true, clicks: true },
     backdropUrl: "https://example.com/room.glb", // optional — load a model first
-    debug: true, // log fetch/play progress to the console
+    debug: true, // log each step to the console
   });
 };
 document.head.appendChild(r);
 ```
 
-`pnpm playground` prints this snippet with the endpoint filled in (paste the API key from
+`pnpm playground` prints a snippet like this with the endpoint filled in (paste the API key from
 `VITE_API_KEY` in your `.env`) and serves the bundle at
 `/uptimizr-replay.global.js`.
+
+It takes the options of `replaySession`, with the fields of `source` next to them, and resolves to the same
+`ReplaySession`. The differences:
+
+- **`onError`** is called for a recorded `runtime_error`. When following fails for good, `onStatus` gets
+  `"idle"` and the reason is logged with `console.error`.
+- **`onProgress(elapsedMs, durationMs)` and `onComplete()`** are options, and `debug` logs each step.
+- **The user can move the camera whenever nothing plays:** while the replay is paused, and after it has stopped
+  or completed. The view stays where the replay left it. Only `dispose()` brings back the view from before.
+- **`dispose()`** also removes the backdrop. Call it if you use `overlay` or `client`, and before you replay
+  another session in the same scene.
 
 `backdropUrl` loads a `.glb`/`.gltf` into the scene before replay. To keep the
 global bundle from shipping a second copy of Babylon's `SceneLoader`, it **reuses
@@ -1424,14 +1465,12 @@ the host page's loader**: expose Babylon as `window.BABYLON` (with
 `loadBackdrop` callback. When no loader is found it warns and replays without a
 backdrop.
 
-`replayInScene` starts playback immediately; it does not wait for the scene to be
-"ready", so call it once `scene` exists and has an `activeCamera`. It always logs
-a concise summary and warns about the common "nothing happens" causes — an empty
-session, a session with no `camera_sample` events (camera won't move), or a scene
-with no active camera. Pass `debug: true` for per-step logs (fetch, event counts,
-duration, completion). A `403` from the events endpoint means
-`ENABLE_RAW_SESSION_RETENTION` is off (ADR 0003) or the key lacks `query:raw`; the
-response body says which.
+`replayInScene` starts playback by itself; it does not wait for the scene to be
+"ready", so call it once `scene` exists and has an active camera. It warns about the
+common "nothing happens" causes — an empty session, a session with no
+`camera_sample` events (camera won't move), or a scene with no active camera. A `403`
+from the events endpoint means `ENABLE_RAW_SESSION_RETENTION` is off (ADR 0003) or the
+key lacks `query:raw`; the response body says which.
 
 If a session returns **0 events** (a `200` with an empty array), the most common
 cause is an **API-key / project mismatch**: reads are scoped to the key's project,
@@ -1445,14 +1484,13 @@ pass a driver for yours, and to draw over the scene also a projector from `@upti
 
 ```ts
 import { createReplaySession } from "@uptimizr/replay";
-import { createPlayCanvasReplayDriver } from "@uptimizr/replay/playcanvas";
 
 const replay = await createReplaySession({
-  driver: createPlayCanvasReplayDriver({ camera: cameraEntity }), // or your own { apply, reset, dispose? }
+  driver, // your own { apply, reset, dispose? }, or one of ours without the rest of replaySession
   source: { endpoint, sessionId, getToken }, // or a ReplaySource of your own
   live: "auto",
   client,
-  // projector and overlay: for an engine with a SceneProjector
+  // projector and overlay: to draw over the scene, with your own SceneProjector or one of ours
 });
 
 replay.seek(4_000); // the controls of ReplayPlayer
@@ -1473,7 +1511,7 @@ replay.dispose();
 - **Positions:** clicks, the mesh label and heat use `hitPoint`, so they are right at any aspect ratio. The
   cursor uses `screen`, corrected with the `aspect` of `camera_sample`, and `hitPoint` if that is missing.
 
-These drivers don't turn off your camera controls. Do it before the replay, and undo it after `dispose()`, or
+Our drivers don't turn off your camera controls. Do it before the replay, and undo it after `dispose()`, or
 in the `dispose()` of your own driver.
 
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) has
@@ -1586,17 +1624,55 @@ For a no-bundler page, the package also ships an ESM build
 (`dist/uptimizr-heatmap.babylon.js`) you can import from a
 `<script type="module">` (it expects the host page to provide `@babylonjs/core`).
 
+#### Heatmap over the scene (`@uptimizr/heatmap/screen`)
+
+`showScreenHeatmap` draws soft 2D heat on a transparent canvas over the scene. It works with every engine that
+has a projector in [`@uptimizr/overlay`](#marks-over-the-scene-uptimizroverlay) and adds nothing to the scene:
+
+```ts
+import { fetchScreenHeatmap, showScreenHeatmap } from "@uptimizr/heatmap/screen";
+import { createThreeProjector } from "@uptimizr/overlay/three"; // or the projector of your engine
+
+const options = {
+  endpoint: "https://collect.example.com",
+  apiKey: "your-project-api-key",
+  sceneId: "showroom", // also sessionId, source, since, until
+  cellSize: 0.1, // clicks this close together, in world units, may become one point. Default 0.5
+};
+const heatmap = await showScreenHeatmap({
+  ...options,
+  projector: createThreeProjector({ scene, camera, renderer }), // disposed with the heatmap
+  style: { radius: 24, opacity: 0.75 }, // also max, colorRamp
+});
+
+heatmap.render(await fetchScreenHeatmap(options)); // update it
+heatmap.setVisible(false);
+heatmap.dispose();
+```
+
+- **`kind: "clicks"`** (default) shows the hit points from `GET /api/v1/heatmaps/click-rays`. They are world
+  positions, so the heat stays on the objects while the camera moves.
+- **`kind: "pointer"`** shows the screen positions from `GET /api/v1/heatmaps/pointer` in a grid of `bins` (default 100) per axis. It is **for a fixed camera only**: with any other, one place on the canvas showed something
+  different to each visitor. Positions are stretched over your canvas, so its shape should be close to your
+  visitors'.
+- **Limit:** the click-rays endpoint returns at most 1,000 groups of viewpoint and clicked spot. When it returns
+  that many, `onWarning` (default `console.warn`) is called, and `fetchScreenHeatmap` returns `truncated: true`.
+- Heat is drawn on top of everything, so clicks on the back of an object shine through. Use `showWorldHeatmap`
+  if objects must hide the heat, and in WebXR.
+
 ---
 
 ### Marks over the scene (`@uptimizr/overlay`)
 
 `@uptimizr/overlay` draws dots, ripples, labels and heat on a transparent 2D canvas over a Babylon.js,
-three.js or Babylon Lite scene (ADR 0058). The marks stay on their world position, and the scene isn't changed:
+Babylon Lite, three.js or PlayCanvas scene (ADR 0058). The marks stay on their world position, and the scene isn't
+changed:
 
 ```ts
 import { createRippleLayer, createScreenOverlay } from "@uptimizr/overlay";
 import { createThreeProjector } from "@uptimizr/overlay/three";
-// or createBabylonProjector from /babylon, createBabylonLiteProjector from /babylon-lite
+// or createBabylonProjector from /babylon, createBabylonLiteProjector from /babylon-lite,
+// createPlayCanvasProjector from /playcanvas
 
 const projector = createThreeProjector({ scene, camera, renderer });
 const overlay = createScreenOverlay(projector);

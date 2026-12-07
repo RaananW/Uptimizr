@@ -1,6 +1,6 @@
 ---
 title: Draw marks over a scene
-description: Draw dots, ripples, labels and heat at world positions over a Babylon.js, three.js or Babylon Lite scene with @uptimizr/overlay.
+description: Draw dots, ripples, labels and heat at world positions over a Babylon.js, Babylon Lite, three.js or PlayCanvas scene with @uptimizr/overlay.
 lastUpdated: 2026-12-07
 ---
 
@@ -8,7 +8,10 @@ lastUpdated: 2026-12-07
 while the camera moves, and nothing is added to the scene itself. Use it to show where visitors clicked, or
 to label an object.
 
-For heat made of voxels inside the scene, use [in-scene heatmap overlays](/docs/guides/overlays/).
+To show a heatmap of what your visitors clicked, you don't need to build it from these parts:
+[`showScreenHeatmap`](/docs/guides/overlays/#heatmap-over-the-scene) loads the data and draws it in one call.
+That page also helps you choose between heat over the scene and voxels inside it. Use `createHeatLayer`, below,
+for heat from your own data.
 
 ## Example
 
@@ -56,6 +59,14 @@ const projector = createBabylonLiteProjector({ scene });
 
 Both follow the camera the scene renders with. Pass `camera` to use a specific one.
 
+With PlayCanvas, pass the app and the entity that has the camera component:
+
+```ts
+import { createPlayCanvasProjector } from "@uptimizr/overlay/playcanvas";
+
+const projector = createPlayCanvasProjector({ app, camera: cameraEntity });
+```
+
 ## Positions
 
 | You pass    | It means                                                                              |
@@ -64,7 +75,8 @@ Both follow the camera the scene renders with. Pass `camera` to use a specific o
 | `[x, y]`    | A place on the canvas, from 0 to 1 starting at the top left, as `screen` in an event. |
 
 World positions are **left-handed with Y up**, as all Uptimizr events are. The projector converts them for
-your engine. To mark a position you read from a three.js object, negate its `z` first:
+your engine. To mark a position you read from a three.js object or a PlayCanvas entity, negate its `z` first.
+In three.js:
 
 ```ts
 const p = mesh.getWorldPosition(new THREE.Vector3());

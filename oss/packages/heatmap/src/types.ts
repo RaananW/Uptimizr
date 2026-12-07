@@ -7,6 +7,7 @@
  * voxel counts into normalized, positioned, colored {@link HeatmapInstance}s and
  * hands them to a {@link HeatmapDriver}.
  */
+import type { ColorRamp } from "./colorRamp.js";
 
 /**
  * One populated voxel of a world-space heatmap, as returned by the collector's
@@ -31,11 +32,7 @@ export interface HeatmapData {
 /** An RGBA color, each channel in `[0, 1]`. */
 export type Rgba = readonly [r: number, g: number, b: number, a: number];
 
-/**
- * Maps a normalized intensity `t` in `[0, 1]` (0 = coldest voxel, 1 = busiest)
- * to an RGB triple, each channel in `[0, 1]`.
- */
-export type ColorRamp = (t: number) => readonly [r: number, g: number, b: number];
+export type { ColorRamp };
 
 /**
  * A single box the driver should draw: a world-space `position` (voxel center, in the
