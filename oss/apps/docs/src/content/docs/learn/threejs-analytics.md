@@ -1,7 +1,7 @@
 ---
 title: The complete guide to analytics for three.js apps
 description: What to measure in a three.js scene and how to capture it, from object clicks and view-direction heatmaps to real-user FPS and session replay, with working code.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-07
 ---
 
 Analytics for a three.js app means measuring what happens **inside the canvas**: where visitors
@@ -152,24 +152,30 @@ look at but never click?" against the same data.
 
 ## Replay a session in your own scene
 
-Replay re-drives a recorded session in your real three.js scene, not in a video. It moves your
-camera and gives you callbacks for each pointer and mesh event:
+Replay plays a recorded session in your real three.js scene, not in a video. It moves your
+camera as the visitor moved theirs and can draw their pointer, clicks and heat on top:
 
 ```ts
-import { fetchSessionEvents, ReplayPlayer } from "@uptimizr/replay";
-import { createThreeReplayDriver } from "@uptimizr/replay/three";
+import { replaySession } from "@uptimizr/replay/three";
 
-const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
-const driver = createThreeReplayDriver({
+const replay = await replaySession({
   scene,
   camera,
-  onPointer: (screen, hitPoint, hitMesh) => {
-    /* draw a cursor or flash the mesh */
+  renderer,
+  controls, // your OrbitControls, if you have them
+  source: { endpoint, apiKey, sessionId },
+  live: "auto", // keep following if the visitor is still there
+  overlay: { cursor: true, clicks: true, heat: true },
+  onEvent: (event) => {
+    /* highlight a mesh, show a custom event, … */
   },
 });
 
-new ReplayPlayer(events, driver, { speed: 1 }).play();
+replay.dispose(); // gives your camera back
 ```
+
+The `apiKey` is for trying this on your own machine. On a public page, use
+[a token for one session](/docs/guides/replay/security/).
 
 Reading a session's events needs `ENABLE_RAW_SESSION_RETENTION=true` on the collector and an API
 key with the `query:raw` capability. See [Session replay](/docs/guides/replay/) and

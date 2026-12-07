@@ -1,6 +1,6 @@
 # Session replay improvement plan
 
-- **Status:** Agreed 2026-12-06, implementation starts 2026-12-07
+- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done except for R8
 - **Scope:** `@uptimizr/replay`, new `@uptimizr/overlay`, `@uptimizr/heatmap`, `@uptimizr/react`,
   `@uptimizr/sdk-core`, collector-server, docs
 - **Decision record:** [ADR 0058](../adr/0058-in-scene-live-replay.md)
@@ -218,9 +218,48 @@ export function createReplaySession(options: ReplaySessionOptions): Promise<Repl
   `camera_sample.aspect` it uses `hitPoint` too.
 - **After a seek** only the clicks that normal playback would still be showing ripple.
 
-Driver callbacks (`drivers/callbacks.ts`, internal until R7 wires it in): `onEvent(event)` receives every
-replayed event in the canonical frame. `notifyHost(options, event, handedness)` calls it and the
-deprecated positional callbacks, with the arguments they get today.
+### Session in a scene (R7)
+
+```ts
+// @uptimizr/replay/babylon
+export interface BabylonReplaySessionOptions
+  extends
+    Omit<ReplaySessionOptions, "driver" | "projector">,
+    Omit<BabylonReplayDriverOptions, "onError"> {} // scene, camera?, nodes?, onEvent?, …
+
+// @uptimizr/replay/three
+export interface ThreeReplaySessionOptions
+  extends
+    Omit<ReplaySessionOptions, "driver" | "projector">,
+    Omit<ThreeReplayDriverOptions, "onError"> {
+  // scene, camera, nodes?, onEvent?, …
+  renderer: ThreeProjectorRenderer;
+  controls?: ThreeReplayControls; // { enabled: boolean; update?(): unknown }
+}
+
+// Both
+export function replaySession(options): Promise<ReplaySession>;
+
+// Root entry. onEvent(event) and the deprecated positional callbacks
+export interface ReplayCallbackOptions {}
+```
+
+- **`onError` is the session's:** following failed for good. The driver callback of that name, for a recorded
+  `runtime_error`, is left out; such an event arrives in `onEvent`.
+- **`onEvent`** receives every replayed event in the canonical frame. `notifyHost(options, event, handedness)`
+  calls it and the deprecated callbacks, with the arguments they always got.
+- **The camera is taken by `replaySession`, not by the driver,** so a driver used with a bare `ReplayPlayer`
+  never touches the host's controls. It is taken at the call, as the client is paused, and given back on
+  `dispose()`, on abort and when loading fails.
+- **What is restored:** position, orientation, field of view, orbit target, controls, and in Babylon.js also
+  behaviors and the locked target.
+- **The Babylon.js camera is looked up once:** `camera`, else `activeCameras[0]`, else `activeCamera`. The
+  same one is moved, followed by the overlay and given back.
+- **Old right-handed sessions:** `createFrameReader()` converts a `babylon` session with right-handed
+  `coordinateSystem` and no `worldFrame: "canonical"`, event by event. The driver, the overlay and `onEvent`
+  then see canonical data only.
+- **Callbacks may use the player's controls.** A callback that moves the playhead replaces the running step.
+  `pause()` stops normal playback at that event, and a seek still reaches its target.
 
 ### Overlay (R5)
 
@@ -333,17 +372,25 @@ Found while building the overlay (R5) and the session (R6):
 
 - **Heat on long sessions (R6).** A rebuild costs about 5 ms for 5,000 points and 18 ms for 20,000, so
   "heat so far" caps or merges its points.
-- **Right-handed Babylon scenes (R7).** With `useRightHandedSystem`, `@uptimizr/babylon` records
-  coordinates without the conversion ADR 0018 asks for, and the replay driver applies them without it.
-  The two cancel out, but the overlay converts as the ADR says and would mirror its marks. R7 fixes the
-  connector and the driver together, and decides what to do with sessions recorded before.
-- **No aspect ratio from three.js (R7).** `@uptimizr/three` doesn't record `camera_sample.aspect`, so the
-  replayed cursor sticks to the scene instead of the screen. The schema has the field, and the Babylon.js
-  connector fills it.
-- **Babylon.js ignores `fov` (R7).** The driver doesn't apply `camera_sample.fov`, as the three.js driver
-  does. In an app that zooms with the field of view, the cursor is then off.
-- **Several Babylon cameras (R7).** The overlay follows `activeCameras[0]`, the driver `activeCamera`.
-  R7 passes the same camera to both.
+- **Right-handed Babylon scenes.** With `useRightHandedSystem`, `@uptimizr/babylon` recorded coordinates
+  without the conversion ADR 0018 asks for. The connector now converts and marks its sessions, the driver
+  converts back, and replay recognizes older sessions (§3).
+- **No aspect ratio from three.js.** `@uptimizr/three` didn't record `camera_sample.aspect`, so the replayed
+  cursor stuck to the scene instead of the screen. Fixed in the connector.
+
+Found while building `replaySession` (R7), for the streams after it:
+
+- **R8:** `replayInScene` has a positional `onError` for recorded errors. Serve it from `onEvent`, because
+  `replaySession`'s `onError` means something else. Running on `replaySession` also brings the live source, the
+  overlay and Zod's event schemas into the global bundle.
+- **R10, R11:** their drivers define their own callbacks and read events as they come. Move them to
+  `notifyHost` and `createFrameReader`, and take the camera as `babylonCamera.ts` and `threeCamera.ts` do.
+  Turning off input is not enough: damping, auto-rotation and an `update()` in the host's loop move the
+  camera too.
+- **R12:** the controls can be used from any callback. A session that reaches its end keeps the camera until
+  `dispose()`, so the element needs a way to close the replay.
+- **Cameras with a moving parent.** The drivers write the recorded world position to the camera's local
+  `position`, so a camera parented to a vehicle, for example, is replayed in the wrong place.
 
 ### Step 4: the rest (four parallel PRs)
 

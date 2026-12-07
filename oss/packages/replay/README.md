@@ -21,23 +21,24 @@ a developer/debug tool and never emits analytics.
 
 ## Usage
 
-### One call: `createReplaySession`
+### One call: `replaySession`
 
-Loads a session, plays it in your scene, follows it while it is live and draws the visitor's pointer over
-it. The drawing needs `npm install @uptimizr/overlay`.
+For Babylon.js and three.js. It loads a session, plays it in your scene, follows it while it is live and draws
+the visitor's pointer over it.
 
 ```ts
-import { createReplaySession } from "@uptimizr/replay";
-import { createThreeReplayDriver } from "@uptimizr/replay/three";
-import { createThreeProjector } from "@uptimizr/overlay/three";
+import { replaySession } from "@uptimizr/replay/three";
 
-const replay = await createReplaySession({
-  driver: createThreeReplayDriver({ scene, camera }),
+const replay = await replaySession({
+  scene,
+  camera,
+  renderer,
+  controls, // your OrbitControls or similar, off until dispose()
   source: { endpoint, sessionId, getToken }, // getToken asks your backend for a session token
   live: "auto", // follow the session if it is live right now
   client, // your app's own Uptimizr client, paused until dispose()
-  projector: createThreeProjector({ scene, camera, renderer }),
   overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+  onEvent: (event) => {}, // every event as it plays
 });
 
 replay.pause(); // the controls of ReplayPlayer
@@ -45,18 +46,38 @@ replay.goLive();
 replay.dispose(); // leaves the page as it was
 ```
 
-For Babylon.js use `createBabylonReplayDriver({ scene })` and `createBabylonProjector({ scene })`. Without
-`projector` and `overlay` it works with every driver.
+With Babylon.js, import it from `@uptimizr/replay/babylon` and pass `scene`, and a `camera` if it isn't the one
+the scene renders with. The camera's own controls are detached until `dispose()`.
 
 - Playback starts by itself. Call `pause()` right after the `await` to start paused.
-- The session owns the driver and the projector, and disposes both. If loading fails, that has happened
-  before the promise rejects.
+- `dispose()` also restores the view your user had. If loading fails, all of that has happened before the
+  promise rejects.
 - `signal` (an `AbortSignal`) ends the replay at any time, also while it loads.
 - `onError` is called when following failed for good, `onStatus` when the live connection changes, and
-  `onWarning` when a session has no events or none that move the camera.
+  `onWarning` when nothing will move: no events, none from the camera, or no camera.
 
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) lists
-every option. The parts below also work on their own.
+every option.
+
+### Other engines: `createReplaySession`
+
+The same, with a driver in place of `scene` and `camera`:
+
+```ts
+import { createReplaySession } from "@uptimizr/replay";
+import { createPlayCanvasReplayDriver } from "@uptimizr/replay/playcanvas";
+
+const replay = await createReplaySession({
+  driver: createPlayCanvasReplayDriver({ camera: cameraEntity }),
+  source: { endpoint, sessionId, getToken },
+  live: "auto",
+  client,
+});
+```
+
+The session disposes the driver. It doesn't turn off your camera controls. `overlay` needs a `projector` from
+[`@uptimizr/overlay`](https://www.npmjs.com/package/@uptimizr/overlay) or your own. The parts below also work
+without a session.
 
 ### Driver and player
 
@@ -72,8 +93,8 @@ const events = await fetchSessionEvents({
 
 const driver = createBabylonReplayDriver({
   scene,
-  onPointer: (screen, hitPoint, hitMesh, type) => {
-    /* render a pointer marker */
+  onEvent: (event) => {
+    /* draw a cursor, highlight a mesh, … */
   },
 });
 
@@ -195,8 +216,8 @@ const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
 const driver = createThreeReplayDriver({
   scene,
   camera, // required — three has no scene.activeCamera
-  onPointer: (screen, hitPoint, hitMesh, type) => {
-    /* render a pointer marker */
+  onEvent: (event) => {
+    /* draw a cursor, highlight a mesh, … */
   },
 });
 
@@ -218,6 +239,11 @@ holding `query:raw`.
   start, so playback is deterministic.
 - `ReplayPlayer` implements `ReplayController`, which extends the smaller `ReplayHandle` with speed,
   listeners and live follow.
+- The player's controls can be used in any callback. `pause()` stops the playback at the event that called
+  it, but doesn't cut a seek short.
+- `onEvent` receives the recorded event, with positions in the canonical frame (left-handed, y-up). The
+  positional callbacks (`onPointer`, `onCustom`, …) are deprecated in the Babylon.js and three.js drivers. The
+  PlayCanvas and Babylon Lite drivers have only those.
 - `ReplayDriver` is the engine extension point: implement `{ reset, apply }` for
   another engine and pass it to `ReplayPlayer` or `createReplaySession`. An optional `dispose()`
   gives back what the driver took from the host; only `createReplaySession` calls it. Babylon

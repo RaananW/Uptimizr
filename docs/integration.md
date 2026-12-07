@@ -1159,17 +1159,62 @@ per-mesh grid via `GET /api/v1/heatmaps/mesh-uv` (§4), surfaced by the dashboar
 
 ## 3. Replay
 
-Replay re-drives a captured session in **your own** scene: camera pose is applied
-directly, and pointer/mesh/custom events are surfaced to callbacks so you can draw
-a cursor, highlight a mesh, etc. Reading a session needs
-`ENABLE_RAW_SESSION_RETENTION` on the collector and a `query:raw` key; the flag gates
-access through the session-events endpoint, not storage.
+Replay plays a captured session in **your own** scene: it moves your camera as the visitor
+moved theirs, can draw their pointer, clicks and heat over the scene, and passes every event
+to your code. Reading a session needs `ENABLE_RAW_SESSION_RETENTION` on the collector and a
+`query:raw` key; the flag gates access through the session-events endpoint, not storage.
 
 ### Option A — npm
 
 ```bash
 npm install @uptimizr/replay
 ```
+
+#### In one call (`replaySession`)
+
+For Babylon.js and three.js. It loads a session, plays it, and follows it while it is live (ADR 0058):
+
+```ts
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon
+
+const replay = await replaySession({
+  scene,
+  camera, // Babylon.js: optional, the default is the camera the scene renders with
+  renderer, // three.js only
+  controls, // three.js only: your OrbitControls or similar, if any
+  source: { endpoint, sessionId, getToken }, // your backend mints a token for this session
+  live: "auto", // follow it if it is live now; true: always; false (default): play what is stored
+  client, // your app's own client, paused until dispose()
+  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+  onEvent: (event) => {
+    // every event as it plays, in the canonical frame (left-handed, y-up)
+    if (event.type === "mesh_interaction") highlight(event.mesh);
+  },
+});
+
+replay.seek(4_000); // the controls of ReplayPlayer
+replay.goLive();
+replay.dispose(); // the scene is as it was before
+```
+
+- **The camera belongs to the replay until `dispose()`.** In Babylon.js its controls, behaviors and
+  locked target are off. In three.js the `controls` you pass are off, and their `update()` does nothing.
+  `dispose()` restores them and the view your user had, including the field of view.
+- **Your own code** must not move the camera meanwhile, and must keep rendering. If you render on demand,
+  use `replay.on("progress", render)`. The camera must not have a parent that moves. Actors passed
+  in `nodes` stay where the replay left them.
+- **`onError`** means that following failed for good, as in `createReplaySession`. An error that was recorded
+  in the session is a `runtime_error` in `onEvent`.
+- **Right-handed Babylon.js scenes** work, also with sessions that a connector recorded before it converted
+  their coordinates.
+- All other options are those of
+  [`createReplaySession`](#load-play-and-follow-in-any-engine-createreplaysession), which does the same for
+  other engines.
+
+#### A driver and a player
+
+`replaySession` is built from a driver, which applies events to your scene, and a player, which is the clock.
+Use them directly when you already have the events:
 
 ```ts
 import { fetchSessionEvents, ReplayPlayer } from "@uptimizr/replay";
@@ -1178,26 +1223,8 @@ import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
 const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
 const driver = createBabylonReplayDriver({
   scene,
-  onPointer: (screen, hitPoint, hitMesh, type) => {
-    /* draw cursor / flash */
-  },
-  onMeshInteraction: (mesh, kind) => {
-    /* highlight */
-  },
-  onCustom: (name, props) => {
-    /* timeline marker */
-  },
-  onInputAction: (input, ts) => {
-    /* annotate a keyboard/gamepad action: input.action / input.source /
-       input.code / input.button / input.pressed (ADR 0023) */
-  },
-  onLifecycle: (event, ts) => {
-    /* annotate the timeline: viewport_resize / focus_change /
-       visibility_change / context_lost / context_restored */
-  },
-  onError: (error, ts) => {
-    /* mark where a runtime_error interrupted the session
-       (only present if captureErrors was enabled) */
+  onEvent: (event) => {
+    /* draw a cursor, highlight a mesh, mark a timeline */
   },
 });
 const player = new ReplayPlayer(events, driver, { speed: 1 });
@@ -1205,6 +1232,13 @@ player.play();
 // player.pause(); player.seek(ms); player.stop(); player.setSpeed(2);
 // player.on("progress" | "complete" | "mode" | "append", callback) returns an unsubscribe function
 ```
+
+A driver on its own leaves your camera controls and your client alone. You can use the player's controls in
+any callback. `pause()` stops the playback at the event that called it, but doesn't cut a seek short.
+
+The Babylon.js and three.js drivers call `onEvent`. The positional callbacks `onPointer`,
+`onMeshInteraction`, `onNodeTransform`, `onCustom`, `onInputAction`, `onLifecycle` and `onError` still work
+there, but are deprecated. The PlayCanvas and Babylon Lite drivers have only those.
 
 The player can also follow a session that is **still being recorded** (ADR 0058). Pass `live: true` and
 hand it new events with `append()`:
@@ -1225,22 +1259,18 @@ the SDK's 5-second batches. `player.mode` is `"follow"` or `"review"`. `player.c
 [replay guide](../oss/apps/docs/src/content/docs/guides/replay.mdx) has the details.
 
 To replay **scene actors** (`node_transform`, ADR 0027), pass a `nodes` map from
-each recorded `nodeId` to the engine node to drive, and/or an `onNodeTransform`
-callback to observe every sample. The Babylon, three, and PlayCanvas drivers
+each recorded `nodeId` to the engine node to drive, to `replaySession` or to a
+driver. The Babylon, three, and PlayCanvas drivers
 re-apply Tier-1 root transforms **and** Tier-2 skeleton bones (finding each bone
 by name on the node's skeleton — three's `SkinnedMesh.skeleton.bones`, PlayCanvas'
 `skinInstance.bones`). The `babylon-lite` driver drives the Tier-1 root and
-forwards bone samples to the callback only (no named-bone API):
+passes bone samples to its `onNodeTransform` callback only (no named-bone API):
 
 ```ts
 const driver = createBabylonReplayDriver({
   scene,
   nodes: {
-    "npc-guard": () => scene.getMeshByName("Guard_root"), // resolver, name, or ref
-  },
-  onNodeTransform: (nodeId, transform, ts) => {
-    /* transform.boneId? / transform.childPath? / transform.position /
-       transform.rotation / transform.scale? — annotate or drive a proxy marker */
+    "npc-guard": () => scene.getMeshByName("Guard_root"), // the node, or a function that finds it
   },
 });
 ```
@@ -1256,9 +1286,6 @@ import { createThreeReplayDriver } from "@uptimizr/replay/three";
 const driver = createThreeReplayDriver({
   scene,
   camera, // required
-  onPointer: (screen, hitPoint, hitMesh, type) => {
-    /* draw cursor / flash */
-  },
 });
 ```
 
@@ -1393,24 +1420,21 @@ cause is an **API-key / project mismatch**: reads are scoped to the key's projec
 so a valid session id looked up with another project's key returns nothing. Copy
 the session id and the API key from the **same** dashboard project.
 
-### Load, play and follow in one call (`createReplaySession`)
+### Load, play and follow in any engine (`createReplaySession`)
 
-`createReplaySession` loads a session through a source, plays it with `ReplayPlayer`, follows it while it
-is live, and draws over your scene with `@uptimizr/overlay` (ADR 0058). It knows no engine: you pass the
-driver and the projector.
+`createReplaySession` is what [`replaySession`](#in-one-call-replaysession) runs on. It knows no engine: you
+pass a driver for yours, and to draw over the scene also a projector from `@uptimizr/overlay`.
 
 ```ts
 import { createReplaySession } from "@uptimizr/replay";
-import { createThreeReplayDriver } from "@uptimizr/replay/three";
-import { createThreeProjector } from "@uptimizr/overlay/three";
+import { createPlayCanvasReplayDriver } from "@uptimizr/replay/playcanvas";
 
 const replay = await createReplaySession({
-  driver: createThreeReplayDriver({ scene, camera }),
+  driver: createPlayCanvasReplayDriver({ camera: cameraEntity }), // or your own { apply, reset, dispose? }
   source: { endpoint, sessionId, getToken }, // or a ReplaySource of your own
-  live: "auto", // follow it if it is live now; true: always; false (default): play what is stored
-  client, // your app's own client, paused until dispose()
-  projector: createThreeProjector({ scene, camera, renderer }),
-  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+  live: "auto",
+  client,
+  // projector and overlay: for an engine with a SceneProjector
 });
 
 replay.seek(4_000); // the controls of ReplayPlayer
@@ -1431,8 +1455,11 @@ replay.dispose();
 - **Positions:** clicks, the mesh label and heat use `hitPoint`, so they are right at any aspect ratio. The
   cursor uses `screen`, corrected with the `aspect` of `camera_sample`, and `hitPoint` if that is missing.
 
+These drivers don't turn off your camera controls. Do it before the replay, and undo it after `dispose()`, or
+in the `dispose()` of your own driver.
+
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) has
-complete examples for both engines and the options of each overlay layer.
+complete examples and the options of each overlay layer.
 
 ### Following a live session (`createCollectorSource`)
 

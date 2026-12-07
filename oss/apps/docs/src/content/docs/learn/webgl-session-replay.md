@@ -1,7 +1,7 @@
 ---
 title: Session replay for WebGL and 3D scenes
 description: Why DOM session replay struggles with WebGL, how canvas image capture compares with event-based replay, and how to replay a session in your own 3D scene.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-07
 ---
 
 Standard session replay records changes to the page's DOM, and a WebGL scene isn't in the DOM. The
@@ -50,23 +50,23 @@ npm install @uptimizr/replay
 ```
 
 ```ts
-import { fetchSessionEvents, ReplayPlayer } from "@uptimizr/replay";
-import { createThreeReplayDriver } from "@uptimizr/replay/three";
+import { replaySession } from "@uptimizr/replay/three"; // or /babylon
 
-const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
-const driver = createThreeReplayDriver({
+const replay = await replaySession({
   scene,
   camera,
-  onPointer: (screen, hitPoint, hitMesh, type) => {
-    /* draw a cursor or flash the mesh */
+  renderer,
+  controls, // your OrbitControls, off until dispose()
+  source: { endpoint, apiKey, sessionId }, // on a public page: getToken, see the replay guide
+  overlay: { cursor: true, clicks: true, heat: true },
+  onEvent: (event) => {
+    /* highlight a mesh, show a custom event, … */
   },
 });
-
-const player = new ReplayPlayer(events, driver, { speed: 1 });
-player.play();
 ```
 
-Drivers are available for three.js, Babylon.js, Babylon Lite and PlayCanvas.
+This works in three.js and Babylon.js. Babylon Lite and PlayCanvas replay through a
+[driver](/docs/guides/replay/#other-engines), without the drawing.
 
 ## What you need to know first
 
