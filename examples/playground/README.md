@@ -134,6 +134,9 @@ On Babylon.js and three.js the replay control can follow a session that is still
 pointer, clicks and heat drawn over the scene. Copy the session id from the controls of one window, paste it in
 another, tick **Follow it if it is live** and replay. `?follow=<sessionId>` does that when the page opens.
 
+The bar at the bottom is `<uptimizr-replay-controls>` from `@uptimizr/replay/controls`. The replay has the camera
+until you close it there.
+
 ## Run
 
 ```bash
@@ -232,7 +235,10 @@ The suite covers the stack, including:
   first-person but not viewer.
 - **`live-in-scene.spec.ts`** — one browser visits while another follows that session live in its own scene
   with `replaySession`, on Babylon.js and three.js: the same view, the pointer and clicks drawn in the right
-  places, nothing recorded meanwhile, and camera and capture back after **Stop replay**.
+  places, nothing recorded meanwhile, and camera and capture back after **Close replay**.
+- **`replay-controls.spec.ts`** — `<uptimizr-replay-controls>`: scrubbing, speed and closing in a Babylon.js and
+  a three.js scene, following and returning to live, and the keyboard, a strict Content-Security-Policy and a
+  long session at a narrow width on a page of its own.
 - **`screen-heatmap.spec.ts`** — clicks shown over the scene with `showScreenHeatmap`, on Babylon.js and three.js:
   the heat is on the clicked box, stays there when the camera moves and doesn't affect the next click.
 - **`large-scene.spec.ts` / `expanse.spec.ts`** — the large-scene path (ADR 0040).

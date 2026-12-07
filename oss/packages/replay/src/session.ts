@@ -10,7 +10,7 @@ import { ReplayPlayer } from "./player.js";
 import { createCollectorSource } from "./source/collectorSource.js";
 import { unlessAborted } from "./source/follow.js";
 import type { CollectorSourceOptions, LiveStatus, ReplaySource } from "./source/types.js";
-import type { ReplayController, ReplayDriver } from "./types.js";
+import type { ReplayController, ReplayDriver, ReplayEventMap, ReplayTimeline } from "./types.js";
 import { createFrameReader } from "./worldFrame.js";
 
 export interface ReplaySessionOptions {
@@ -58,14 +58,22 @@ export interface ReplaySessionOptions {
   onWarning?: (message: string) => void;
 }
 
+/** The events of {@link ReplaySession.on} and their callbacks. */
+export interface ReplaySessionEventMap extends ReplayEventMap {
+  /** The replay was ended, by `dispose()` or by its `signal`. The host has everything back. */
+  dispose: () => void;
+}
+
 /** A playing session. After `dispose()` its controls do nothing. */
-export interface ReplaySession extends ReplayController {
+export interface ReplaySession extends ReplayController, ReplayTimeline {
   /** The live connection. `idle` for a recorded session, and after `dispose()`. */
   readonly status: LiveStatus;
+  readonly isDisposed: boolean;
+  on<K extends keyof ReplaySessionEventMap>(type: K, cb: ReplaySessionEventMap[K]): () => void;
   /**
    * End the replay: stop following and playing, reset the scene, remove the overlay, dispose the
    * driver and the projector, then let the client capture again. May be called from any callback,
-   * and more than once. No callback is called afterwards.
+   * and more than once. The `dispose` event is the last callback.
    */
   dispose(): void;
 }
@@ -138,6 +146,17 @@ function warningsFor({ events, live, liveError }: Loaded): string[] {
   return warnings;
 }
 
+/** One that fails must not keep the others from running, e.g. resuming the client. */
+function runAll(cleanups: Iterable<() => void>): void {
+  for (const cleanup of cleanups) {
+    try {
+      cleanup();
+    } catch (err) {
+      console.error(`${LOG_PREFIX} cleaning up failed:`, err);
+    }
+  }
+}
+
 /**
  * Load a session and play it in your scene, starting right away. With `live` it keeps
  * following the session, and with `overlay` it draws the visitor's pointer over the scene.
@@ -159,19 +178,15 @@ export async function createReplaySession(options: ReplaySessionOptions): Promis
   let status: LiveStatus = "idle";
   /** Run in reverse, so the scene is back to normal before the client captures again. */
   const cleanups: (() => void)[] = [];
+  const onDispose = new Set<() => void>();
 
   function dispose(): void {
     if (disposed) return;
     disposed = true;
     status = "idle";
-    for (const cleanup of cleanups.reverse()) {
-      try {
-        cleanup();
-      } catch (err) {
-        // One that fails must not keep the others from running, e.g. resuming the client.
-        console.error(`${LOG_PREFIX} cleaning up failed:`, err);
-      }
-    }
+    runAll(cleanups.reverse());
+    runAll(onDispose);
+    onDispose.clear();
   }
 
   try {
@@ -224,17 +239,9 @@ export async function createReplaySession(options: ReplaySessionOptions): Promis
     cleanups.push(() => listeners.forEach((off) => off()));
 
     if (options.overlay && projector) {
-      // Time zero is the first event, and later ones never move it.
-      let startTs = loaded.events.reduce((min, event) => Math.min(min, event.ts), Infinity);
-      if (startTs === Infinity) {
-        const off = player.on("append", (events) => {
-          startTs = events[0]!.ts;
-          off();
-        });
-      }
       overlay = createReplayOverlay(projector, options.overlay, {
         get ts() {
-          return startTs + player.elapsedMs;
+          return player.startTs + player.elapsedMs;
         },
         get speed() {
           return player.speed;
@@ -282,6 +289,15 @@ export async function createReplaySession(options: ReplaySessionOptions): Promis
       get status() {
         return status;
       },
+      get isDisposed() {
+        return disposed;
+      },
+      get events() {
+        return player.events;
+      },
+      get startTs() {
+        return player.startTs;
+      },
       get durationMs() {
         return player.durationMs;
       },
@@ -308,9 +324,14 @@ export async function createReplaySession(options: ReplaySessionOptions): Promis
       append: (events) => control(() => player.append(events)),
       goLive: () => control(() => player.goLive()),
       end: () => control(() => player.end()),
-      on(type, cb) {
+      on<K extends keyof ReplaySessionEventMap>(type: K, cb: ReplaySessionEventMap[K]) {
         if (disposed) return () => {};
-        const off = player.on(type, cb);
+        if (type === "dispose") {
+          const notify = cb as () => void;
+          onDispose.add(notify);
+          return () => void onDispose.delete(notify);
+        }
+        const off = player.on(type as keyof ReplayEventMap, cb);
         listeners.add(off);
         return () => {
           off();

@@ -261,6 +261,35 @@ export interface ReplayCallbackOptions {}
 - **Callbacks may use the player's controls.** A callback that moves the playhead replaces the running step.
   `pause()` stops normal playback at that event, and a seek still reaches its target.
 
+### Playback controls (R12)
+
+```ts
+// @uptimizr/replay/controls
+export function defineReplayControls(): void; // registers <uptimizr-replay-controls>
+export function createReplayControls(session?: ReplayController): ReplayControlsElement;
+
+// The element
+session: ReplayController | null; // null: hidden
+// event "close", cancelable: then the session is disposed (a bare player is stopped)
+
+// Added for it. ReplayPlayer and ReplaySession implement ReplayTimeline
+export interface ReplayTimeline {
+  readonly events: readonly AnyEvent[]; // grows with append()
+  readonly startTs: number; // time zero
+}
+// ReplayEventMap
+playing: (isPlaying: boolean) => void;
+// ReplaySession
+readonly isDisposed: boolean;
+on("dispose", () => void): () => void; // the last callback
+```
+
+- **Registration is a function call.** With `sideEffects: false` a bundler drops an import that only registers.
+- **`ReplayTimeline` is its own interface,** so code that implements `ReplayController` still compiles.
+- **The slider under the timeline keeps its value during playback while it has the keyboard focus,** because
+  screen readers speak every change.
+- **The global build** exports both functions.
+
 ### Script tag (R8)
 
 ```ts
@@ -289,7 +318,7 @@ onMalformedLine?: (count: number) => void;
   abort and a failed load remove it.
 - **Following starts one task after the session is returned,** so that `onComplete` isn't missed and can use the
   session, also when the session is already over.
-- **Bundle size:** 549 KB before (118 KB gzipped), 216 KB after (63 KB). All of Zod's translations were in it,
+- **Bundle size:** 549 KB before (118 KB gzipped), 231 KB after (68 KB), with the playback controls. All of Zod's translations were in it,
   because esbuild can't shake `import { z }`. The connector bundles had the same problem and shrank from about
   500 KB to 150 KB. An ESLint rule keeps it that way.
 

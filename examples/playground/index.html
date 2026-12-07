@@ -389,6 +389,15 @@
           transform: scale(2.6);
         }
       }
+      #replayControls {
+        position: fixed;
+        right: 16px;
+        bottom: 16px;
+        left: 16px;
+        max-width: 760px;
+        margin: 0 auto;
+        z-index: 9;
+      }
       /* "Click to explore" prompt for walkable (pointer-lock) scenes. It covers
          the canvas while unlocked so the lock-engaging click lands here — never
          on the tracked canvas — and steps aside once the lock is granted. Sits
@@ -595,7 +604,6 @@
           <input id="replayLive" type="checkbox" /> Follow it if it is live
         </label>
         <button id="replayButton" type="button" class="secondary">Replay session</button>
-        <button id="replayStopButton" type="button" class="secondary" hidden>Stop replay</button>
       </div>
 
       <div id="backdropSection">

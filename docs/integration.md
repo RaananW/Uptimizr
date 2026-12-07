@@ -1226,6 +1226,32 @@ replay.dispose(); // the scene is as it was before
   [`createReplaySession`](#load-play-and-follow-in-any-engine-createreplaysession), which does the same for
   other engines.
 
+#### Playback controls (`<uptimizr-replay-controls>`)
+
+A control bar for a replay, as a custom element without dependencies:
+
+```ts
+import { createReplayControls } from "@uptimizr/replay/controls";
+
+const bar = createReplayControls(replay); // a ReplaySession or a ReplayPlayer
+document.body.append(bar);
+
+replay.on("dispose", () => bar.remove()); // whoever ended the replay
+bar.addEventListener("close", (event) => event.preventDefault()); // optional: you dispose it yourself
+```
+
+- **It has** play and pause, speed, a timeline with marks for interactions, custom events, scene changes and
+  errors, and **LIVE** while the session can still grow. The close button calls `replay.dispose()`.
+- **In markup,** call `defineReplayControls()` once and set the element's `session` property. It is hidden
+  without a session.
+- **Input stays in the bar,** so using it doesn't orbit the scene. It works with the keyboard.
+- **Light and dark** follow `color-scheme`. Colors are the `--uptimizr-replay-*` custom properties, and
+  `::part()` reaches the rest.
+- **For controls of your own,** a session and a player have `events` and `startTs` (an event plays at
+  `event.ts - startTs`), and report `playing`. A session also has `isDisposed` and reports `dispose`.
+
+The [controls guide](https://www.uptimizr.com/docs/guides/replay/controls/) lists the keys, marks and styles.
+
 #### A driver and a player
 
 `replaySession` is built from a driver, which applies events to your scene, and a player, which is the clock.
@@ -1245,7 +1271,7 @@ const driver = createBabylonReplayDriver({
 const player = new ReplayPlayer(events, driver, { speed: 1 });
 player.play();
 // player.pause(); player.seek(ms); player.stop(); player.setSpeed(2);
-// player.on("progress" | "complete" | "mode" | "append", callback) returns an unsubscribe function
+// player.on("progress" | "playing" | "complete" | "mode" | "append", callback) returns an unsubscribe function
 ```
 
 A driver on its own leaves your camera controls and your client alone. You can use the player's controls in

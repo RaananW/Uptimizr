@@ -10,6 +10,7 @@
  * interchangeable. Never compare host objects with `instanceof` here.
  */
 import type { Scene } from "@babylonjs/core";
+import { createReplayControls, defineReplayControls } from "./controls/index.js";
 import {
   createBabylonReplayDriver,
   replaySession,
@@ -100,7 +101,6 @@ export async function replayInScene(options: ReplayInSceneOptions): Promise<Repl
   let cameraSamples = 0;
   let malformed = 0;
   let backdrop: SceneBackdrop | undefined;
-  signal?.addEventListener("abort", () => backdrop?.dispose(), { once: true });
 
   const collector = createCollectorSource({
     ...options,
@@ -164,30 +164,15 @@ export async function replayInScene(options: ReplayInSceneOptions): Promise<Repl
   );
 
   const camera = takenCameras.get(session);
-  const shareCamera = (): void => camera?.setHostControl(!session.isPlaying);
-  shareCamera(); // an empty session doesn't play
+  if (!session.isPlaying) camera?.setHostControl(true); // it has no events
+  session.on("playing", (isPlaying) => camera?.setHostControl(!isPlaying));
+  session.on("dispose", () => backdrop?.dispose());
   if (onProgress) session.on("progress", onProgress);
   session.on("complete", () => {
-    shareCamera();
     log("playback complete");
     onComplete?.();
   });
-
-  const { play, pause, stop, goLive, dispose } = session;
-  const thenShareCamera = (control: () => void) => (): void => {
-    control();
-    shareCamera();
-  };
-  return Object.assign(session, {
-    play: thenShareCamera(play),
-    pause: thenShareCamera(pause),
-    stop: thenShareCamera(stop),
-    goLive: thenShareCamera(goLive),
-    dispose() {
-      dispose();
-      backdrop?.dispose();
-    },
-  });
+  return session;
 }
 
 /**
@@ -270,5 +255,12 @@ function resolveHostBackdropLoader(
   return null;
 }
 
-export { createBabylonReplayDriver, fetchSessionEvents, fetchSessionEventsStream, ReplayPlayer };
+export {
+  createBabylonReplayDriver,
+  createReplayControls,
+  defineReplayControls,
+  fetchSessionEvents,
+  fetchSessionEventsStream,
+  ReplayPlayer,
+};
 export type { BabylonReplayDriverOptions, ReplayHandle };

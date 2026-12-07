@@ -77,6 +77,42 @@ function setup(events: readonly AnyEvent[], options: ReplayOptions = {}) {
   };
 }
 
+describe("what a timeline needs", () => {
+  it("has the events in time order, and a time zero that later events don't move", () => {
+    const t = setup([], { live: true });
+    expect([t.player.events, t.player.startTs]).toEqual([[], 0]);
+    t.player.append([event(2_000), event(1_000)]);
+    t.player.append([event(1_500), event(0)]);
+    expect(times(t.player.events)).toEqual([0, 1_000, 1_500, 2_000]);
+    expect(t.player.startTs).toBe(BASE + 1_000);
+  });
+
+  it("reports each start and stop once, whoever caused it", () => {
+    const t = setup(seconds(0, 2_000));
+    const log: string[] = [];
+    t.player.on("playing", (isPlaying) => {
+      expect(t.player.isPlaying).toBe(isPlaying);
+      log.push(isPlaying ? "play" : "stop");
+    });
+    t.player.on("complete", () => log.push("complete"));
+    t.player.play();
+    t.player.play();
+    t.player.pause();
+    t.player.pause();
+    t.player.play();
+    t.frame(5_000);
+    expect(log).toEqual(["play", "stop", "play", "stop", "complete"]);
+  });
+
+  it("stays paused when a listener pauses what goLive() started", () => {
+    const t = setup(seconds(0, 20_000), { live: true });
+    t.player.pause();
+    t.player.on("playing", (isPlaying) => isPlaying && t.player.pause());
+    t.player.goLive();
+    expect(t.player).toMatchObject({ isPlaying: false, mode: "review" });
+  });
+});
+
 describe("follow mode", () => {
   it("starts liveDelayMs behind the newest event and advances with the wall clock", () => {
     const t = setup(seconds(0, 20_000), { live: true });

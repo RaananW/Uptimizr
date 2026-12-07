@@ -50,6 +50,21 @@ wraps. It disposes the driver and the projector, so create both for this one ses
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
 
+## Playback controls
+
+```ts
+import { createReplayControls } from "@uptimizr/replay/controls";
+
+const bar = createReplayControls(replay); // a ReplaySession or a ReplayPlayer
+document.body.append(bar);
+replay.on("dispose", () => bar.remove());
+```
+
+- Importing registers nothing. `createReplayControls()` and `defineReplayControls()` do; both can be repeated.
+- The close button dispatches a cancelable `close` event, then disposes the session.
+- Prefer it over hand-written buttons. If you need your own, use `events`, `startTs` and the `playing`,
+  `progress`, `mode` and `append` events.
+
 ## Script tag
 
 `src/global.ts` builds `dist/uptimizr-replay.global.js` (`window.UptimizrReplay`), for Babylon.js pages without
@@ -143,10 +158,14 @@ animations, so a backdrop can't take over the host's view.
   and a hit point exists.
 - The root entry imports `@uptimizr/overlay`, so keep module side effects out: importing only
   `ReplayPlayer` must not pull it into a bundle.
+- Keep `ReplayHandle` and `ReplayController` as they are, because others implement them. `ReplayTimeline` has
+  the events, and what only a session can do goes on `ReplaySession`.
+- The controls (`src/controls`) render once per animation frame and never read layout there. They build their DOM
+  without `innerHTML` or `style` attributes, which a strict CSP or Trusted Types block, and must stay
+  importable on a server.
 - The global build runs on the page's own Babylon.js and bundles a second copy of its vectors. Never use
   `instanceof` on a host object or read state from a bundled Babylon module. Import Zod as
   `import * as z from "zod"`: `{ z }` adds 350 KB to the bundle.
-- Keep `ReplayHandle` as it is; new player members go on `ReplayController`.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.
 - Never put a key or token in an error message, or a session-scoped token in a URL.

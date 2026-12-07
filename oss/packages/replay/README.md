@@ -59,6 +59,23 @@ the scene renders with. The camera's own controls are detached until `dispose()`
 The [replay guide](https://www.uptimizr.com/docs/guides/replay/#load-play-and-follow-in-one-call) lists
 every option.
 
+### Playback controls
+
+`<uptimizr-replay-controls>` is a control bar for a session or a `ReplayPlayer`: play and pause, speed, a
+timeline with event marks, **LIVE**, and a close button that disposes the session.
+
+```ts
+import { createReplayControls } from "@uptimizr/replay/controls";
+
+const bar = createReplayControls(replay);
+document.body.append(bar);
+replay.on("dispose", () => bar.remove());
+```
+
+To use the tag in your markup, call `defineReplayControls()` and set the element's `session` property. The
+[controls guide](https://www.uptimizr.com/docs/guides/replay/controls/) has the keys, the events and the
+custom properties for its look.
+
 ### Other engines: `createReplaySession`
 
 The same, with a driver in place of `scene` and `camera`:
@@ -204,6 +221,7 @@ const replay = await UptimizrReplay.replayInScene({
   overlay: { cursor: true, clicks: true },
   backdropUrl: "https://example.com/room.glb", // optional: a model to load first
 });
+document.body.append(UptimizrReplay.createReplayControls(replay)); // optional: playback controls
 ```
 
 - The user can move the camera whenever nothing plays, also if you never call `dispose()`.
