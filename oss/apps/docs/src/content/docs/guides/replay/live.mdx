@@ -16,7 +16,8 @@ collector and an API key holding `query:raw`.
 :::tip
 To follow a session in a Babylon.js or three.js scene, use
 [`replaySession`](/docs/guides/replay/#load-play-and-follow-in-one-call). It does everything in the
-example below and more. Use the source directly when you want the events for something else.
+example below and more. Without a bundler, the [script-tag build](/docs/guides/replay/#option-b--script-tag)
+does the same for Babylon.js. Use the source directly when you want the events for something else.
 :::
 
 ## Example
@@ -79,7 +80,9 @@ for its controls.
 | `isLive()`                 | Resolves to whether the session sent an event recently (within the collector's `LIVE_WINDOW_MS`, 30 s by default).    |
 | `follow(onEvents, hooks?)` | Calls `onEvents` with each group of new events that arrives. Returns a function that stops it; nothing is delivered after that. |
 
-`follow()` checks every event against the event schema and skips those it doesn't know.
+Both `backfill()` and `follow()` check every event against the event schema and skip those they don't know.
+To hear about stored events that are skipped, pass `onMalformedLine`. `backfill()` calls it with the number so
+far.
 
 ### Missed events and repeats
 

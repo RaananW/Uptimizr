@@ -50,6 +50,16 @@ wraps. It disposes the driver and the projector, so create both for this one ses
 The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
 holding `query:raw`.
 
+## Script tag
+
+`src/global.ts` builds `dist/uptimizr-replay.global.js` (`window.UptimizrReplay`), for Babylon.js pages without
+a bundler. `replayInScene(options)` runs `replaySession` with the `source` options at the top level, plus
+`onProgress`, `onComplete`, `debug` and `backdropUrl`. Two things differ from `replaySession`:
+
+- The host can move the camera whenever nothing plays (paused, stopped, completed), because older callers never
+  call `dispose()`. `dispose()` still restores the view, and removes the overlay and the backdrop.
+- `onError` gets recorded `runtime_error`s. A failure to follow is `onStatus("idle")` plus `console.error`.
+
 ## Driver and player
 
 ```ts
@@ -133,6 +143,9 @@ animations, so a backdrop can't take over the host's view.
   and a hit point exists.
 - The root entry imports `@uptimizr/overlay`, so keep module side effects out: importing only
   `ReplayPlayer` must not pull it into a bundle.
+- The global build runs on the page's own Babylon.js and bundles a second copy of its vectors. Never use
+  `instanceof` on a host object or read state from a bundled Babylon module. Import Zod as
+  `import * as z from "zod"`: `{ z }` adds 350 KB to the bundle.
 - Keep `ReplayHandle` as it is; new player members go on `ReplayController`.
 - To support another engine, implement the `ReplayDriver` `{ reset, apply }` interface and pass it
   to `ReplayPlayer`.

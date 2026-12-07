@@ -189,18 +189,30 @@ loader lazily imports Lite's `loadGltf`, which reads `.glb` and self-contained `
 detects the format from their content, so there is no `pluginExtension`. Pass `options.load` for
 a custom loader.
 
-With the **global** one-call entry point, pass `backdropUrl` (it reuses the host
-page's Babylon loader so the IIFE never bundles a second `SceneLoader`):
+### Without a bundler
+
+`dist/uptimizr-replay.global.js` exposes `window.UptimizrReplay` for Babylon.js pages. `replayInScene` takes the
+options of `replaySession`, with those of `source` next to them, and returns the same controls:
 
 ```js
-await window.UptimizrReplay.replayInScene({
-  scene,
+const replay = await UptimizrReplay.replayInScene({
+  scene, // of the page's own Babylon.js
   endpoint: "https://collect.example.com",
-  apiKey: "utk_…",
   sessionId: "…",
-  backdropUrl: "https://example.com/room.glb",
+  getToken, // or apiKey, on your own machine
+  live: "auto",
+  overlay: { cursor: true, clicks: true },
+  backdropUrl: "https://example.com/room.glb", // optional: a model to load first
 });
 ```
+
+- The user can move the camera whenever nothing plays, also if you never call `dispose()`.
+- `onError` is called for recorded errors. If following fails, `onStatus` gets `"idle"` and the console the
+  reason.
+- `backdropUrl` uses the page's own Babylon loader, so the bundle has no second one. `dispose()` removes the
+  model.
+
+The [replay guide](https://www.uptimizr.com/docs/guides/replay/#option-b--script-tag) has the rest.
 
 ### three.js
 

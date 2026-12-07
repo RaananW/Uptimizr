@@ -1,6 +1,6 @@
 # Session replay improvement plan
 
-- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done except for R8
+- **Status:** Agreed 2026-12-06, in progress. Steps 1 to 3 are done
 - **Scope:** `@uptimizr/replay`, new `@uptimizr/overlay`, `@uptimizr/heatmap`, `@uptimizr/react`,
   `@uptimizr/sdk-core`, collector-server, docs
 - **Decision record:** [ADR 0058](../adr/0058-in-scene-live-replay.md)
@@ -260,6 +260,38 @@ export interface ReplayCallbackOptions {}
   then see canonical data only.
 - **Callbacks may use the player's controls.** A callback that moves the playhead replaces the running step.
   `pause()` stops normal playback at that event, and a seek still reaches its target.
+
+### Script tag (R8)
+
+```ts
+// window.UptimizrReplay
+type ReplayInSceneOptions = CollectorSourceOptions & // endpoint, sessionId, apiKey | getToken | getHeaders, …
+  Omit<BabylonReplaySessionOptions, "source" | "onError"> & {
+    onError?; // a recorded runtime_error, as before
+    onProgress?;
+    onComplete?;
+    debug?;
+    backdropUrl?;
+    backdropPluginExtension?;
+    loadBackdrop?;
+  };
+export function replayInScene(options: ReplayInSceneOptions): Promise<ReplaySession>;
+
+// Added to CollectorSourceOptions, for the warning about skipped events
+onMalformedLine?: (count: number) => void;
+```
+
+- **The host moves the camera whenever nothing plays:** paused, stopped and completed. Existing callers never
+  call `dispose()`, and their page must stay usable. The view stays where playback left it, as before. `play()`
+  and `goLive()` take the camera again, and `dispose()` restores the view from before the replay.
+- **A failure to follow** is `onStatus("idle")` and `console.error`, because `onError` was taken.
+- **The backdrop loads at the end of the backfill,** so after the session and before playback. `dispose()`, an
+  abort and a failed load remove it.
+- **Following starts one task after the session is returned,** so that `onComplete` isn't missed and can use the
+  session, also when the session is already over.
+- **Bundle size:** 549 KB before (118 KB gzipped), 216 KB after (63 KB). All of Zod's translations were in it,
+  because esbuild can't shake `import { z }`. The connector bundles had the same problem and shrank from about
+  500 KB to 150 KB. An ESLint rule keeps it that way.
 
 ### Overlay (R5)
 

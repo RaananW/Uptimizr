@@ -23,7 +23,8 @@ export function createCollectorSource(options: CollectorSourceOptions): ReplaySo
   async function* backfill(): AsyncGenerator<AnyEvent> {
     let newest = -Infinity;
     let ended = false;
-    for await (const event of readSessionResponse(await client.events())) {
+    const res = await client.events();
+    for await (const event of readSessionResponse(res, options.onMalformedLine)) {
       newest = Math.max(newest, event.ts);
       ended ||= event.type === "session_end";
       yield event;
