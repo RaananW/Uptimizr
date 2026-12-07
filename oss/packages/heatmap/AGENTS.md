@@ -45,6 +45,8 @@ Gaze dome: `showGazeDome({ scene, endpoint, apiKey, bins, followCamera, style })
 - The pure builders `buildHeatmapInstances(data, style)` and `buildGazeInstances(data, style)` are
   engine-free — keep them free of engine imports so non-Babylon hosts can render.
 - `HeatmapDriver` `{ render, clear, setVisible, dispose }` is the engine extension point.
+- `HeatmapInstance` positions are canonical (left-handed, y-up; ADR 0018). The driver converts them
+  for a right-handed host scene; the builders never do.
 - There is **no scene registry at this tier** (ADR 0010 §4a): the host supplies `cellSize` and the
   gaze `radius` (they have no inherent units). Do not assume a unit scale.
 - Treat `@babylonjs/core` as an optional peer dependency.

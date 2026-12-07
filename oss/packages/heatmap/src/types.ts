@@ -38,7 +38,8 @@ export type Rgba = readonly [r: number, g: number, b: number, a: number];
 export type ColorRamp = (t: number) => readonly [r: number, g: number, b: number];
 
 /**
- * A single box the driver should draw: a world-space `position` (voxel center),
+ * A single box the driver should draw: a world-space `position` (voxel center, in the
+ * canonical left-handed, y-up frame of the collector's data),
  * a uniform `scale` (cube edge length in world units) and an RGBA `color`.
  */
 export interface HeatmapInstance {

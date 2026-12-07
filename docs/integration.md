@@ -1551,6 +1551,7 @@ Gaze has two in-scene forms — `showGazeDome` (discrete markers) and
 `buildGazeEquirect` builder exported for non-Babylon hosts). A Babylon Lite scene
 uses `@uptimizr/heatmap/babylon-lite`, which has `showWorldHeatmap` and `showGazeDome`
 but no skydome.
+In a right-handed Babylon scene the helpers convert the data back to the scene's frame.
 For a no-bundler page, the package also ships an ESM build
 (`dist/uptimizr-heatmap.babylon.js`) you can import from a
 `<script type="module">` (it expects the host page to provide `@babylonjs/core`).
