@@ -85,6 +85,7 @@ async function buildGalleryScene(
     scene: walkable.scene,
     camera: walkable.camera,
     renderer: walkable.renderer,
+    controls: walkable.controls,
     pickTargets: walkable.pickTargets,
     // Pick any object that belongs to one of the loaded models.
     isPickable: (name) => pickable.has(name),

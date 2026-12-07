@@ -277,6 +277,7 @@ export function createBabylonEngineModule(options: BabylonEngineOptions): Engine
         ctx.onSceneChange?.(activeSection);
       }
       scene.onBeforeRenderObservable.add(() => {
+        if (client.isPaused) return; // a replay moves the camera
         const next = sectionFor(camera.position);
         if (next !== activeSection) {
           activeSection = next;
@@ -286,8 +287,7 @@ export function createBabylonEngineModule(options: BabylonEngineOptions): Engine
       });
     }
 
-    // The Babylon replay driver is imported lazily so it only ships when replay runs.
-    const { createBabylonReplayDriver } = await import("@uptimizr/replay/babylon");
+    const { replaySession } = await import("@uptimizr/replay/babylon");
 
     // Tracks the active backdrop so loading a new one disposes the previous.
     let currentBackdrop: { dispose(): void } | null = null;
@@ -322,25 +322,11 @@ export function createBabylonEngineModule(options: BabylonEngineOptions): Engine
         const target = camera as Camera & { setTarget?: (point: Vector3) => void };
         target.setTarget?.(new Vector3(x, y, z));
       },
-      createReplayDriver(hooks) {
-        return createBabylonReplayDriver({
-          scene,
-          camera,
-          onPointer: (screen, _hitPoint, hitMesh, type) => {
-            if (screen) hooks.showCursor(screen, type);
-            if (type === "pointer_click" && hitMesh) flashMesh(hitMesh);
-          },
-          onMeshInteraction: (mesh, kind) => {
-            flashMesh(mesh);
-            hooks.setStatus(`replay: ${kind} → ${mesh}`);
-          },
-          onCustom: (name, props) => {
-            const box = props?.box;
-            if (typeof box === "string") flashMesh(box);
-            hooks.setStatus(`replay: custom "${name}" ${props ? JSON.stringify(props) : ""}`);
-          },
-        });
-      },
+      cameraView: () => ({
+        position: camera.globalPosition.asArray(),
+        direction: camera.getForwardRay().direction.asArray(),
+      }),
+      replaySession: (request) => replaySession({ ...request, scene, camera }),
       async loadBackdrop(source) {
         // Lazily pull the backdrop helper + glTF loader registration so the orbit
         // path stays lean until a backdrop is actually loaded.

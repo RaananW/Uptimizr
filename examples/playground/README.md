@@ -125,6 +125,12 @@ For back-compat, `?camera=viewer|first-person` (with no `?scene=`) still selects
 matching built-in scene. First-person scenes drive the dashboard's floor-plan
 position heatmap and per-session walked-path view.
 
+### Following a session live
+
+On Babylon.js and three.js the replay control can follow a session that is still going, with the visitor's
+pointer, clicks and heat drawn over the scene. Copy the session id from the controls of one window, paste it in
+another, tick **Follow it if it is live** and replay. `?follow=<sessionId>` does that when the page opens.
+
 ## Run
 
 ```bash
@@ -159,7 +165,7 @@ scene it builds (the nightly CI run does).
 **Test control (`?e2e=1`).** Opened with `?e2e=1` (as every spec's `bootEngine` does), the
 playground exposes `window.__playgroundTest`: the scene's sections, the tracked area, whether the
 pointer is locked, `teleportCamera(x, y, z)` / `enterSection(id)`, and `aimCamera(x, y, z)`
-(three.js and Babylon) for a click that must hit something. Key presses don't reach a
+(three.js and Babylon) for a click that must hit something, and `cameraView()` for where the camera is. Key presses don't reach a
 page under Pointer Lock in a headless browser, so specs move the first-person camera with it
 (`e2e/helpers/testControl.ts`) instead of walking. Nothing reads it without the flag.
 
@@ -221,6 +227,9 @@ The suite covers the stack, including:
   `cameraType: "free"` label, the floor-plan position heatmap, the session's
   walked-path trajectory, and that the camera-mode filter lists it under
   first-person but not viewer.
+- **`live-in-scene.spec.ts`** — one browser visits while another follows that session live in its own scene
+  with `replaySession`, on Babylon.js and three.js: the same view, the pointer and clicks drawn in the right
+  places, nothing recorded meanwhile, and camera and capture back after **Stop replay**.
 - **`large-scene.spec.ts` / `expanse.spec.ts`** — the large-scene path (ADR 0040).
   `large-scene` drives a Babylon session and exercises the world-heatmap **stats**
   (true cell/hit totals behind the truncated voxel list), **region** AABB

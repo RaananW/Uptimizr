@@ -79,6 +79,7 @@ async function buildShowcaseScene(
     scene,
     camera,
     renderer,
+    controls,
     pickTargets: [model],
     // Any named model mesh is pickable (the ground is not).
     isPickable: (name) => name.length > 0 && name !== "ground",
