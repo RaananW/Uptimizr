@@ -3,8 +3,12 @@
 Marks on top of a 3D scene, drawn on a transparent 2D canvas: dots, ripples, labels and heat that
 stay on their world position while the camera moves. The scene itself is never changed.
 
-> **Not published yet.** This package is private to the repository. It is the drawing layer that
-> session replay and the screen heatmap will build on.
+```bash
+npm install @uptimizr/overlay
+```
+
+The [guide](https://www.uptimizr.com/docs/guides/screen-overlay/) has the same material with more
+explanation.
 
 The core knows no engine. A small **projector** connects it to one:
 

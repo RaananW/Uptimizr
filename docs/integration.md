@@ -1498,6 +1498,29 @@ For a no-bundler page, the package also ships an ESM build
 
 ---
 
+### Marks over the scene (`@uptimizr/overlay`)
+
+`@uptimizr/overlay` draws dots, ripples, labels and heat on a transparent 2D canvas over a Babylon.js or
+three.js scene (ADR 0058). The marks stay on their world position, and the scene isn't changed:
+
+```ts
+import { createRippleLayer, createScreenOverlay } from "@uptimizr/overlay";
+import { createThreeProjector } from "@uptimizr/overlay/three"; // or createBabylonProjector from /babylon
+
+const projector = createThreeProjector({ scene, camera, renderer });
+const overlay = createScreenOverlay(projector);
+const clicks = createRippleLayer();
+overlay.addLayer(clicks);
+
+clicks.add(event.hitPoint); // [x, y, z] in the event's frame, or [x, y] from 0 to 1 on the canvas
+
+overlay.dispose();
+projector.dispose();
+```
+
+The other layers are `createDotLayer`, `createLabelLayer` and `createHeatLayer`. The
+[overlay guide](../oss/apps/docs/src/content/docs/guides/screen-overlay.md) lists their options.
+
 ## 4. HTTP API
 
 The collector exposes one ingestion endpoint and a set of read endpoints. Reads
