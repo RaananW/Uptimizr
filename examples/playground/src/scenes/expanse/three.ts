@@ -103,7 +103,7 @@ function buildExpanseScene(canvas: HTMLCanvasElement, _ctx: EngineMountContext):
 
   let floorY = 0;
   function update(dt: number): void {
-    if (!controls.isLocked) return;
+    if (!controls.isLocked || !controls.enabled) return;
     const dist = MOVE_SPEED * dt;
     if (keys.forward) controls.moveForward(dist);
     if (keys.back) controls.moveForward(-dist);
@@ -128,6 +128,7 @@ function buildExpanseScene(canvas: HTMLCanvasElement, _ctx: EngineMountContext):
     scene,
     camera,
     renderer,
+    controls,
     pickTargets,
     isPickable: (name) => name.startsWith("landmark-"),
     pickEvent: "landmark_picked",

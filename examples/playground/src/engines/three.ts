@@ -15,12 +15,14 @@ import {
   Scene,
   Timer,
   Vector2,
+  Vector3,
   WebGLRenderer,
 } from "three";
 import type { Object3D } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { createClickGuard } from "@uptimizr/sdk-core";
+import type { ThreeReplayControls } from "@uptimizr/replay/three";
 import { scanSceneProxy, trackScene } from "@uptimizr/three";
 
 import {
@@ -98,6 +100,8 @@ export interface ThreeSceneSetup {
   readonly scene: Scene;
   readonly camera: PerspectiveCamera;
   readonly renderer: WebGLRenderer;
+  /** What moves the camera. Off while a session replays. */
+  readonly controls: ThreeReplayControls;
   /** Objects the raycaster intersects (recursively) for the demo pick. */
   readonly pickTargets: Object3D[];
   /** True for mesh names that should flash + emit a pick. */
@@ -167,6 +171,7 @@ function buildDemoScene(canvas: HTMLCanvasElement, ctx: EngineMountContext): Thr
       scene: walkable.scene,
       camera: walkable.camera,
       renderer: walkable.renderer,
+      controls: walkable.controls,
       pickTargets: walkable.pickTargets,
       isPickable: isDemoPickable,
       update: (dt) => walkable.update(dt),
@@ -181,6 +186,7 @@ function buildDemoScene(canvas: HTMLCanvasElement, ctx: EngineMountContext): Thr
     scene: built.scene,
     camera: built.camera,
     renderer: built.renderer,
+    controls: built.controls,
     pickTargets: built.boxes,
     isPickable: isDemoPickable,
     update: () => built.controls.update(),
@@ -334,6 +340,7 @@ export function createThreeEngineModule(options: ThreeEngineOptions): EngineModu
         ctx.onSceneChange?.(activeSection);
       }
       sectionTick = (): void => {
+        if (client.isPaused) return; // a replay moves the camera
         const next = sectionFor();
         if (next !== activeSection) {
           activeSection = next;
@@ -343,7 +350,7 @@ export function createThreeEngineModule(options: ThreeEngineOptions): EngineModu
       };
     }
 
-    const { createThreeReplayDriver } = await import("@uptimizr/replay/three");
+    const { replaySession } = await import("@uptimizr/replay/three");
 
     // Shared PUT for a scanned proxy → /scenes/:id/representation (single-scene and
     // per-section registration for large scenes).
@@ -375,25 +382,12 @@ export function createThreeEngineModule(options: ThreeEngineOptions): EngineModu
         // straight after aiming (no frame in between) must already use it.
         camera.updateMatrixWorld();
       },
-      createReplayDriver(hooks) {
-        return createThreeReplayDriver({
-          scene,
-          camera,
-          onPointer: (screen, _hitPoint, hitMesh, type) => {
-            if (screen) hooks.showCursor(screen, type);
-            if (type === "pointer_click" && hitMesh) flashMesh(hitMesh);
-          },
-          onMeshInteraction: (mesh, kind) => {
-            flashMesh(mesh);
-            hooks.setStatus(`replay: ${kind} → ${mesh}`);
-          },
-          onCustom: (name, props) => {
-            const box = props?.box;
-            if (typeof box === "string") flashMesh(box);
-            hooks.setStatus(`replay: custom "${name}" ${props ? JSON.stringify(props) : ""}`);
-          },
-        });
-      },
+      cameraView: () => ({
+        position: camera.position.toArray(),
+        direction: camera.getWorldDirection(new Vector3()).toArray(),
+      }),
+      replaySession: (request) =>
+        replaySession({ ...request, scene, camera, renderer, controls: setup.controls }),
       async registerSceneProxy(sceneId) {
         const proxy = scanSceneProxy(scene, { sceneId });
         await putProxy(sceneId, proxy);

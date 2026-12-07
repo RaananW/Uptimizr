@@ -46,6 +46,8 @@ export class ReplayPlayer implements ReplayController {
   private grownMs = 0;
 
   private elapsed = 0;
+  /** Changes whenever the playhead is moved, so a step can tell that a callback moved it again. */
+  private moves = 0;
   private playing = false;
   private completed = false;
   private rafId: number | null = null;
@@ -110,10 +112,24 @@ export class ReplayPlayer implements ReplayController {
 
   /** Apply all events up to `elapsedMs` (relative to the first event). */
   update(elapsedMs: number): void {
-    const target = Math.min(Math.max(0, elapsedMs), this.durationMs);
+    this.moveTo(elapsedMs);
+  }
+
+  /**
+   * The driver calls the host, and the host may use the controls. A call that moves the playhead
+   * replaces this step. With `untilPaused`, `pause()` ends it at the event that called it; a seek
+   * gets to its target, however many events on the way ask for a pause.
+   */
+  private moveTo(elapsedMs: number, untilPaused = false): void {
+    let target = Math.min(Math.max(0, elapsedMs), this.durationMs);
     if (target < this.elapsed) this.rewind();
+    const move = ++this.moves;
+    this.elapsed = target; // a seek in a callback compares itself with it
     while (this.cursor < this.events.length && this.rel(this.events[this.cursor]!) <= target) {
-      this.driver.apply(this.events[this.cursor++]!);
+      const event = this.events[this.cursor++]!;
+      this.driver.apply(event);
+      if (this.moves !== move) return;
+      if (untilPaused && !this.playing) target = this.rel(event);
     }
     this.elapsed = target;
 
@@ -237,6 +253,7 @@ export class ReplayPlayer implements ReplayController {
   }
 
   private rewind(): void {
+    this.moves++;
     this.driver.reset();
     this.cursor = 0;
     this.elapsed = 0;
@@ -267,7 +284,7 @@ export class ReplayPlayer implements ReplayController {
     if (this.currentMode === "follow" && this.durationMs - this.elapsed > 2 * this.liveDelayMs) {
       this.elapsed = this.livePosition();
     }
-    this.update(this.elapsed);
+    this.moveTo(this.elapsed, true);
   }
 
   /**

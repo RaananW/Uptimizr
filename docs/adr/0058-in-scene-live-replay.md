@@ -1,13 +1,13 @@
 # ADR 0058: In-scene live replay: one player, a portable live source, session-scoped tokens
 
-- **Status:** Proposed. Accepted once Babylon.js and three.js both run on these contracts (plan step 3).
+- **Status:** Accepted (2026-12-07, when Babylon.js and three.js both ran on these contracts)
 - **Date:** 2026-12-06
 - **Deciders:** Project owner, engineering
 - **Relates to:** [ADR 0003](./0003-privacy-model.md) (raw-retention gate),
   [ADR 0006](./0006-session-replay.md) (replay), [ADR 0015](./0015-replay-ndjson-streaming.md)
   (streaming), [ADR 0032](./0032-live-sessions-and-realtime-presence.md) (live layer, tokens),
   [ADR 0051](./0051-ai-first-analytics-layer.md) §7 (`query:raw`)
-- **Will partly supersede, when accepted:** [ADR 0035](./0035-unified-live-follow-replay-window.md)
+- **Partly supersedes:** [ADR 0035](./0035-unified-live-follow-replay-window.md)
   §1–2 (the dashboard's internal live playhead)
 - **Plan:** [Session replay improvement plan](../phases/session-replay-improvement-plan.md)
 

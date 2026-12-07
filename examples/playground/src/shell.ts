@@ -6,8 +6,8 @@
 // selected engine through its declared {@link EngineCapabilities}.
 
 import { registerRegions, type Transport } from "@uptimizr/sdk-core";
-import type { Aabb, SceneRegion } from "@uptimizr/schema";
-import { ReplayPlayer, fetchSessionEvents } from "@uptimizr/replay";
+import type { Aabb, AnyEvent, SceneRegion } from "@uptimizr/schema";
+import { ReplayPlayer, fetchSessionEvents, type CollectorSourceOptions } from "@uptimizr/replay";
 
 import {
   ENGINE_CHOICES,
@@ -347,6 +347,10 @@ function createTestControl(
       if (!instance.aimCamera) throw new Error("this engine can't aim its camera");
       instance.aimCamera(x, y, z);
     },
+    cameraView() {
+      if (!instance.cameraView) throw new Error("this engine can't tell where its camera is");
+      return instance.cameraView();
+    },
     enterSection(sectionId) {
       const section = (instance.sections ?? []).find((s) => s.id === sectionId);
       if (!section) throw new Error(`no section "${sectionId}" in this scene`);
@@ -506,6 +510,105 @@ function buildCapturePanel(engine: EngineModule, state: Record<string, boolean>)
   }
 }
 
+// --- Session replay ----------------------------------------------------------
+/** The engines flush every 3 s, so a live replay can follow closer than by default. */
+const LIVE_DELAY_MS = 4000;
+
+/**
+ * Replays with `replaySession` (Babylon.js and three.js), and gives the scene back when the session is
+ * over or the user stops it. What a spec can't read from the pixels is on the canvas: `data-replay` is
+ * `loading` or `playing`, and `data-replay-clicks` counts the clicks that have played.
+ */
+function wireReplaySession(
+  replaySession: NonNullable<EngineInstance["replaySession"]>,
+  instance: EngineInstance,
+  canvas: HTMLCanvasElement,
+  apiKey: string,
+  status: HTMLElement,
+): (sessionId: string, live: boolean) => Promise<void> {
+  const stopButton = requireElement("replayStopButton", HTMLButtonElement);
+  let current: AbortController | undefined;
+
+  /** A token for this one session. Your app gets it from its backend, which holds the key. */
+  async function mintToken(sessionId: string): Promise<string> {
+    const res = await fetch(`${COLLECTOR_URL}/api/v1/live/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": apiKey },
+      body: JSON.stringify({ sessionId }),
+    });
+    if (!res.ok) throw new Error(`No replay token (${res.status}).`);
+    return ((await res.json()) as { token: string }).token;
+  }
+
+  function showInScene(event: AnyEvent): void {
+    if (event.type === "pointer_click") {
+      canvas.dataset.replayClicks = String(Number(canvas.dataset.replayClicks) + 1);
+      if (event.hitMesh) instance.flashMesh(event.hitMesh);
+    } else if (event.type === "mesh_interaction") {
+      instance.flashMesh(event.mesh);
+      status.textContent = `replay: ${event.kind} → ${event.mesh}`;
+    } else if (event.type === "custom") {
+      if (typeof event.props?.box === "string") instance.flashMesh(event.props.box);
+      status.textContent = `replay: custom "${event.name}" ${JSON.stringify(event.props ?? {})}`;
+    }
+  }
+
+  stopButton.addEventListener("click", () => {
+    current?.abort();
+    status.textContent = "Replay stopped.";
+  });
+
+  return async (sessionId, live) => {
+    current?.abort();
+    const { signal } = (current = new AbortController());
+    const stop = current.abort.bind(current);
+    signal.addEventListener("abort", () => {
+      stopButton.hidden = true;
+      delete canvas.dataset.replay;
+    });
+    canvas.dataset.replay = "loading";
+    canvas.dataset.replayClicks = "0";
+    stopButton.hidden = false;
+
+    const where = { endpoint: COLLECTOR_URL, sessionId };
+    const source: CollectorSourceOptions = live
+      ? { ...where, getToken: () => mintToken(sessionId) }
+      : { ...where, apiKey };
+    let played = 0;
+    try {
+      const replay = await replaySession({
+        source,
+        signal,
+        client: instance.client ?? undefined,
+        live: live && "auto",
+        liveDelayMs: LIVE_DELAY_MS,
+        overlay: { cursor: { color: "#a855f7" }, clicks: true, meshLabel: true, heat: true },
+        onEvent: (event) => {
+          played += 1;
+          showInScene(event);
+        },
+      });
+      if (!replay.isPlaying) {
+        stop();
+        status.textContent = "That session has nothing to replay.";
+        return;
+      }
+      canvas.dataset.replay = "playing";
+      status.textContent = replay.canFollow
+        ? `Following ${sessionId} live…`
+        : "Replaying — watch the camera move and boxes flash…";
+      replay.on("complete", () => {
+        stop();
+        status.textContent = `Replay complete (${played} events).`;
+      });
+    } catch (err) {
+      if (signal.aborted) return;
+      stop();
+      status.textContent = err instanceof Error ? err.message : "Replay failed.";
+    }
+  };
+}
+
 /**
  * Boot the playground for the chosen engine: wire the connection indicator,
  * dynamic-import nothing here (the caller passes the already-loaded module), build
@@ -633,7 +736,10 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
   setHidden("captureConfig", !(hasClient && caps.capturePanel));
   setHidden("captureConfigNote", !(hasClient && caps.capturePanel));
   setHidden("sceneSection", !(hasClient && caps.sceneSwitch));
-  setHidden("replaySection", !(hasClient && caps.replay && instance.createReplayDriver));
+  setHidden(
+    "replaySection",
+    !(hasClient && caps.replay && (instance.replaySession || instance.createReplayDriver)),
+  );
   setHidden("backdropSection", !(hasClient && caps.backdrop && instance.loadBackdrop));
   setHidden("heatmapSection", !(hasClient && caps.heatmap && instance.showHeatmap));
   setHidden(
@@ -676,9 +782,11 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
   }
 
   // --- Replay a captured session in THIS scene -------------------------------
-  if (caps.replay && instance.createReplayDriver) {
-    const createReplayDriver = instance.createReplayDriver.bind(instance);
-    const replaySession = async (sessionId: string): Promise<void> => {
+  if (caps.replay && (instance.replaySession || instance.createReplayDriver)) {
+    const withOverlay =
+      instance.replaySession &&
+      wireReplaySession(instance.replaySession, instance, canvas, activeApiKey, status);
+    const replaySession = async (sessionId: string, live = false): Promise<void> => {
       if (!activeApiKey) {
         status.textContent = "Set VITE_API_KEY to enable replay.";
         return;
@@ -688,13 +796,15 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
         return;
       }
       status.textContent = `Loading session ${sessionId}…`;
+      if (withOverlay) return withOverlay(sessionId, live);
+      if (!instance.createReplayDriver) return;
       try {
         const events = await fetchSessionEvents({
           endpoint: COLLECTOR_URL,
           apiKey: activeApiKey,
           sessionId,
         });
-        const driver = createReplayDriver({
+        const driver = instance.createReplayDriver({
           showCursor: (screen, type) => cursor?.showReplayCursor(screen, type),
           setStatus: (text) => {
             status.textContent = text;
@@ -715,7 +825,20 @@ export async function runPlayground(engine: EngineModule, scene: SceneDefinition
 
     const replayButton = requireElement("replayButton", HTMLButtonElement);
     const replayInput = requireElement("replayInput", HTMLInputElement);
-    replayButton.addEventListener("click", () => void replaySession(replayInput.value.trim()));
+    const replayLive = requireElement("replayLive", HTMLInputElement);
+    // The in-browser demo has no collector URL, and its collector has no live routes.
+    setHidden("replayLiveLine", !withOverlay || !COLLECTOR_URL);
+    const replayFromInput = (): void =>
+      void replaySession(replayInput.value.trim(), replayLive.checked);
+    replayButton.addEventListener("click", replayFromInput);
+
+    // `?follow=<sessionId>` opens the page on a session, following it if it is live.
+    const follow = new URLSearchParams(location.search).get("follow");
+    if (follow) {
+      replayInput.value = follow;
+      replayLive.checked = true;
+      replayFromInput();
+    }
 
     // Flush the live session, then replay it by its own id — the quickest way to
     // confirm the full round-trip (capture → collector → DB → replay).

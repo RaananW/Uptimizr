@@ -8,7 +8,12 @@
 // is what lets one playground serve five engines without N copies of the shell.
 
 import type { Transport, UptimizrClient } from "@uptimizr/sdk-core";
-import type { ReplayDriver } from "@uptimizr/replay";
+import type {
+  ReplayCallbackOptions,
+  ReplayDriver,
+  ReplaySession,
+  ReplaySessionOptions,
+} from "@uptimizr/replay";
 
 /** The engines the playground can switch between. */
 export type EngineId = "babylon" | "babylon-lite" | "three" | "playcanvas" | "r3f" | "aframe";
@@ -247,6 +252,16 @@ export interface ReplayHooks {
   setStatus(text: string): void;
 }
 
+/** What the shell decides about a replay; the engine adds its scene, camera and controls. */
+export type ReplaySessionRequest = Omit<ReplaySessionOptions, "driver" | "projector"> &
+  Pick<ReplayCallbackOptions, "onEvent">;
+
+/** Where a camera is and where it looks, in the engine's own frame. */
+export interface CameraView {
+  readonly position: readonly [number, number, number];
+  readonly direction: readonly [number, number, number];
+}
+
 /** Everything the shell hands an engine when it mounts. */
 export interface EngineMountContext {
   /** Shared canvas (vanilla engines render here). */
@@ -304,6 +319,8 @@ export interface EngineInstance {
   readonly client: UptimizrClient | null;
   /** Briefly highlight a mesh by name (used for live picks and replay). */
   flashMesh(name: string): void;
+  /** Replay a session in this scene, with the overlay. Engines without it have `createReplayDriver`. */
+  replaySession?(request: ReplaySessionRequest): Promise<ReplaySession>;
   /** Build the engine-specific replay driver, wired to shell cursor/status hooks. */
   createReplayDriver?(hooks: ReplayHooks): ReplayDriver;
   /**
@@ -340,6 +357,8 @@ export interface EngineInstance {
    * PlayCanvas, whose first-person controllers own their yaw and pitch.
    */
   aimCamera?(x: number, y: number, z: number): void;
+  /** Where the camera is now. For tests, like {@link teleportCamera}. */
+  cameraView?(): CameraView;
   /** Tear down the scene + connector. */
   dispose(): void;
 }
@@ -359,6 +378,8 @@ export interface PlaygroundTestControl {
   teleportCamera(x: number, y: number, z: number): void;
   /** {@link EngineInstance.aimCamera}. Throws when the engine can't aim its camera. */
   aimCamera(x: number, y: number, z: number): void;
+  /** {@link EngineInstance.cameraView}. Throws when the engine can't tell. */
+  cameraView(): CameraView;
   /**
    * Stand in the middle of a section: its box's centre on the ground plan, at
    * eye height above the box's floor. Throws for an unknown section, or when the

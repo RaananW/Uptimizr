@@ -1,7 +1,7 @@
 ---
 title: The complete guide to analytics for Babylon.js apps
 description: What to measure in a Babylon.js scene and how, from mesh clicks and view-direction heatmaps to real-user FPS, shader stalls, WebGPU and session replay.
-lastUpdated: 2026-12-02
+lastUpdated: 2026-12-07
 ---
 
 Analytics for a Babylon.js app means measuring what happens **inside the canvas**: where visitors
@@ -170,26 +170,27 @@ look at but never click?" against the same data.
 
 ## Replay a session in your own scene
 
-Replay re-drives a recorded session in your real Babylon.js scene, not in a video. It moves your
-camera and gives you callbacks for each pointer and mesh event:
+Replay plays a recorded session in your real Babylon.js scene, not in a video. It moves your
+camera as the visitor moved theirs and can draw their pointer, clicks and heat on top:
 
 ```ts
-import { fetchSessionEvents, ReplayPlayer } from "@uptimizr/replay";
-import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
+import { replaySession } from "@uptimizr/replay/babylon";
 
-const events = await fetchSessionEvents({ endpoint, apiKey, sessionId });
-const driver = createBabylonReplayDriver({
+const replay = await replaySession({
   scene,
-  onPointer: (screen, hitPoint, hitMesh) => {
-    /* draw a cursor or flash the mesh */
-  },
-  onMeshInteraction: (mesh, kind) => {
-    /* highlight the mesh */
+  source: { endpoint, apiKey, sessionId },
+  live: "auto", // keep following if the visitor is still there
+  overlay: { cursor: true, clicks: true, heat: true },
+  onEvent: (event) => {
+    /* highlight a mesh, show a custom event, … */
   },
 });
 
-new ReplayPlayer(events, driver, { speed: 1 }).play();
+replay.dispose(); // gives your camera back
 ```
+
+The `apiKey` is for trying this on your own machine. On a public page, use
+[a token for one session](/docs/guides/replay/security/).
 
 Reading a session's events needs `ENABLE_RAW_SESSION_RETENTION=true` on the collector and an API
 key with the `query:raw` capability. See [Session replay](/docs/guides/replay/) and

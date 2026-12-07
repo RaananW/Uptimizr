@@ -5,6 +5,6 @@ docs:
   - /docs/guides/replay/
 ---
 
-Replaying a visitor's session in your own Babylon.js or three.js scene is now one call.
-`createReplaySession` plays it, keeps following if the visitor is still there, and draws their cursor, clicks
-and a growing heatmap on top, so you can see what they saw and where they pointed.
+With `createReplaySession` you can replay and follow sessions in any engine: give it a small driver that moves
+your camera, and it loads the session, keeps the time, stays connected while the visitor is there and keeps
+your own analytics quiet meanwhile.

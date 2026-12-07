@@ -403,6 +403,7 @@
         cursor: pointer;
         z-index: 8;
       }
+      #renderCanvas[data-replay] ~ .lock-overlay,
       .lock-overlay--hidden {
         display: none;
       }
@@ -580,7 +581,11 @@
           Replay a session id
           <input id="replayInput" placeholder="paste a sessionId" autocomplete="off" />
         </label>
+        <label class="capture-toggle" id="replayLiveLine" hidden>
+          <input id="replayLive" type="checkbox" /> Follow it if it is live
+        </label>
         <button id="replayButton" type="button" class="secondary">Replay session</button>
+        <button id="replayStopButton" type="button" class="secondary" hidden>Stop replay</button>
       </div>
 
       <div id="backdropSection">

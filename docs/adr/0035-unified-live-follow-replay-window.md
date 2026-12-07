@@ -1,6 +1,7 @@
 # ADR 0035: Unified live-follow replay window (single birdview, internal playhead)
 
-- **Status:** Accepted
+- **Status:** Accepted; §1–2 (the dashboard's internal live playhead) superseded by
+  [ADR 0058](./0058-in-scene-live-replay.md)
 - **Date:** 2026-06-20
 - **Deciders:** Project owner, engineering
 - **Relates to:** [ADR 0006](./0006-session-replay.md) (replay), [ADR 0015](./0015-replay-ndjson-streaming.md)

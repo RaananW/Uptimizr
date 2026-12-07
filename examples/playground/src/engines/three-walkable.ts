@@ -185,7 +185,7 @@ export function buildWalkableScene(
 
   const bound = ROOM - 1.2;
   function update(dt: number): void {
-    if (controls.isLocked) {
+    if (controls.isLocked && controls.enabled) {
       const dist = MOVE_SPEED * dt;
       if (keys.forward) controls.moveForward(dist);
       if (keys.back) controls.moveForward(-dist);

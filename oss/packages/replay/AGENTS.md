@@ -19,6 +19,39 @@ pnpm add @uptimizr/replay
 
 ## Canonical usage
 
+For Babylon.js and three.js, `replaySession` loads, plays, follows and draws (ADR 0058). Prefer it over wiring
+a source, a driver and a player by hand.
+
+```ts
+import { replaySession } from "@uptimizr/replay/babylon"; // three: /three, plus camera, renderer, controls
+
+const replay = await replaySession({
+  scene,
+  source: { endpoint, sessionId, getToken },
+  live: "auto",
+  client, // the app's own UptimizrClient, so the replay isn't recorded
+  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
+  onEvent: (event) => {},
+});
+replay.dispose();
+```
+
+- It starts playing by itself and returns a `ReplaySession`: the `ReplayController` controls plus `status`
+  and `dispose()`. `source` takes the options of `createCollectorSource` or any `ReplaySource`.
+- It holds the camera and its controls from the call until `dispose()`, then restores them and the view.
+  In three.js that needs the host's `controls`.
+- `onError` means that following failed. A recorded `runtime_error` arrives in `onEvent`.
+- Dispose a session before starting another in the same scene.
+- Pass `signal` when the host can go away during the load, e.g. from a React effect.
+
+Other engines use `createReplaySession({ driver, projector?, … })` from the root entry, which `replaySession`
+wraps. It disposes the driver and the projector, so create both for this one session.
+
+The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
+holding `query:raw`.
+
+## Driver and player
+
 ```ts
 import { ReplayPlayer, fetchSessionEvents } from "@uptimizr/replay";
 import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
@@ -31,8 +64,8 @@ const events = await fetchSessionEvents({
 
 const driver = createBabylonReplayDriver({
   scene,
-  onPointer: (screen, hitPoint, hitMesh) => {
-    /* render a pointer marker */
+  onEvent: (event) => {
+    /* draw a cursor, highlight a mesh, … */
   },
 });
 
@@ -44,36 +77,6 @@ To follow a session that is still being recorded, pass `{ live: true }` and hand
 `player.append(events)`. The playhead stays `liveDelayMs` (default 6000) behind the newest event;
 `pause()` and `seek()` switch to review, `goLive()` switches back. If the session is over but no
 `session_end` arrived, call `player.end()`; otherwise the player keeps waiting.
-
-The replay endpoint requires `ENABLE_RAW_SESSION_RETENTION` on the collector and an API key
-holding `query:raw`.
-
-## Session (one call)
-
-`createReplaySession({ driver, source, live, client, projector, overlay, … })` loads, plays, follows and
-draws (ADR 0058). Prefer it over wiring a source to a player by hand. `source` takes the options of
-`createCollectorSource` or any `ReplaySource`. It starts playing by itself and returns a `ReplaySession`:
-the `ReplayController` controls plus `status` and `dispose()`.
-
-```ts
-import { createReplaySession } from "@uptimizr/replay";
-import { createBabylonReplayDriver } from "@uptimizr/replay/babylon";
-import { createBabylonProjector } from "@uptimizr/overlay/babylon";
-
-const replay = await createReplaySession({
-  driver: createBabylonReplayDriver({ scene }),
-  source: { endpoint, sessionId, getToken },
-  live: "auto",
-  client, // the app's own UptimizrClient, so the replay isn't recorded
-  projector: createBabylonProjector({ scene }),
-  overlay: { cursor: true, clicks: true, meshLabel: true, heat: true },
-});
-replay.dispose();
-```
-
-- The session disposes the driver and the projector. Create both for this one session.
-- Dispose a session before starting another in the same scene.
-- Pass `signal` when the host can go away during the load, e.g. from a React effect.
 
 ## Live source
 
@@ -118,6 +121,11 @@ animations, so a backdrop can't take over the host's view.
 - `append()` runs every few seconds on sessions of 100k+ events: never sort or key the whole history
   there. It must not apply an event that belongs before one already applied, and never moves time zero
   (ADR 0058 §3).
+- A callback may use the player's controls: after each `apply()`, a step checks whether it has been replaced.
+- Plain drivers must not touch the host's camera controls. Only `replaySession` takes them
+  (`src/drivers/{babylon,three}Camera.ts`), and everything it takes it gives back.
+- Drivers and the session read events through `createFrameReader()`, which converts the sessions that old
+  `@uptimizr/babylon` versions recorded in right-handed coordinates. Reading twice converts once.
 - Overlay layers (`src/overlay`) only remember events in `apply()` and do their work in `draw()`: a seek
   applies the whole session again in one go. They must forget everything in `reset()`.
 - Marks that belong to the scene use `hitPoint`; the cursor uses `screen`, mapped to the viewer's aspect

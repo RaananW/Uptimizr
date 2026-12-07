@@ -385,6 +385,30 @@ describe("createBabylonReplayDriver — node_transform (ADR 0027)", () => {
     expect(onNodeTransform.mock.calls[0]![1].boneId).toBe("Spine");
   });
 
+  it("converts nodes and bones for a scene that became right-handed later", () => {
+    const set = vi.fn();
+    const bone = { name: "Spine", position: { set }, rotationQuaternion: null as unknown };
+    const node = {
+      position: { set },
+      rotationQuaternion: null as unknown,
+      skeleton: { bones: [bone] },
+    };
+    const scene = { activeCamera: null, useRightHandedSystem: false };
+    const driver = createBabylonReplayDriver({ scene: scene as never, nodes: { hero: node } });
+    scene.useRightHandedSystem = true;
+
+    driver.apply(nodeEvent({ rotation: [0.1, 0.2, 0.3, 0.9] }));
+    driver.apply(nodeEvent({ boneId: "Spine", rotation: [0.1, 0.2, 0.3, 0.9] }));
+
+    expect(set.mock.calls).toEqual([
+      [1, 2, -3],
+      [1, 2, -3],
+    ]);
+    const converted = { x: -0.1, y: -0.2, z: 0.3, w: 0.9 };
+    expect(node.rotationQuaternion).toMatchObject(converted);
+    expect(bone.rotationQuaternion).toMatchObject(converted);
+  });
+
   it("ignores an unknown nodeId but still forwards the sample", () => {
     const onNodeTransform = vi.fn();
     const driver = createBabylonReplayDriver({
