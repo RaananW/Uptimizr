@@ -6,6 +6,6 @@ docs:
   - /docs/guides/overlays/
 ---
 
-Right-handed Babylon.js scenes (`useRightHandedSystem = true`) no longer show up mirrored in heatmaps,
-scene backdrops and replays. Sessions recorded before the update stay mirrored, so look at dates after
-it; the docs list what else to redo.
+Right-handed Babylon.js scenes (`useRightHandedSystem = true`) no longer show up mirrored in the
+dashboard's heatmaps, scene backdrops and replays. Sessions recorded before the update stay mirrored
+there, so look at dates after it; the docs list what else to redo.
