@@ -10,6 +10,10 @@
  * `@babylonjs/core`. `@babylonjs/lite` is an **optional peer dependency** the
  * host provides. The voxel boxes are unlit (emissive) so the heat colors read
  * consistently regardless of the host scene's lighting.
+ *
+ * Collector data is left-handed (ADR 0018), like Lite. In a right-handed build
+ * (`babylon-lite-rh`) everything here mirrors it back, so the heat lands where it
+ * was recorded.
  */
 import {
   addToScene,
@@ -34,6 +38,7 @@ import {
 import { GazeOverlay, type GazeStyle } from "../gaze.js";
 import { HeatmapOverlay } from "../overlay.js";
 import type { HeatmapDriver, HeatmapInstance, HeatmapStyle } from "../types.js";
+import { isLiteRightHanded } from "./babylonLiteHandedness.js";
 
 /** Read a Mat4 index, coercing the (index-signature) read to a concrete number. */
 function mat4At(mat: Mat4, i: number): number {
@@ -54,7 +59,8 @@ export interface BabylonLiteHeatmapDriverOptions {
    * thin-instance matrices are **world-space** (they don't compound with the
    * mesh's own/parent transform, unlike `@babylonjs/core`), so to make a batch
    * follow a moving node the driver adds this offset to each instance's
-   * translation each frame. Used by {@link showGazeDome}'s `followCamera` mode.
+   * translation each frame, in the scene's own coordinates. Used by
+   * {@link showGazeDome}'s `followCamera` mode.
    */
   follow?: () => readonly [number, number, number];
   /**
@@ -68,6 +74,7 @@ export interface BabylonLiteHeatmapDriverOptions {
  * Create a {@link HeatmapDriver} that renders heat voxels as one thin-instanced
  * unit box inside `options.scene`. The box is built at unit size; each instance's
  * world size comes from its {@link HeatmapInstance.scale} via the instance matrix.
+ * Positions are canonical (left-handed) and converted if the build is right-handed.
  */
 export function createBabylonLiteHeatmapDriver(
   options: BabylonLiteHeatmapDriverOptions,
@@ -76,6 +83,7 @@ export function createBabylonLiteHeatmapDriver(
   // The owning engine is reachable via `scene.surface.engine` (Lite docs).
   const engine = scene.surface.engine;
   const name = options.name ?? "uptimizr-heatmap";
+  const zSign = isLiteRightHanded() ? -1 : 1;
 
   const box: Mesh = createBox(engine, 1);
   box.name = name;
@@ -149,7 +157,7 @@ export function createBabylonLiteHeatmapDriver(
       matrices[o + 10] = s;
       matrices[o + 12] = x;
       matrices[o + 13] = y;
-      matrices[o + 14] = z;
+      matrices[o + 14] = z * zSign;
       matrices[o + 15] = 1;
 
       const [r, g, b, a] = inst.color;
@@ -284,6 +292,10 @@ export async function showGazeDome(options: ShowGazeDomeOptions): Promise<GazeOv
       return [mat4At(wm, 12), mat4At(wm, 13), mat4At(wm, 14)] as const;
     };
     if (options.frameHook) driverOptions.frameHook = options.frameHook;
+  } else if (style.center && isLiteRightHanded()) {
+    // The caller gives the center in the scene's own coordinates; the driver mirrors it back.
+    const [x, y, z] = style.center;
+    style = { ...style, center: [x, y, -z] };
   }
 
   const driver = createBabylonLiteHeatmapDriver(driverOptions);

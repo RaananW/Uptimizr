@@ -7,16 +7,17 @@ import type { Connector } from "@uptimizr/schema";
 // verbatim for provenance rather than fabricating a value, and let an explicit
 // `overrides.version` win.
 import { VERSION } from "@babylonjs/lite";
+import { liteHandedness } from "./handedness.js";
 
 /**
  * Read the {@link Connector} provenance block for a Babylon Lite scene (ADR
  * 0018): the engine id, its library version when discoverable, and the
  * connector's **native** world coordinate frame.
  *
- * Babylon Lite is **left-handed / y-up / unit-scale 1** — the same frame as the
- * canonical wire frame — so the `toCanonical*` helpers at the emission boundary
- * are identities. They are still called for symmetry/provenance with the other
- * connectors; `coordinateSystem` records the source frame regardless.
+ * Babylon Lite is **left-handed / y-up / unit-scale 1**, the same as the canonical
+ * wire frame, unless the app is bundled with the `babylon-lite-rh` condition. The
+ * collector converts the data of such a right-handed build, so `coordinateSystem`
+ * describes the engine and not the data.
  *
  * Pass the result to `client.start({ connector })` so it rides along on the
  * `session_start` event. `trackScene` does this automatically.
@@ -24,7 +25,7 @@ import { VERSION } from "@babylonjs/lite";
 export function readConnector(overrides?: { name?: string; version?: string }): Connector {
   const connector: Connector = {
     name: overrides?.name ?? "babylon-lite",
-    coordinateSystem: { handedness: "left", upAxis: "y", unitScale: 1 },
+    coordinateSystem: { handedness: liteHandedness(), upAxis: "y", unitScale: 1 },
   };
 
   if (typeof VERSION === "string" && VERSION) connector.version = VERSION;

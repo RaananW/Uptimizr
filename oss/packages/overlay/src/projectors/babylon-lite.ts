@@ -58,6 +58,10 @@ export function createBabylonLiteProjector(options: BabylonLiteProjectorOptions)
       for (let axis = 0; axis < 3; axis++) moved -= view[axis * 4 + row]! * world[12 + axis]!;
       view[12 + row] = moved;
     }
+    // A right-handed build (`babylon-lite-rh`) negates the forward row of the view matrix. Marks are
+    // left-handed, so the mirror goes into the matrix. View space looks down +Z in both builds.
+    const forward = view[2]! * world[8]! + view[6]! * world[9]! + view[10]! * world[10]!;
+    if (forward < 0) for (let row = 0; row < 3; row++) view[8 + row] = -view[8 + row]!;
     const aspect = getEffectiveAspectRatio(camera, canvas.width, canvas.height);
     // Viewports are fractions measured from the bottom left, as in Babylon.js.
     const { x, y, width, height } = camera.viewport ?? FULL_VIEWPORT;
@@ -65,7 +69,7 @@ export function createBabylonLiteProjector(options: BabylonLiteProjectorOptions)
       view,
       projection: getProjectionMatrix(camera, aspect) as unknown as ArrayLike<number>,
       viewport: [x, 1 - y - height, width, height],
-      rightHanded: false,
+      rightHanded: false, // not any more, see above
       halfZRange: true,
     });
   }

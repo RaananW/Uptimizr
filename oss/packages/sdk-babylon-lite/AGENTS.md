@@ -16,9 +16,10 @@ canvas and the render loop, and picking is explicit), not the class-based `@upti
 adapter.
 
 `@babylonjs/lite` is an **optional peer dependency**; the connector reads the host page's Lite
-instance and never bundles its own. Lite's native frame is **left-handed, y-up, unit-scale 1** —
-identical to the canonical wire frame (ADR 0018) — so the `toCanonical*` normalizers are
-identities, still applied at the emission boundary for provenance and symmetry.
+instance and never bundles its own. Lite's native frame is **left-handed, y-up, unit-scale 1**, identical
+to the canonical wire frame (ADR 0018). Bundled with the `babylon-lite-rh` condition it is right-handed:
+`liteHandedness()` detects that, and the `toCanonical*` normalizers convert at the emission boundary.
+Always pass them the detected handedness. `handedness.test.ts` runs with both builds.
 
 ## Install
 

@@ -1,7 +1,7 @@
 ---
 title: Babylon Lite analytics
 description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon Lite scene with the @uptimizr/babylon-lite connector.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-08
 ---
 
 The **Babylon Lite** connector. Babylon Lite is a functional / data-oriented, WebGPU-only Babylon
@@ -59,9 +59,28 @@ const client = await trackSceneAsync(scene, camera, canvas, { projectId, endpoin
 
 ## Coordinate frame & graphics
 
-Babylon Lite is **left-handed, y-up, unit-scale 1** — the same as Uptimizr's canonical wire frame —
-so the coordinate normalizers are identities (still applied for provenance). It is **WebGPU-only**,
-so `graphics.api` is always `webgpu` and the shading language is `wgsl`.
+Babylon Lite is **left-handed, y-up, unit-scale 1** by default, the same as Uptimizr's canonical wire
+frame, so its coordinates are sent as they are. It is **WebGPU-only**, so `graphics.api` is always `webgpu` and the shading language is `wgsl`.
+
+### Right-handed builds
+
+Babylon Lite is right-handed when you bundle your app with its
+[`babylon-lite-rh` condition](https://doc.babylonjs.com/lite/07-right-handed-system). The connector notices
+this by itself and converts every world-space value, so there is nothing to set.
+`connector.coordinateSystem` on `session_start` then says `"right"`, which is your engine's frame and not
+that of the data. [Scene regions](/docs/guides/multi-scene/#naming-places-inside-a-scene-regions) are boxes in
+the left-handed frame: turn a box from your scene into `[minX, minY, -maxZ, maxX, maxY, -minZ]`.
+
+`@uptimizr/babylon-lite` versions before 1.1.1 recorded such apps wrongly: positions were mirrored along Z,
+and the camera looked the wrong way. Stored sessions can't be repaired, because nothing in them tells a
+right-handed build from a left-handed one. After you update:
+
+- Update `@uptimizr/replay`, `@uptimizr/overlay` and `@uptimizr/heatmap` at the same time, if you use them.
+  Older versions show the new data mirrored in your scene.
+- Look at dates after the update, or send new data under a new [scene id](/docs/guides/multi-scene/).
+- Upload your scene proxy again, if you use one, and register your regions again.
+
+Left-handed builds, the default, were never affected.
 
 ## Capture
 

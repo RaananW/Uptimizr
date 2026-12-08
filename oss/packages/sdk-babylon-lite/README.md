@@ -74,9 +74,11 @@ WebGPU backend resolved before `session_start`.
 
 ### Coordinate frame
 
-Babylon Lite is **left-handed, y-up, unit-scale 1** — the same as Uptimizr's canonical wire frame —
-so the `toCanonical*` normalizers are identities. They are still applied at the emission boundary
-for provenance/symmetry; the emitted `connector.coordinateSystem` records the native frame.
+Babylon Lite is **left-handed, y-up, unit-scale 1**, the same as Uptimizr's canonical wire frame. If your
+app is bundled right-handed, with Lite's `babylon-lite-rh` condition, the connector notices and converts
+all world-space data. `connector.coordinateSystem` records the engine's own frame. Versions before 1.1.1
+recorded right-handed builds mirrored; see
+[right-handed builds](https://www.uptimizr.com/docs/connectors/babylon-lite/#right-handed-builds).
 
 ### Graphics
 

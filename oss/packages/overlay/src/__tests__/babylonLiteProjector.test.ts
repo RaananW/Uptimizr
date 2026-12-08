@@ -28,7 +28,12 @@ const TARGET: Vec3 = [1, 0.5, 2];
 const POINT: Vec3 = [4.5, 1.25, 1];
 const BEHIND: Vec3 = [5, 7.5, -22];
 const LENS = { fov: 0.9, near: 0.5, far: 100 };
-const xyz = ([x, y, z]: Vec3) => ({ x, y, z });
+/**
+ * From canonical coordinates to the engine's. This file runs twice, with Lite's left-handed and with its
+ * right-handed build (see `vitest.config.ts`).
+ */
+const rightHanded = process.env.LITE_HANDEDNESS === "right";
+const xyz = ([x, y, z]: Vec3) => ({ x, y, z: rightHanded ? -z : z });
 
 /** A scene on the engine's own headless mode, which runs everything but the GPU work. */
 function setup() {
@@ -81,6 +86,11 @@ function expectSame(actual: ScreenPoint | null, expected: ScreenPoint | null): v
 }
 
 describe("Babylon Lite projector", () => {
+  it("runs with the build it was meant for", () => {
+    const { worldMatrix } = createFreeCamera({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
+    expect((worldMatrix as unknown as number[])[10]).toBe(rightHanded ? -1 : 1);
+  });
+
   it("puts a canonical point on the same pixel as in Babylon.js", () => {
     const { scene, camera } = setup();
     const { project, viewVersion } = createBabylonLiteProjector({ scene });
@@ -140,7 +150,7 @@ describe("Babylon Lite projector", () => {
       expectSame(projector.project(POINT), createBabylonLiteProjector({ scene }).project(POINT));
     });
     await render();
-    expect(alphas).toEqual([1.2]);
+    expect(alphas).toEqual([rightHanded ? 0.8 : 1.2]); // the controls turn it the other way
     detach();
     camera.inertialAlphaOffset = 0;
     const version = projector.viewVersion();
