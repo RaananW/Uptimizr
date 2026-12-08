@@ -1,5 +1,12 @@
 # @uptimizr/agent-eval
 
+## 0.0.4
+
+### Patch Changes
+
+- Updated dependencies [74669a1]
+  - @uptimizr/collector-server@2.5.2
+
 ## 0.0.3
 
 ### Patch Changes

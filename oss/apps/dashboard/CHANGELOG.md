@@ -1,5 +1,15 @@
 # @uptimizr/dashboard
 
+## 1.4.3
+
+### Patch Changes
+
+- 74669a1: Refresh dependencies. The dashboard now builds on Next.js 16.5 and Babylon Lite 1.44.
+- Updated dependencies [97c1971]
+  - @uptimizr/replay@1.3.1
+  - @uptimizr/heatmap@1.1.1
+  - @uptimizr/react@1.6.3
+
 ## 1.4.2
 
 ### Patch Changes

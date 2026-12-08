@@ -1,5 +1,11 @@
 # @uptimizr/db-mssql
 
+## 2.2.4
+
+### Patch Changes
+
+- 74669a1: Refresh dependencies. The dashboard now builds on Next.js 16.5 and Babylon Lite 1.44.
+
 ## 2.2.3
 
 ### Patch Changes

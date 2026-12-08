@@ -1,5 +1,13 @@
 # @uptimizr/collector-server
 
+## 2.5.2
+
+### Patch Changes
+
+- 74669a1: Refresh dependencies. The dashboard now builds on Next.js 16.5 and Babylon Lite 1.44.
+- Updated dependencies [74669a1]
+  - @uptimizr/db-mssql@2.2.4
+
 ## 2.5.1
 
 ### Patch Changes
