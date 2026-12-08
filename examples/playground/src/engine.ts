@@ -115,7 +115,7 @@ export interface EngineCapabilities {
 export interface SceneSection {
   /** The `scene_id` the connector tags events with while the camera is inside. */
   readonly id: string;
-  /** Inclusive world-space AABB `[minX, minY, minZ, maxX, maxY, maxZ]`. */
+  /** Inclusive world-space AABB `[minX, minY, minZ, maxX, maxY, maxZ]`, in the engine's own frame. */
   readonly aabb: readonly [number, number, number, number, number, number];
 }
 
@@ -146,6 +146,8 @@ export interface ScannedSceneProxy {
   readonly bounds: readonly number[];
   /** Number of meshes the proxy describes. */
   readonly meshCount: number;
+  /** Handedness of the scanned scene. The boxes are left-handed either way (ADR 0018). */
+  readonly handedness?: "left" | "right";
   /** Per-mesh world AABBs. */
   readonly meshes: ReadonlyArray<{ readonly name: string; readonly aabb: readonly number[] }>;
 }
@@ -194,6 +196,9 @@ export async function registerSectionProxies<T extends ScannedSceneProxy>(opts: 
   const worldX = (wMaxX ?? 0) - (wMinX ?? 0);
   const worldZ = (wMaxZ ?? 0) - (wMinZ ?? 0);
 
+  // Sections are in the engine's frame and the scanned boxes in the left-handed one.
+  const zSign = full.handedness === "right" ? -1 : 1;
+
   const meshesByScene = new Map<string, Set<string>>();
   for (const mesh of full.meshes) {
     const [aMinX, aMinY, aMinZ, aMaxX, aMaxY, aMaxZ] = mesh.aabb;
@@ -220,7 +225,7 @@ export async function registerSectionProxies<T extends ScannedSceneProxy>(opts: 
           defaultSceneId,
           (aMinX + aMaxX) / 2,
           (aMinY + aMaxY) / 2,
-          (aMinZ + aMaxZ) / 2,
+          (zSign * (aMinZ + aMaxZ)) / 2,
         );
     let set = meshesByScene.get(sceneId);
     if (!set) {
