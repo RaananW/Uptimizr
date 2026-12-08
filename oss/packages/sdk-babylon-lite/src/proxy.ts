@@ -8,6 +8,7 @@ import {
   type SceneProxyMesh,
   type UpAxis,
 } from "@uptimizr/schema";
+import { liteHandedness } from "./handedness.js";
 
 /**
  * Defensive view of the Babylon Lite mesh fields we read for proxy generation.
@@ -45,7 +46,7 @@ export interface ScanSceneProxyOptions {
   /** Clock for `capturedAt`. Default `Date.now`. */
   now?: () => number;
   /**
-   * Compute a mesh's world AABB in Lite's native (left-handed) frame. Defaults to
+   * Compute a mesh's world AABB in the scene's own frame. Defaults to
    * reading the mesh's `boundMin` / `boundMax` world bounding box. Lite exposes
    * those only for loaded meshes, so hosts using procedural geometry should pass
    * a `boundsOf` that derives the box (e.g. from the mesh's `worldMatrix` and the
@@ -94,15 +95,15 @@ function defaultBoundsOf(mesh: unknown): Aabb | undefined {
  * world-space heatmap a faint spatial backdrop without shipping the host's real
  * assets.
  *
- * Lite's native frame is left-handed, y-up, unit-scale 1 — the same as the
- * canonical wire frame (ADR 0018) — so {@link toCanonicalAabb} with `"left"` is an
- * identity, applied at the read boundary for provenance/symmetry. Overlay meshes
+ * The boxes are sent in the canonical left-handed frame (ADR 0018). That is also
+ * Lite's, and the boxes of a right-handed build are converted. Overlay meshes
  * created by `@uptimizr/heatmap` (`uptimizr-` prefix), hidden meshes, and meshes
  * without resolvable bounds are skipped. The result is validated against
  * {@link sceneProxySchema} before return.
  */
 export function scanSceneProxy(scene: SceneContext, options: ScanSceneProxyOptions): SceneProxy {
   const boundsOf = options.boundsOf ?? defaultBoundsOf;
+  const handedness = liteHandedness();
   const meshesRaw = (scene as unknown as { meshes?: unknown[] }).meshes;
   const meshes: SceneProxyMesh[] = [];
 
@@ -125,9 +126,7 @@ export function scanSceneProxy(scene: SceneContext, options: ScanSceneProxyOptio
       const native = boundsOf(mesh);
       if (!native) continue;
 
-      // Normalize the AABB to the canonical frame at the read boundary. Lite is
-      // already left-handed, so this is an identity (kept for provenance).
-      const canonical = toCanonicalAabb(native, "left");
+      const canonical = toCanonicalAabb(native, handedness);
       considered++;
       const aabb: Aabb = [
         round(canonical[0]),
@@ -181,8 +180,8 @@ export function scanSceneProxy(scene: SceneContext, options: ScanSceneProxyOptio
     kind: "aabb",
     bounds,
     upAxis: options.upAxis ?? "y",
-    // Lite is left-handed; the AABBs above are already canonical.
-    handedness: "left",
+    // Of the source scene. The boxes above are canonical.
+    handedness,
     unitScale: options.unitScale ?? 1,
     meshes: kept,
     meshCount: considered,

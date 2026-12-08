@@ -1,6 +1,7 @@
 import type { Camera, SceneContext } from "@babylonjs/lite";
 import { createBabylonLiteProjector } from "@uptimizr/overlay/babylon-lite";
-import type { AnyEvent } from "@uptimizr/schema";
+import { fromCanonicalPosition, fromCanonicalQuat } from "@uptimizr/sdk-core";
+import type { AnyEvent, CoordinateHandedness } from "@uptimizr/schema";
 import {
   createReplaySession,
   warnInConsole,
@@ -16,6 +17,7 @@ import {
   type LiteReplayCamera,
   type LiteReplayFreeCamera,
 } from "./babylonLiteCamera.js";
+import { liteHandedness } from "./babylonLiteHandedness.js";
 import { notifyHost, type ReplayCallbackOptions } from "./callbacks.js";
 
 export { loadSceneBackdrop } from "./babylonLiteBackdrop.js";
@@ -69,10 +71,16 @@ const CANT_MOVE =
 function moveCamera(
   camera: LiteReplayCamera,
   event: Extract<AnyEvent, { type: "camera_sample" }>,
+  handedness: CoordinateHandedness,
 ): void {
   const { position, direction, fov } = event;
-  const [x, y, z] = position;
-  const [tx, ty, tz] = event.target ?? [x + direction[0], y + direction[1], z + direction[2]];
+  const target = event.target ?? [
+    position[0] + direction[0],
+    position[1] + direction[1],
+    position[2] + direction[2],
+  ];
+  const [x, y, z] = fromCanonicalPosition(position, handedness);
+  const [tx, ty, tz] = fromCanonicalPosition(target, handedness);
   // First, because older versions of Lite only notice it together with a movement.
   if (fov !== undefined) camera.fov = fov;
   Object.assign(camera.target, { x: tx, y: ty, z: tz });
@@ -93,8 +101,8 @@ function moveCamera(
  * Babylon Lite replay driver. Re-drives camera pose and scene actors, and passes every event to the
  * host's callbacks.
  *
- * Events are in the canonical left-handed frame (ADR 0018), which is also Lite's, so nothing is
- * converted.
+ * Events are in the canonical left-handed frame (ADR 0018), which is also Lite's. For a right-handed
+ * build (`babylon-lite-rh`) they are converted.
  *
  * It only reads/writes the scene — it never emits analytics events (ADR 0006).
  */
@@ -102,17 +110,18 @@ export function createBabylonLiteReplayDriver(
   options: BabylonLiteReplayDriverOptions,
 ): ReplayDriver {
   const read = createFrameReader();
+  const handedness = liteHandedness();
   if (options.camera && !isReplayCamera(options.camera)) warnInConsole(CANT_MOVE);
 
   function applyToScene(event: AnyEvent): void {
     if (event.type === "camera_sample") {
       const { camera } = options;
-      if (camera && isReplayCamera(camera)) moveCamera(camera, event);
+      if (camera && isReplayCamera(camera)) moveCamera(camera, event, handedness);
     } else if (event.type === "node_transform") {
       if (event.boneId !== undefined || event.childPath !== undefined) return;
       const node = resolveReplayNode(options.nodes?.[event.nodeId]);
-      node?.position?.set(...event.position);
-      node?.rotationQuaternion?.set(...event.rotation);
+      node?.position?.set(...fromCanonicalPosition(event.position, handedness));
+      node?.rotationQuaternion?.set(...fromCanonicalQuat(event.rotation, handedness));
       if (event.scale) node?.scaling?.set(...event.scale);
     }
   }
@@ -126,7 +135,7 @@ export function createBabylonLiteReplayDriver(
     apply(recorded: AnyEvent) {
       const event = read(recorded);
       applyToScene(event);
-      notifyHost(options, event, "left");
+      notifyHost(options, event, handedness);
     },
   };
 }

@@ -5,9 +5,9 @@ import type { Mesh, SceneContext } from "@babylonjs/lite";
 // provides; esbuild keeps it external — it is never bundled.
 import { createGpuPicker, disposePicker, pickAsync } from "@babylonjs/lite";
 
-/** A resolved GPU pick: the world-space hit point (Lite's left-handed frame) and mesh name. */
+/** A resolved GPU pick: the world-space hit point (in the scene's own frame) and mesh name. */
 export interface LitePickHit {
-  /** World-space hit point `[x, y, z]` in Lite's native (left-handed) frame. */
+  /** World-space hit point `[x, y, z]` in the scene's own frame. The collector converts it. */
   point: [number, number, number] | undefined;
   /** Name of the picked mesh, when it has one. */
   mesh: string | undefined;

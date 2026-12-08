@@ -23,11 +23,13 @@ import {
   createClickGuard,
   poseUnchanged,
   resolveCadence,
+  toCanonicalAabb,
   toCanonicalDirection,
   toCanonicalPosition,
   toCanonicalQuat,
 } from "@uptimizr/sdk-core";
-import type { Aabb, InputSource, Vec3 } from "@uptimizr/schema";
+import type { Aabb, CoordinateHandedness, InputSource, Vec3 } from "@uptimizr/schema";
+import { liteHandedness } from "./handedness.js";
 import { clamp01 } from "./vec.js";
 import { createScenePicker } from "./picker.js";
 import type { LitePickProbe } from "./picker.js";
@@ -99,9 +101,8 @@ interface WorldBounds {
 }
 
 /**
- * Read a Lite mesh's world bounds from its `boundMin` / `boundMax` box. Lite is
- * left-handed (canonical), so no Z flip is applied (unlike the three connector,
- * which negates Z). Returns `null` when the mesh has no bounds — procedural
+ * Read a Lite mesh's world bounds from its `boundMin` / `boundMax` box, in the
+ * scene's own frame. Returns `null` when the mesh has no bounds — procedural
  * meshes without loader bounds are skipped unless the host stamps them.
  */
 function readWorldBounds(mesh: MeshVisibilityView): WorldBounds | null {
@@ -170,30 +171,40 @@ function sphereInFrustum(
 }
 
 /**
+ * The world-space direction a camera looks in, in the scene's own frame and not normalized: the +Z axis
+ * of its world matrix, or −Z in a right-handed build.
+ */
+function viewAxis(wm: Mat4, handedness: CoordinateHandedness): Vec3T {
+  const sign = handedness === "right" ? -1 : 1;
+  return [m(wm, 8) * sign, m(wm, 9) * sign, m(wm, 10) * sign];
+}
+
+/**
  * Snapshot a Lite camera into an engine-agnostic {@link CameraGestureSample}
  * (ADR 0025) for navigation-gesture classification. Reads the same world matrix
- * as {@link CameraPose} sampling: translation for position, +Z basis for forward,
- * +Y basis for up. Lite is left-handed, so `toCanonical*` are identities. An
+ * as {@link CameraPose} sampling: translation for position, {@link viewAxis} for
+ * forward, +Y basis for up, all converted to the canonical frame. An
  * `ArcRotateCamera` supplies an explicit pivot (its target) and distance; other
  * cameras leave them unset and the classifier infers a pivot from the view rays.
  */
-function readGestureSample(camera: Camera): CameraGestureSample {
+function readGestureSample(camera: Camera, handedness: CoordinateHandedness): CameraGestureSample {
   const wm = camera.worldMatrix;
-  const position = toCanonicalPosition([m(wm, 12), m(wm, 13), m(wm, 14)], "left") as Vec3T;
-  const fLen = Math.hypot(m(wm, 8), m(wm, 9), m(wm, 10)) || 1;
-  const forward = toCanonicalDirection(
-    [m(wm, 8) / fLen, m(wm, 9) / fLen, m(wm, 10) / fLen],
-    "left",
-  ) as Vec3T;
+  const position = toCanonicalPosition([m(wm, 12), m(wm, 13), m(wm, 14)], handedness) as Vec3T;
+  const [fx, fy, fz] = viewAxis(wm, handedness);
+  const fLen = Math.hypot(fx, fy, fz) || 1;
+  const forward = toCanonicalDirection([fx / fLen, fy / fLen, fz / fLen], handedness) as Vec3T;
   const uLen = Math.hypot(m(wm, 4), m(wm, 5), m(wm, 6)) || 1;
   const up = toCanonicalDirection(
     [m(wm, 4) / uLen, m(wm, 5) / uLen, m(wm, 6) / uLen],
-    "left",
+    handedness,
   ) as Vec3T;
   const sample: CameraGestureSample = { position, forward, up };
   const arc = camera as unknown as ArcRotateView;
   if (typeof arc.alpha === "number" && arc.target) {
-    const pivot = toCanonicalPosition([arc.target.x, arc.target.y, arc.target.z], "left") as Vec3T;
+    const pivot = toCanonicalPosition(
+      [arc.target.x, arc.target.y, arc.target.z],
+      handedness,
+    ) as Vec3T;
     sample.pivot = pivot;
     sample.distance = Math.hypot(
       position[0] - pivot[0],
@@ -223,8 +234,8 @@ interface WorldMatrixNode {
  * Decompose a Lite world `Mat4` into position / rotation quaternion / scale (the
  * same column-major algorithm Babylon/three use): scale is the length of each
  * basis column (negate `sx` on a negative determinant to keep a proper rotation),
- * then the scale-normalized 3×3 is converted to a quaternion. Lite is left-handed
- * (canonical), so no handedness reflection is applied (ADR 0018).
+ * then the scale-normalized 3×3 is converted to a quaternion. The result is in the
+ * scene's own frame.
  */
 function decomposeWorldMatrix(mat: Mat4): NodeSample {
   const position: Vec3 = [m(mat, 12), m(mat, 13), m(mat, 14)];
@@ -279,15 +290,19 @@ function decomposeWorldMatrix(mat: Mat4): NodeSample {
 }
 
 /**
- * Read a Lite node's world transform into a `node_transform` sample. Lite is
- * left-handed (canonical), so `toCanonical*` are identities (called for
- * provenance/symmetry). Scale is omitted when identity (ADR 0027).
+ * Read a Lite node's world transform into a `node_transform` sample, in the
+ * canonical frame (ADR 0018). Scale is the same in both handednesses, and is
+ * omitted when identity (ADR 0027).
  */
-function readNodeTransform(node: WorldMatrixNode, scaleEps: number): NodeSample {
+function readNodeTransform(
+  node: WorldMatrixNode,
+  scaleEps: number,
+  handedness: CoordinateHandedness,
+): NodeSample {
   const local = decomposeWorldMatrix(node.worldMatrix);
   const sample: NodeSample = {
-    position: toCanonicalPosition(local.position, "left") as Vec3,
-    rotation: toCanonicalQuat(local.rotation, "left") as QuatT,
+    position: toCanonicalPosition(local.position, handedness) as Vec3,
+    rotation: toCanonicalQuat(local.rotation, handedness) as QuatT,
   };
   const s = local.scale;
   if (
@@ -611,9 +626,9 @@ export interface LiteCollectorOptions {
  *   are attached to the host canvas and hits are resolved asynchronously; late
  *   pick resolutions after `stop()` are dropped via the `disposed` flag.
  * - **FPS:** derived from the `deltaMs` Lite passes to `onBeforeRender`.
- * - **Coordinate frame:** Lite is **left-handed, y-up, unit-scale 1** — the same
- *   as the canonical wire frame — so the `toCanonical*` helpers are identities,
- *   still called at the emission boundary for provenance/symmetry (ADR 0018).
+ * - **Coordinate frame:** Lite is **left-handed, y-up, unit-scale 1**, the same as
+ *   the canonical wire frame (ADR 0018). World-space data of a right-handed build
+ *   (`babylon-lite-rh`) is converted before it is sent.
  */
 export function liteCollector(options: LiteCollectorOptions): Collector {
   const {
@@ -717,6 +732,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
   return {
     name: "babylon-lite",
     start(ctx: CollectorContext): CollectorHandle {
+      const handedness = liteHandedness();
       // The engine-agnostic aggregator (#10): the connector reads live engine
       // state into plain-number snapshot DTOs and hands them here; the
       // offload-eligible math (matrix decompose, visibility bucketing,
@@ -784,18 +800,14 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const px = m(wm, 12);
         const py = m(wm, 13);
         const pz = m(wm, 14);
-        // Forward is the world +Z basis (indices 8,9,10) — Babylon's getDirection(Z).
-        let fx = m(wm, 8);
-        let fy = m(wm, 9);
-        let fz = m(wm, 10);
+        let [fx, fy, fz] = viewAxis(wm, handedness);
         const len = Math.hypot(fx, fy, fz) || 1;
         fx /= len;
         fy /= len;
         fz /= len;
 
-        // Lite is left-handed → toCanonical* are identities (provenance/symmetry).
-        const position = toCanonicalPosition([px, py, pz], "left") as Vec3T;
-        const direction = toCanonicalDirection([fx, fy, fz], "left") as Vec3T;
+        const position = toCanonicalPosition([px, py, pz], handedness) as Vec3T;
+        const direction = toCanonicalDirection([fx, fy, fz], handedness) as Vec3T;
         const fov = typeof camera.fov === "number" ? camera.fov : undefined;
 
         // NaN or Infinity while the canvas has no size.
@@ -807,7 +819,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const arc = camera as unknown as ArcRotateView;
         const target =
           typeof arc.alpha === "number" && arc.target
-            ? (toCanonicalPosition([arc.target.x, arc.target.y, arc.target.z], "left") as Vec3T)
+            ? (toCanonicalPosition([arc.target.x, arc.target.y, arc.target.z], handedness) as Vec3T)
             : undefined;
 
         const pose: CameraPose = {
@@ -867,9 +879,8 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         // actor gets its own cadence-driven sampler: resolve the node (lazily —
         // resolvers handle load order), refuse cameras (the visitor camera is
         // already `camera_sample`; "events live once"), read the WORLD transform,
-        // and hand it to the aggregator. Lite is left-handed (canonical), so we
-        // pass the engine-decomposed sample; the aggregator owns the idle-diff so
-        // a static actor still costs nothing on the wire (#10).
+        // and hand it to the aggregator, which owns the idle-diff so a static
+        // actor still costs nothing on the wire (#10).
         const lookupScene = scene as unknown as ActorLookupScene;
         const refusedCamera = new Set<string>();
         for (const id of actorIds) {
@@ -901,7 +912,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
             snapshot({
               channel: "node",
               nodeId: id,
-              decomposed: readNodeTransform(node, cameraEpsilon),
+              decomposed: readNodeTransform(node, cameraEpsilon, handedness),
               scaleEps: cameraEpsilon,
             });
           };
@@ -930,9 +941,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
 
           const wm = camera.worldMatrix;
           const camPos: Vec3T = [m(wm, 12), m(wm, 13), m(wm, 14)];
-          // Raw (un-normalized) world +Z basis; the aggregator normalizes it. The
-          // frustum test only uses its sign, so the raw vector is equivalent.
-          const forward: Vec3T = [m(wm, 8), m(wm, 9), m(wm, 10)];
+          // Not normalized: the aggregator does that, and the frustum test only uses
+          // its sign. Both compare it with mesh centres, so these three stay in the
+          // scene's own frame.
+          const forward = viewAxis(wm, handedness);
           // Vertical FOV in radians (Lite fov is already radians); the aggregator
           // halves it. `0.8` mirrors the previous `0.4` half-FOV default.
           const fov = typeof camera.fov === "number" ? camera.fov : 0.8;
@@ -966,10 +978,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
               mesh: name,
               center: bounds.center,
               radius: bounds.radius,
-              // Ride the world AABB along only when bounds capture is on (#53); Lite
-              // is left-handed (canonical) so it needs no Z flip (ADR 0018). The
-              // aggregator dedupes/rounds it across the window.
-              ...(visBoundingBox ? { aabb: bounds.aabb } : {}),
+              // Ride the world AABB along only when bounds capture is on (#53), in the
+              // canonical frame (ADR 0018). The aggregator dedupes/rounds it across the
+              // window.
+              ...(visBoundingBox ? { aabb: toCanonicalAabb(bounds.aabb, handedness) } : {}),
             });
           }
           if (observations.length === 0) return;
@@ -1042,8 +1054,9 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const [px, py] = pixelOf(ev);
         const hit = await picker.pick(px, py);
         if (disposed || !hit) return {};
-        // Hit point is in Lite's left-handed world frame → canonical (identity).
-        const hitPoint = hit.point ? (toCanonicalPosition(hit.point, "left") as Vec3) : undefined;
+        const hitPoint = hit.point
+          ? (toCanonicalPosition(hit.point, handedness) as Vec3)
+          : undefined;
         return {
           ...(hitPoint ? { hitPoint } : {}),
           ...(hit.mesh ? { hitMesh: hit.mesh } : {}),
@@ -1081,8 +1094,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
                 lastGaze = {};
                 return;
               }
-              // Lite is left-handed → canonical (identity, ADR 0018).
-              const hitPoint = toCanonicalPosition(hit.point, "left") as Vec3T;
+              const hitPoint = toCanonicalPosition(hit.point, handedness) as Vec3T;
               lastGaze = { hitPoint, ...(hit.mesh ? { hitMesh: hit.mesh } : {}) };
             })
             .catch(() => {
@@ -1239,7 +1251,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       // is not an object interaction.
       const onGestureDown = (raw: unknown) => {
         gestureStart = {
-          sample: readGestureSample(camera),
+          sample: readGestureSample(camera, handedness),
           ts: ctx.now(),
           source: pointerSource(raw as PointerEventView),
         };
@@ -1253,7 +1265,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         snapshot({
           channel: "gesture",
           start: opened.sample,
-          end: readGestureSample(camera),
+          end: readGestureSample(camera, handedness),
           durationMs: Math.max(0, Math.round(ctx.now() - opened.ts)),
           options: { sensitivity: cameraGestureSensitivity },
           ...(opened.source ? { source: opened.source } : {}),

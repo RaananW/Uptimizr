@@ -14,9 +14,8 @@
  *
  * `@babylonjs/lite` is an optional peer dependency — the connector reads from the
  * host application's Lite instance and never bundles its own. Lite's native frame
- * is **left-handed, y-up, unit-scale 1** — the same as the canonical wire frame
- * (ADR 0018) — so the `toCanonical*` normalizers are identities, still applied at
- * the emission boundary for provenance/symmetry.
+ * is **left-handed, y-up, unit-scale 1**, the same as the canonical wire frame
+ * (ADR 0018). The data of a right-handed build (`babylon-lite-rh`) is converted.
  */
 
 export { trackScene, trackSceneAsync } from "./trackScene.js";

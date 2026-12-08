@@ -1,7 +1,7 @@
 ---
 title: Multi-scene experiences
 description: Track game levels, multi-room walkthroughs, and viewers that swap models — all within a single, replay-complete session.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-08
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -135,8 +135,8 @@ await registerRegions(
 ```
 
 `bounds` is `[minX, minY, minZ, maxX, maxY, maxZ]` in Uptimizr's left-handed, y-up frame, like all
-recorded positions. In a right-handed engine (three.js, PlayCanvas, or Babylon.js with
-`useRightHandedSystem`), negate both Z values and swap them.
+recorded positions. In a right-handed engine (three.js, PlayCanvas, Babylon.js with
+`useRightHandedSystem`, or a right-handed build of Babylon Lite), negate both Z values and swap them.
 
 Then read any spatial aggregate for just that place:
 

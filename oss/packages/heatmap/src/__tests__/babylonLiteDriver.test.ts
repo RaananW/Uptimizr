@@ -1,11 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Lite is WebGPU-only with no headless/Null engine, so the engine free functions
 // are mocked to capture the buffers the driver builds (pure structural stubs).
 const lite = vi.hoisted(() => {
   const mesh: Record<string, unknown> = { name: "", material: undefined, visible: undefined };
+  // A camera that looks along +Z, with its Z axis in the world matrix: −1 in a right-handed build.
+  const worldMatrix = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
   return {
     mesh,
+    worldMatrix,
+    createFreeCamera: vi.fn(() => ({ worldMatrix })),
     createBox: vi.fn(() => mesh),
     createStandardMaterial: vi.fn(() => ({
       emissiveColor: [0, 0, 0],
@@ -29,6 +33,7 @@ const lite = vi.hoisted(() => {
 
 vi.mock("@babylonjs/lite", () => ({
   createBox: lite.createBox,
+  createFreeCamera: lite.createFreeCamera,
   createStandardMaterial: lite.createStandardMaterial,
   addToScene: lite.addToScene,
   removeFromScene: lite.removeFromScene,
@@ -40,7 +45,7 @@ vi.mock("@babylonjs/lite", () => ({
   onBeforeRender: lite.onBeforeRender,
 }));
 
-import { createBabylonLiteHeatmapDriver } from "../drivers/babylon-lite.js";
+import { createBabylonLiteHeatmapDriver, showGazeDome } from "../drivers/babylon-lite.js";
 
 function makeScene() {
   return { surface: { engine: {} } } as never;
@@ -165,5 +170,51 @@ describe("createBabylonLiteHeatmapDriver follow mode", () => {
     lite.setThinInstances.mockClear();
     frameCb?.(16);
     expect(lite.setThinInstances).not.toHaveBeenCalled();
+  });
+});
+
+describe("in a right-handed build", () => {
+  beforeEach(() => void (lite.worldMatrix[10] = -1));
+  afterEach(() => {
+    lite.worldMatrix[10] = 1;
+    vi.unstubAllGlobals();
+  });
+  const drawnAt = () => {
+    const matrix = lite.setThinInstances.mock.calls.at(-1)![1] as Float32Array;
+    return Array.from(matrix.slice(12, 15));
+  };
+
+  it("draws the heat where it was recorded", () => {
+    const driver = createBabylonLiteHeatmapDriver({ scene: makeScene() });
+    driver.render([{ position: [1, 2, 3], scale: 1, color: [1, 1, 1, 1] }]);
+    expect(drawnAt()).toEqual([1, 2, -3]);
+  });
+
+  it("mirrors the heat but not the camera it follows", () => {
+    const driver = createBabylonLiteHeatmapDriver({
+      scene: makeScene(),
+      follow: () => [10, 0, -5],
+    });
+    driver.render([{ position: [1, 2, 3], scale: 1, color: [1, 1, 1, 1] }]);
+    expect(drawnAt()).toEqual([11, 2, -8]);
+  });
+
+  it("takes the center of a gaze dome in the scene's own coordinates", async () => {
+    const domeAt = async (z: number): Promise<number[]> => {
+      const bins = [{ azimuth_bin: 3, elevation_bin: 2, count: 1 }];
+      vi.stubGlobal("fetch", async () => Response.json(bins));
+      const overlay = await showGazeDome({
+        scene: makeScene(),
+        endpoint: "https://collect.example",
+        apiKey: "key",
+        bins: 4,
+        style: { center: [0, 0, z] },
+      });
+      overlay.dispose();
+      return drawnAt();
+    };
+    const [, , atOrigin] = await domeAt(0);
+    const [, , moved] = await domeAt(7);
+    expect(moved! - atOrigin!).toBeCloseTo(7, 4);
   });
 });

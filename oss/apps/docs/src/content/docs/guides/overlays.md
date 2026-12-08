@@ -1,7 +1,7 @@
 ---
 title: In-scene heatmap overlays
 description: Show click heatmaps, world heatmaps and gaze domes on your own running 3D scene with @uptimizr/heatmap.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-08
 ---
 
 Beyond the dashboard viewers, you can show analytics **on your own running scene** with
@@ -237,6 +237,9 @@ import { showWorldHeatmap } from "@uptimizr/heatmap/babylon-lite";
 
 const world = await showWorldHeatmap({ scene, endpoint, apiKey, cellSize: 0.5 });
 ```
+
+In a [right-handed build of Lite](/docs/connectors/babylon-lite/#right-handed-builds) the heat is converted to your
+scene's frame.
 
 ## Building your own overlay
 

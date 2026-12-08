@@ -530,8 +530,8 @@ Found while building Babylon Lite (R10):
 
 - **No aspect ratio from Babylon Lite.** As with three.js, the connector didn't record `camera_sample.aspect`.
   Fixed there.
-- **Right-handed builds of Babylon Lite** (bundler condition `babylon-lite-rh`) aren't supported by the
-  connector, which always reports and reads a left-handed scene.
+- **Right-handed builds of Babylon Lite** (bundler condition `babylon-lite-rh`) weren't supported at first.
+  Fixed for capture, replay, overlay and heatmap in #492.
 
 Decided while building PlayCanvas (R11):
 

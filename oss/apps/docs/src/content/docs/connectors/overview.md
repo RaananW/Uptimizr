@@ -1,7 +1,7 @@
 ---
 title: 3D engine connectors
 description: Which 3D engines Uptimizr supports, what every connector captures, and how to pick one for a WebGL, WebGPU or WebXR app.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-08
 ---
 
 A **connector** is the engine-specific adapter that observes your 3D scene and emits events. Every
@@ -64,8 +64,9 @@ file URL. Disable it with `capture: { assetLoad: false }`.
   callback. No cookies, no persistent IDs.
 - **Canonical coordinate frame.** World-space data is normalized to Uptimizr's canonical wire frame
   (left-handed, y-up) at the emission boundary, while `connector.coordinateSystem` records the
-  engine's native frame for provenance. On Babylon.js this includes
-  [right-handed scenes](/docs/connectors/babylon/#right-handed-scenes).
+  engine's native frame for provenance. This includes
+  [right-handed Babylon.js scenes](/docs/connectors/babylon/#right-handed-scenes) and
+  [right-handed builds of Babylon Lite](/docs/connectors/babylon-lite/#right-handed-builds).
 - **Shared option names.** Core `sampling` and `capture` names are shared across connectors, and you
   hand the scene/camera/renderer to `trackScene` differently per engine. Some options are
   engine-specific (`keyBindings` and bone capture are not on Babylon Lite, `capture.compileStall` is
