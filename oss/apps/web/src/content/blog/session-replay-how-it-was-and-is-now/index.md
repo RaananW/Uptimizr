@@ -2,6 +2,7 @@
 title: "Session replay: how it was, and how it is now"
 description: "Uptimizr replays a visitor's session inside your own 3D scene, without video. What made that hard to use, what one call now does for you, and what comes next."
 date: 2026-12-07
+updated: 2026-12-08
 tags: [replay, release]
 image: ./cover.png
 imageAlt: "A session replayed from above: a blue dot and cone show where the visitor stands and looks, and an orange line runs to the pedestal they clicked"
@@ -137,9 +138,21 @@ As of 7 December 2026, these parts are planned:
   `goLive()`.
 - **A 2D heatmap** over your scene, on the same transparent canvas.
 
+**Update, 8 December 2026:** all four are on npm.
+
+- [`replaySession`](/docs/guides/replay/#load-play-and-follow-in-one-call) works in Babylon Lite and
+  PlayCanvas, with the overlay. (`@uptimizr/replay` 1.3.0, `@uptimizr/overlay` 0.2.0,
+  `@uptimizr/babylon-lite` 1.1.0, `@uptimizr/playcanvas` 1.1.0)
+- The [script-tag build](/docs/guides/replay/#option-b--script-tag) for Babylon.js follows live sessions and
+  draws the overlay too. (`@uptimizr/replay` 1.3.0)
+- [`<uptimizr-replay-controls>`](/docs/guides/replay/controls/) adds play, speed, a timeline and a LIVE
+  button. (`@uptimizr/replay` 1.3.0)
+- [`showScreenHeatmap`](/docs/guides/overlays/#heatmap-over-the-scene) draws a click heatmap over your
+  running scene. (`@uptimizr/heatmap` 1.1.0)
+
 The reasoning, including the options we turned down, is in
 [ADR 0058](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0058-in-scene-live-replay.md), and
-[issue #464](https://github.com/RaananW/Uptimizr/issues/464) tracks the work. If you tried replay before
+[issue #464](https://github.com/RaananW/Uptimizr/issues/464) tracked the work. If you tried replay before
 and gave up, tell us what got in the way. New posts are in the [RSS feed](/blog/rss.xml).
 
 ## Shipped recently
