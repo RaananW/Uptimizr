@@ -1,5 +1,45 @@
 # @uptimizr/replay
 
+## 1.3.0
+
+### Minor Changes
+
+- f088179: Replay and follow a session in a Babylon Lite scene with one call: `replaySession` from `@uptimizr/replay/babylon-lite`. It works as it does for Babylon.js and three.js, with an `ArcRotateCamera` or a `FreeCamera`. Until `dispose()` the camera ignores its controls and your own code. The projector for the overlay is also available on its own, as `createBabylonLiteProjector` from `@uptimizr/overlay/babylon-lite`.
+
+  `createBabylonLiteReplayDriver` takes `onEvent`, which gets every replayed event, and can move a `FreeCamera`. `camera` is now optional. The positional callbacks (`onPointer`, `onCustom`, …) still work but are deprecated. Samples of an actor's children (`childPath`) no longer move the actor itself.
+
+- 814af19: Add `<uptimizr-replay-controls>` at `@uptimizr/replay/controls`, a control bar for a replay: play and pause, speed, a timeline with marks for interactions, custom events, scene changes and errors, a **LIVE** button, and one that closes the replay. It needs no framework, works with the keyboard and a strict Content-Security-Policy, and is light or dark like your page.
+
+  In the script-tag build, it is `UptimizrReplay.createReplayControls(replay)`.
+
+  `ReplaySession` and `ReplayPlayer` now have `events` and `startTs`, and report `playing` when playback starts or stops. `ReplaySession` also has `isDisposed`, and reports `dispose` after it has given everything back.
+
+- 7fbb50f: Add `replaySession` to `@uptimizr/replay/playcanvas`: replay a session in your PlayCanvas app, follow it while it is live and draw the visitor's pointer over it, with one call. Pass the scripts that move your camera as `controls`. They are off until `dispose()`, which also restores the view your user had.
+
+  The PlayCanvas driver takes `onEvent(event)`, which receives every replayed event as recorded. The positional callbacks (`onPointer`, `onMeshInteraction`, `onCustom` and the others) still work and are deprecated. The driver also replays views straight down or up, and cameras with `horizontalFov`, correctly.
+
+- a00f8ce: The script-tag build can follow a live session and draw over the scene. `UptimizrReplay.replayInScene` now runs on
+  `replaySession` and takes its options, such as `live`, `overlay`, `client`, `signal` and `onEvent`, and `getToken`
+  in place of `apiKey`. It returns the full session with `dispose()`.
+
+  While a session plays, the camera's own controls are off. Your user can move the camera again whenever playback is
+  paused, stopped or complete. A session without events is now a console warning, not an error.
+
+  `createCollectorSource` takes `onMalformedLine`, which reports stored events that were skipped.
+
+### Patch Changes
+
+- a00f8ce: Make the bundles for pages without a build step much smaller. They contained every translation of Zod's error
+  messages. The connector bundles shrink from about 500 KB to 150 KB (48 KB gzipped), and the replay bundle from
+  549 KB to 231 KB. If you bundle Uptimizr with esbuild yourself, your app gets smaller too.
+- Updated dependencies [e1cd371]
+- Updated dependencies [7fbb50f]
+- Updated dependencies [f088179]
+- Updated dependencies [a00f8ce]
+  - @uptimizr/overlay@0.2.0
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/sdk-core@1.3.1
+
 ## 1.2.0
 
 ### Minor Changes

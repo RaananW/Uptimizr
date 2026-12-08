@@ -1,5 +1,12 @@
 # @uptimizr/metrics
 
+## 0.2.4
+
+### Patch Changes
+
+- Updated dependencies [a00f8ce]
+  - @uptimizr/schema@1.3.1
+
 ## 0.2.3
 
 ### Patch Changes

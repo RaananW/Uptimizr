@@ -1,5 +1,13 @@
 # @uptimizr/db-clickhouse
 
+## 2.2.3
+
+### Patch Changes
+
+- Updated dependencies [a00f8ce]
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/db@2.2.3
+
 ## 2.2.2
 
 ### Patch Changes

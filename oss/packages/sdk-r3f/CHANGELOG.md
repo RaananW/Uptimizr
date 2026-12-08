@@ -1,5 +1,14 @@
 # @uptimizr/r3f
 
+## 1.0.14
+
+### Patch Changes
+
+- Updated dependencies [a00f8ce]
+  - @uptimizr/schema@1.3.1
+  - @uptimizr/three@1.1.1
+  - @uptimizr/sdk-core@1.3.1
+
 ## 1.0.13
 
 ### Patch Changes
