@@ -1,5 +1,13 @@
 # @uptimizr/react
 
+## 1.6.3
+
+### Patch Changes
+
+- Updated dependencies [97c1971]
+  - @uptimizr/replay@1.3.1
+  - @uptimizr/heatmap@1.1.1
+
 ## 1.6.2
 
 ### Patch Changes
