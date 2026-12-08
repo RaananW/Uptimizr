@@ -34,7 +34,7 @@ interface SpatialStats {
 interface Representation {
   sceneId: string;
   bounds: [number, number, number, number, number, number] | null;
-  proxy: { meshCount: number; bounds: number[] } | null;
+  proxy: { meshCount: number; bounds: number[]; capturedAt: number } | null;
 }
 
 async function getJson<T>(request: APIRequestContext, url: string): Promise<T> {
@@ -71,12 +71,14 @@ for (const engine of ["babylon", "three", "playcanvas"] as const) {
     //    section (ADR 0040 §5), not a single whole-world proxy. The button lives in
     //    the controls panel, which boots collapsed.
     await openControls(page);
+    const registeredAt = Date.now();
     await page.locator("#registerProxyButton").click();
     await expect(page.locator("#heatmapStatus")).toContainText(/Registered \d+ section proxies/);
 
     // 3) Every section the layout declares gets its own stored representation — even
     //    ones the visitor never entered — so each area's world heatmap has a backdrop.
-    //    Read-after-write over the embedded store can lag a beat, so poll.
+    //    Read-after-write over the embedded store can lag a beat, so poll. The engines
+    //    share their section ids and the store, so a proxy from an earlier test doesn't count.
     const sectionIds = [
       "expanse-plaza",
       "expanse-ramp",
@@ -90,7 +92,8 @@ for (const engine of ["babylon", "three", "playcanvas"] as const) {
         .poll(
           async () => {
             rep = await getRepresentation(request, sceneId);
-            return rep?.proxy?.meshCount ?? 0;
+            const proxy = rep?.proxy;
+            return proxy && proxy.capturedAt >= registeredAt ? proxy.meshCount : 0;
           },
           { timeout: 15_000 },
         )
