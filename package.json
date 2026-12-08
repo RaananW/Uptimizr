@@ -5,7 +5,7 @@
   "description": "Uptimizr — open-source, privacy-first analytics for 3D scenes",
   "license": "Apache-2.0",
   "type": "module",
-  "packageManager": "pnpm@11.22.0",
+  "packageManager": "pnpm@11.29.0",
   "engines": {
     "node": ">=22",
     "pnpm": ">=11"
@@ -69,10 +69,10 @@
     "dotenv-cli": "^11.1.0",
     "eslint": "^10.16.0",
     "fontkit": "^3.0.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "rimraf": "^6.1.4",
     "sharp": "^0.35.6",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "wawoff2": "^2.0.1",

@@ -17,6 +17,8 @@ const nextConfig = {
   // the root AGENTS.md and .github/instructions, so opt out rather than carry a
   // second, machine-owned instruction surface that dirties the tree each build.
   agentRules: false,
+  // Next 16.5 does the same with a block of upgrade reminders, on by default.
+  experimental: { agentUpgrade: false },
   ...(isStatic ? { output: "export" } : {}),
   ...(basePath ? { basePath, assetPrefix: basePath } : {}),
   // Expose the base path to the client so public-folder assets (logo, favicon)

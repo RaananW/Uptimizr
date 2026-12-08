@@ -86,9 +86,9 @@
     "@uptimizr/schema": "workspace:*"
   },
   "devDependencies": {
-    "@babylonjs/core": "^9.38.0",
-    "@babylonjs/lite": "^1.42.0",
-    "@babylonjs/loaders": "^9.38.0",
+    "@babylonjs/core": "^9.38.1",
+    "@babylonjs/lite": "^1.44.0",
+    "@babylonjs/loaders": "^9.38.1",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
