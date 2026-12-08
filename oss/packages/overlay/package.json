@@ -88,8 +88,8 @@
     }
   },
   "devDependencies": {
-    "@babylonjs/core": "^9.38.0",
-    "@babylonjs/lite": "^1.42.0",
+    "@babylonjs/core": "^9.38.1",
+    "@babylonjs/lite": "^1.44.0",
     "@uptimizr/sdk-core": "workspace:*",
     "jsdom": "^31.0.1",
     "playcanvas": "2.24.3",

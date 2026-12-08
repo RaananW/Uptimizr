@@ -52,7 +52,7 @@
   "dependencies": {
     "@uptimizr/db": "workspace:*",
     "@uptimizr/schema": "workspace:*",
-    "mssql": "^12.8.3"
+    "mssql": "^12.8.4"
   },
   "devDependencies": {
     "@types/mssql": "^12.3.2",
