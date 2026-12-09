@@ -70,6 +70,69 @@ describe("classifyCameraGesture", () => {
     expect(g?.zoomRatio).toBeCloseTo(2, 5);
   });
 
+  // #498: a perspective arc-rotate camera reports both an fov and a radius, so the
+  // classifier must not let an unchanged fov hide a radius change.
+  it("classifies an arc-rotate radius change as a dolly when the camera also has an fov", () => {
+    const start: CameraGestureSample = {
+      position: [0, 0, -10],
+      forward: [0, 0, 1],
+      pivot: [0, 0, 0],
+      distance: 10,
+      fov: 0.8,
+    };
+    const end: CameraGestureSample = {
+      position: [0, 0, -5],
+      forward: [0, 0, 1],
+      pivot: [0, 0, 0],
+      distance: 5,
+      fov: 0.8,
+    };
+    const g = classifyCameraGesture(start, end);
+    expect(g?.kind).toBe("dolly");
+    expect(g?.zoomRatio).toBeCloseTo(2, 5);
+  });
+
+  it("classifies an fov change as a zoom when an arc-rotate camera keeps its radius", () => {
+    const start: CameraGestureSample = {
+      position: [0, 0, -10],
+      forward: [0, 0, 1],
+      pivot: [0, 0, 0],
+      distance: 10,
+      fov: 0.8,
+    };
+    const end: CameraGestureSample = {
+      position: [0, 0, -10],
+      forward: [0, 0, 1],
+      pivot: [0, 0, 0],
+      distance: 10,
+      fov: 0.4,
+    };
+    const g = classifyCameraGesture(start, end);
+    expect(g?.kind).toBe("zoom");
+    expect(g?.zoomRatio).toBeCloseTo(2, 5);
+  });
+
+  it("reports the larger magnification when both the radius and the fov change", () => {
+    const base: Pick<CameraGestureSample, "forward" | "pivot"> = {
+      forward: [0, 0, 1],
+      pivot: [0, 0, 0],
+    };
+    // Radius 10 → 8 (ratio 1.25) beats fov 0.8 → 0.75 (ratio ~1.07).
+    const dolly = classifyCameraGesture(
+      { ...base, position: [0, 0, -10], distance: 10, fov: 0.8 },
+      { ...base, position: [0, 0, -8], distance: 8, fov: 0.75 },
+    );
+    expect(dolly?.kind).toBe("dolly");
+    expect(dolly?.zoomRatio).toBeCloseTo(1.25, 5);
+    // Radius 10 → 9.5 (ratio ~1.05) loses to fov 0.8 → 0.5 (ratio 1.6).
+    const zoom = classifyCameraGesture(
+      { ...base, position: [0, 0, -10], distance: 10, fov: 0.8 },
+      { ...base, position: [0, 0, -9.5], distance: 9.5, fov: 0.5 },
+    );
+    expect(zoom?.kind).toBe("zoom");
+    expect(zoom?.zoomRatio).toBeCloseTo(1.6, 5);
+  });
+
   it("classifies a pivot-less translation as a fly", () => {
     const start: CameraGestureSample = { position: [0, 0, -10], forward: [0, 0, 1] };
     const end: CameraGestureSample = { position: [5, 0, -10], forward: [0, 0, 1] };

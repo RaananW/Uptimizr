@@ -1,7 +1,7 @@
 ---
 title: Custom events & input
 description: Record your own domain events, capture keyboard/gamepad input actions, report capability fallbacks, and switch scenes within a session.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-09
 ---
 
 The built-in channels cover pointer, camera, mesh, and performance. These APIs let your app contribute
@@ -63,10 +63,11 @@ pointer-lock / FPS scenes where the canvas rarely holds focus.
 On by default on the Babylon, three.js, PlayCanvas and Babylon Lite connectors (and so on
 react-three-fiber and A-Frame). Each gesture records navigation intent — a `kind` of `orbit`, `pan`,
 `dolly`, `zoom`, `roll`, `fly` or `navigate` — with `durationMs` and, where they apply, `orbitDeg`,
-`rollDeg`, `zoomRatio` and `panDist`, so navigation stays separate from object selection. Turn it
-off with `capture.cameraGesture: false`. The collector option `cameraGestureSensitivity` (default
-`1`) scales every dead-zone: above `1` ignores smaller moves. Read the rollup from
-`GET /api/v1/camera-gestures`.
+`rollDeg`, `zoomRatio` and `panDist`, so navigation stays separate from object selection. A `dolly`
+moves an arc-rotate camera closer to or further from its target; a `zoom` changes the field of view.
+When both change, the larger change sets the kind. Turn it off with `capture.cameraGesture: false`.
+The collector option `cameraGestureSensitivity` (default `1`) scales every dead-zone: above `1`
+ignores smaller moves. Read the rollup from `GET /api/v1/camera-gestures`.
 
 ## Capability changes (fallbacks & recovery)
 

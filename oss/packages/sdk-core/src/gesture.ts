@@ -212,18 +212,28 @@ export function classifyCameraGesture(
   const orbitDeg = angleDeg(start.forward, end.forward);
   const rollDeg = computeRollDeg(start, end);
 
-  // Magnification: prefer fov change (zoom); else a pivot-distance change (dolly).
-  let zoomRatio: number | undefined;
-  let zoomIsDolly = false;
-  if (start.fov !== undefined && end.fov !== undefined && end.fov > 1e-6) {
-    zoomRatio = start.fov / end.fov;
-  } else if (
+  // Magnification: an fov change is a zoom, an explicit pivot-distance change is a
+  // dolly. A perspective camera always reports an fov, so both ratios are measured
+  // and the one that changed more wins (#498). Preferring the fov whenever it is
+  // present would read every radius change of an arc-rotate camera as "no zoom".
+  const fovRatio =
+    start.fov !== undefined && end.fov !== undefined && end.fov > 1e-6
+      ? start.fov / end.fov
+      : undefined;
+  const dollyRatio =
     explicitPivot &&
     start.distance !== undefined &&
     end.distance !== undefined &&
     end.distance > 1e-6
+      ? start.distance / end.distance
+      : undefined;
+  let zoomRatio = fovRatio;
+  let zoomIsDolly = false;
+  if (
+    dollyRatio !== undefined &&
+    (fovRatio === undefined || Math.abs(dollyRatio - 1) > Math.abs(fovRatio - 1))
   ) {
-    zoomRatio = start.distance / end.distance;
+    zoomRatio = dollyRatio;
     zoomIsDolly = true;
   }
 
