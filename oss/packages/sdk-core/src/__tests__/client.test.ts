@@ -892,6 +892,113 @@ describe("flush delivery under failure (#402)", () => {
     for (const b of bodies) expect(b.events.length).toBeLessThanOrEqual(LIMITS.maxBatchEvents);
   });
 
+  /** Stub `fetch` as a reachable collector that accepts every batch (202). */
+  function stubFetchCollector() {
+    const bodies: CollectRequest[] = [];
+    const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string) as CollectRequest);
+      return { ok: true, status: 202 } as Response;
+    });
+    vi.stubGlobal("fetch", fetchFn);
+    return { bodies, fetchFn };
+  }
+
+  // #418: one event can be bigger than the whole beacon quota. It is sent alone,
+  // the beacon refuses it, and before the fix it was retried with sendBeacon on
+  // the backoff until the queue evicted it, holding up everything behind it.
+  it("delivers a single event over the beacon quota with fetch", async () => {
+    const beacon = stubBeacon();
+    const net = stubFetchCollector();
+    const client = new UptimizrClient({
+      projectId: "proj_demo",
+      endpoint: "https://collect.test",
+      flushIntervalMs: 0,
+      batchSize: 1000,
+    });
+    client.start();
+    const props = Object.fromEntries(
+      Array.from({ length: 64 }, (_, i) => [`p${i}`, "x".repeat(1024)]),
+    );
+    client.track("huge", props);
+    client.track("after");
+    await client.flush();
+
+    expect(beacon.refused).toHaveLength(1);
+    expect(beacon.refused[0]).toBeGreaterThan(64 * 1024);
+    expect(net.fetchFn).toHaveBeenCalledTimes(1);
+    expect(net.fetchFn.mock.calls[0]![1]).toMatchObject({ keepalive: false });
+    const viaBeacon = (await parseBlobs(beacon.accepted)).flatMap((b) => b.events);
+    const viaFetch = net.bodies.flatMap((b) => b.events);
+    expect(viaFetch.map(label)).toEqual(["huge"]);
+    // Delivery stays ordered and nothing is left waiting on a retry.
+    expect(viaBeacon.map(label)).toEqual(["session_start", "after"]);
+    await client.stop();
+  });
+
+  // #418: the quota is shared by the beacons still in flight, so a second large
+  // batch sent right after the first is refused. It goes out with fetch at once
+  // instead of waiting a backoff step per batch.
+  it("sends a batch the shared beacon quota refuses with fetch, without backing off", async () => {
+    vi.useFakeTimers();
+    const accepted: Blob[] = [];
+    let inFlight = 0; // beacons queued by the browser and not yet sent
+    vi.stubGlobal("navigator", {
+      sendBeacon: (_url: string, data: Blob) => {
+        if (inFlight + data.size > 64 * 1024) return false;
+        inFlight += data.size;
+        accepted.push(data);
+        return true;
+      },
+    });
+    const net = stubFetchCollector();
+    const client = new UptimizrClient({
+      projectId: "proj_demo",
+      endpoint: "https://collect.test",
+      flushIntervalMs: 0,
+      batchSize: 1000,
+    });
+    client.start();
+    for (let i = 0; i < 20; i++) client.emit(bigError(i)); // ~90 KB -> two chunks
+    await client.flush();
+
+    expect(accepted).toHaveLength(1);
+    expect(net.fetchFn).toHaveBeenCalledTimes(1);
+    const viaBeacon = (await parseBlobs(accepted)).flatMap((b) => b.events);
+    const viaFetch = net.bodies.flatMap((b) => b.events);
+    expect([...viaBeacon, ...viaFetch].map(message)).toEqual([
+      "session_start",
+      ...Array.from({ length: 20 }, (_, i) => `boom ${i}`),
+    ]);
+    // No retry was scheduled: nothing more goes out later.
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(accepted).toHaveLength(1);
+    expect(net.fetchFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the unload flush beacon-only: a refused batch is re-queued, not fetched", async () => {
+    const win = installFakeWindow();
+    try {
+      const beacon = stubBeacon();
+      const net = stubFetchCollector();
+      const client = new UptimizrClient({
+        projectId: "proj_demo",
+        endpoint: "https://collect.test",
+        flushIntervalMs: 0,
+        batchSize: 1000,
+      });
+      client.start();
+      const props = Object.fromEntries(
+        Array.from({ length: 64 }, (_, i) => [`p${i}`, "x".repeat(1024)]),
+      );
+      client.track("huge", props);
+      win.fire("pagehide");
+      await vi.waitFor(() => expect(beacon.refused).toHaveLength(1));
+      expect(net.fetchFn).not.toHaveBeenCalled();
+    } finally {
+      win.restore();
+    }
+  });
+
   it("re-queues only the chunk that failed, keeping event order", async () => {
     const sent: CollectRequest[] = [];
     let failNext = false;
@@ -936,6 +1043,13 @@ describe("flush delivery under failure (#402)", () => {
           return true;
         },
       });
+      // Offline: the steady-state fetch fallback (#418) fails as well.
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => {
+          throw new TypeError("Failed to fetch");
+        }),
+      );
       const client = new UptimizrClient({
         projectId: "proj_demo",
         endpoint: "https://collect.test",

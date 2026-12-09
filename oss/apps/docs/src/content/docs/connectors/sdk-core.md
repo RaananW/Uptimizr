@@ -1,7 +1,7 @@
 ---
 title: sdk-core (advanced)
 description: Build an UptimizrClient directly for custom transports, beforeSend hooks, and multiple collectors.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-09
 ---
 
 `trackScene` is the one-call path. When you need finer control — a custom transport, a `beforeSend`
@@ -95,7 +95,14 @@ only the event cap applies, since the worker posts with `fetch`). Only one flush
 time; a call made while one is running joins it. When a batch fails, it stays queued in order and
 the client retries after 1 s, doubling up to 60 s, instead of on every new event. Calling `flush()`
 yourself still tries at once, and the page-exit flush ignores the backoff. A custom `transport`
-receives the same bounded batches.
+receives the same bounded batches; its `send(batch, options)` gets `options.unload === true` on the
+page-exit flush.
+
+The default transport sends a batch with a plain `fetch` when `sendBeacon` refuses it outside the
+page-exit flush, for example when beacons still in flight use up the quota or a single event is
+bigger than it. The `fetch` is settled by its response status, so a backlog drains without waiting
+on the backoff. The page-exit flush stays beacon-only, and a batch the browser refuses there is
+re-queued.
 
 ## Custom collectors
 

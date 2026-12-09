@@ -98,6 +98,7 @@ export type {
   TrackInputOptions,
   CapabilityChangeReport,
   Transport,
+  TransportSendOptions,
   UptimizrConfig,
 } from "./types.js";
 

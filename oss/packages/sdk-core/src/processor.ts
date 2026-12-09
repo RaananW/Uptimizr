@@ -43,12 +43,13 @@ export interface Processor {
  * The default processor: serialize + dispatch on the main thread via the given
  * transport. This is the no-op-fallback baseline — identical to the behaviour
  * before the seam was introduced. Both the steady-state and unload paths use the
- * same transport (the beacon transport already prefers `sendBeacon`).
+ * same transport; the unload path passes `{ unload: true }` so the beacon
+ * transport stays beacon-only there (#418).
  */
 export function createMainProcessor(transport: Transport): Processor {
   return {
     process: (batch) => transport.send(batch),
-    processUnload: (batch) => transport.send(batch),
+    processUnload: (batch) => transport.send(batch, { unload: true }),
     dispose: () => {
       /* nothing to release */
     },
@@ -215,7 +216,7 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
         }
       });
     },
-    processUnload: (batch) => options.unloadTransport.send(batch),
+    processUnload: (batch) => options.unloadTransport.send(batch, { unload: true }),
     dispose: () => {
       if (disposed) {
         return;
