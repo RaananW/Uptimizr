@@ -15,6 +15,8 @@ export type { RegisterRegionsOptions } from "./regions.js";
 export { SDK_VERSION } from "./version.js";
 export { resolveCadence } from "./sampling.js";
 export { classifyCameraGesture, DEFAULT_GESTURE_THRESHOLDS } from "./gesture.js";
+export { createWheelGestureBracket, WHEEL_GESTURE_IDLE_MS } from "./wheelGesture.js";
+export type { WheelGestureBracket, WheelGestureBracketOptions } from "./wheelGesture.js";
 export {
   CANONICAL_FRAME,
   toCanonicalAabb,

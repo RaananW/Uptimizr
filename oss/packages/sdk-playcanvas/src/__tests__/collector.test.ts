@@ -358,6 +358,7 @@ describe("playcanvasCollector", () => {
     expect(canvas.count("pointerdown")).toBe(3);
     expect(canvas.count("pointerup")).toBe(2);
     expect(canvas.count("click")).toBe(1);
+    expect(canvas.count("wheel")).toBe(1); // the camera_gesture wheel bracket (ADR 0060)
     expect(canvas.count("webglcontextlost")).toBe(1);
     expect(app.frameendCount()).toBe(1);
 
@@ -367,6 +368,7 @@ describe("playcanvasCollector", () => {
       "pointerdown",
       "pointerup",
       "click",
+      "wheel",
       "webglcontextlost",
       "webglcontextrestored",
     ]) {

@@ -133,6 +133,46 @@ describe("classifyCameraGesture", () => {
     expect(zoom?.zoomRatio).toBeCloseTo(1.6, 5);
   });
 
+  describe("magnifyOnly (a wheel bracket, ADR 0060)", () => {
+    const start: CameraGestureSample = { position: [0, 0, -10], forward: [0, 0, 1], fov: 0.8 };
+
+    it("classifies a pivot-less push along the view as a dolly with no zoomRatio or panDist", () => {
+      const end: CameraGestureSample = { position: [0, 0, -7], forward: [0, 0, 1], fov: 0.8 };
+      const g = classifyCameraGesture(start, end, { magnifyOnly: true });
+      expect(g?.kind).toBe("dolly");
+      expect(g?.zoomRatio).toBeUndefined();
+      expect(g?.panDist).toBeUndefined();
+      // The same move from a pointer bracket stays a fly.
+      expect(classifyCameraGesture(start, end)?.kind).toBe("fly");
+    });
+
+    it("also classifies a pull back as a dolly", () => {
+      const end: CameraGestureSample = { position: [0, 0, -14], forward: [0, 0, 1], fov: 0.8 };
+      expect(classifyCameraGesture(start, end, { magnifyOnly: true })?.kind).toBe("dolly");
+    });
+
+    it("keeps a mostly sideways move a fly", () => {
+      const end: CameraGestureSample = { position: [3, 0, -9], forward: [0, 0, 1], fov: 0.8 };
+      const g = classifyCameraGesture(start, end, { magnifyOnly: true });
+      expect(g?.kind).toBe("fly");
+      expect(g?.panDist).toBeGreaterThan(0);
+    });
+
+    it("leaves a camera with an explicit pivot to the distance ratio", () => {
+      const s: CameraGestureSample = { ...start, pivot: [0, 0, 0], distance: 10 };
+      const e: CameraGestureSample = {
+        position: [0, 0, -5],
+        forward: [0, 0, 1],
+        fov: 0.8,
+        pivot: [0, 0, 0],
+        distance: 5,
+      };
+      const g = classifyCameraGesture(s, e, { magnifyOnly: true });
+      expect(g?.kind).toBe("dolly");
+      expect(g?.zoomRatio).toBeCloseTo(2, 5);
+    });
+  });
+
   it("classifies a pivot-less translation as a fly", () => {
     const start: CameraGestureSample = { position: [0, 0, -10], forward: [0, 0, 1] };
     const end: CameraGestureSample = { position: [5, 0, -10], forward: [0, 0, 1] };

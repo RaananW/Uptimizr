@@ -1130,6 +1130,14 @@ same rule to the DOM `click` event, which the browser fires after a drag too. A 
 as `pointer_down` / `pointer_up` when `capture.buttons` is on). A custom collector that captures
 DOM clicks can reuse the rule with `createClickGuard()` from `@uptimizr/sdk-core`.
 
+A mouse wheel has no press, so a burst of `wheel` events is a `camera_gesture` bracket of its own
+([ADR 0060](./adr/0060-wheel-camera-gesture-bracket.md)). It opens on the first event and closes
+after 200 ms without one (`WHEEL_GESTURE_IDLE_MS`); a press closes it first, and a wheel during a
+press belongs to the press. The DOM connectors listen in the capture phase, so the start snapshot
+comes before the app's camera controls move the camera. A custom collector can reuse this with
+`createWheelGestureBracket()` from `@uptimizr/sdk-core`, passing `magnifyOnly: true` to
+`classifyCameraGesture` so a camera with no pivot that moves along its view is a `dolly`.
+
 Under Pointer Lock the rule is off and every click counts: there is no cursor to drag, the click
 is aimed with the crosshair, and moving the mouse while the button is held is looking around.
 

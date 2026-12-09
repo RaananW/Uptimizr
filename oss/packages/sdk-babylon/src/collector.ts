@@ -23,6 +23,7 @@ import type {
   VisibilityMeshObservation,
 } from "@uptimizr/sdk-core";
 import {
+  createWheelGestureBracket,
   poseUnchanged,
   resolveCadence,
   toCanonicalAabb,
@@ -102,6 +103,7 @@ const POINTER = {
   DOWN: 0x01,
   UP: 0x02,
   MOVE: 0x04,
+  WHEEL: 0x08,
   PICK: 0x10,
   TAP: 0x20,
   DOUBLETAP: 0x40,
@@ -1084,6 +1086,8 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
       const renderObservers: Array<() => void> = [];
       let pointerObserver: Observer<PointerInfo> | null = null;
       let doubleTapObserver: Observer<PointerInfo> | null = null;
+      let wheelObserver: Observer<PointerInfo> | null = null;
+      let stopWheelGesture: (() => void) | undefined;
       let keyboardObserver: Observer<KeyboardInfo> | null = null;
       // device.lost is a one-shot promise that can't be unsubscribed; this flag
       // lets us suppress a late-resolving emit after the collector has stopped.
@@ -1576,12 +1580,35 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           }
         }
 
+        // A wheel burst is a camera-gesture bracket of its own (ADR 0060). It is
+        // ignored while a press is open (that bracket already covers it), and a
+        // press closes it. Babylon's wheel inputs only queue the change for the
+        // next frame, so the start snapshot predates it.
+        const readTrackedGestureSample = (): CameraGestureSample | null => {
+          const cam = resolveTrackedCamera(scene, explicitCamera);
+          return cam ? readGestureSample(cam, sceneHandedness(scene)) : null;
+        };
+        const wheelGesture = createWheelGestureBracket({
+          read: readTrackedGestureSample,
+          now: () => ctx.now(),
+          close: (start, end, durationMs) => {
+            if (!start || !end) return;
+            snapshot({
+              channel: "gesture",
+              start,
+              end,
+              durationMs,
+              options: { sensitivity: cameraGestureSensitivity, magnifyOnly: true },
+            });
+          },
+        });
+
         const onPointer = (info: PointerInfo): void => {
           const isMove = info.type === POINTER.MOVE;
           // A double tap is the second click of a quick pair: a click like any other.
           const isClick = info.type === POINTER.TAP || info.type === POINTER.DOUBLETAP;
-          // Only these event types carry anything the connector records. Wheel
-          // returns before touching the scene, so it never costs a pick.
+          // Only these event types carry anything this observer records. Wheel
+          // goes to the gesture bracket's own observer and never costs a pick.
           if (
             !isMove &&
             !isClick &&
@@ -1663,6 +1690,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           // navigation gesture is not an object interaction.
           if (want.cameraGesture) {
             if (info.type === POINTER.DOWN) {
+              wheelGesture.flush();
               const cam = resolveTrackedCamera(scene, explicitCamera);
               if (cam) {
                 gestureStart = {
@@ -1743,6 +1771,12 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           }
         }
         pointerObserver = scene.onPointerObservable.add(onPointer, RECORDED_POINTER_TYPES);
+        if (want.cameraGesture) {
+          wheelObserver = scene.onPointerObservable.add(() => {
+            if (!gestureStart) wheelGesture.wheel();
+          }, POINTER.WHEEL);
+          stopWheelGesture = () => wheelGesture.cancel();
+        }
       }
 
       // Engine GPU context loss/restore. These observables exist on Babylon's
@@ -1919,6 +1953,10 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           pointerObserver = null;
           if (doubleTapObserver) scene.onPointerObservable.remove(doubleTapObserver);
           doubleTapObserver = null;
+          if (wheelObserver) scene.onPointerObservable.remove(wheelObserver);
+          wheelObserver = null;
+          stopWheelGesture?.();
+          stopWheelGesture = undefined;
           if (keyboardObserver) scene.onKeyboardObservable.remove(keyboardObserver);
           keyboardObserver = null;
         },

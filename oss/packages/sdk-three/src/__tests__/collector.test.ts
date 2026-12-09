@@ -356,6 +356,7 @@ describe("threeCollector", () => {
     expect(canvas.count("pointerdown")).toBe(3);
     expect(canvas.count("pointerup")).toBe(2);
     expect(canvas.count("click")).toBe(1);
+    expect(canvas.count("wheel")).toBe(1); // the camera_gesture wheel bracket (ADR 0060)
     expect(canvas.count("webglcontextlost")).toBe(1);
 
     handle.stop();
@@ -364,6 +365,7 @@ describe("threeCollector", () => {
       "pointerdown",
       "pointerup",
       "click",
+      "wheel",
       "webglcontextlost",
       "webglcontextrestored",
     ]) {
@@ -580,6 +582,101 @@ describe("threeCollector", () => {
       source: "mouse",
     });
     expect((gesture as { orbitDeg: number }).orbitDeg).toBeGreaterThan(40);
+    handle.stop();
+  });
+
+  it("emits a dolly camera_gesture for a wheel burst that pushes the camera along its view (ADR 0060)", () => {
+    const canvas = makeCanvas();
+    const now = { value: 1000 };
+    const { ctx, events } = makeCtx(now);
+    // OrbitControls dollies by moving the camera along its view; three has no pivot.
+    const pos = { z: 10 };
+    const camera = {
+      isPerspectiveCamera: true,
+      fov: 60,
+      matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+      getWorldPosition(t: { set(x: number, y: number, z: number): unknown }) {
+        t.set(0, 0, pos.z);
+        return t;
+      },
+      getWorldDirection(t: { set(x: number, y: number, z: number): unknown }) {
+        t.set(0, 0, -1);
+        return t;
+      },
+    } as unknown as Camera;
+    const handle = threeCollector({
+      scene: emptyScene,
+      camera,
+      renderer: makeRenderer(canvas),
+      capture: {
+        camera: false,
+        perf: false,
+        pointerMove: false,
+        clicks: false,
+        buttons: false,
+        meshPicks: false,
+      },
+      raycast: () => undefined,
+    }).start(ctx)!;
+
+    canvas.dispatch("wheel", { deltaY: -100 });
+    pos.z = 9;
+    now.value = 1080;
+    canvas.dispatch("wheel", { deltaY: -100 });
+    pos.z = 8;
+    expect(events.some((e) => e.type === "camera_gesture")).toBe(false);
+
+    vi.advanceTimersByTime(200);
+    const gesture = events.find((e) => e.type === "camera_gesture");
+    expect(gesture).toMatchObject({ type: "camera_gesture", kind: "dolly", durationMs: 80 });
+    expect(gesture).not.toHaveProperty("source");
+    expect(gesture).not.toHaveProperty("panDist");
+    handle.stop();
+  });
+
+  it("closes a wheel burst when a press starts, and ignores the wheel while the press is held", () => {
+    const canvas = makeCanvas();
+    const now = { value: 1000 };
+    const { ctx, events } = makeCtx(now);
+    const pos = { z: 10 };
+    const camera = {
+      isPerspectiveCamera: true,
+      fov: 60,
+      matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+      getWorldPosition(t: { set(x: number, y: number, z: number): unknown }) {
+        t.set(0, 0, pos.z);
+        return t;
+      },
+      getWorldDirection(t: { set(x: number, y: number, z: number): unknown }) {
+        t.set(0, 0, -1);
+        return t;
+      },
+    } as unknown as Camera;
+    const handle = threeCollector({
+      scene: emptyScene,
+      camera,
+      renderer: makeRenderer(canvas),
+      capture: {
+        camera: false,
+        perf: false,
+        pointerMove: false,
+        clicks: false,
+        buttons: false,
+        meshPicks: false,
+      },
+      raycast: () => undefined,
+    }).start(ctx)!;
+
+    canvas.dispatch("wheel", { deltaY: -100 });
+    pos.z = 8;
+    canvas.dispatch("pointerdown", { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
+    expect(events.filter((e) => e.type === "camera_gesture")).toHaveLength(1);
+
+    // A wheel during the press belongs to the press bracket, not a new wheel bracket.
+    canvas.dispatch("wheel", { deltaY: -100 });
+    vi.advanceTimersByTime(500);
+    expect(events.filter((e) => e.type === "camera_gesture")).toHaveLength(1);
+    canvas.dispatch("pointerup", { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
     handle.stop();
   });
 

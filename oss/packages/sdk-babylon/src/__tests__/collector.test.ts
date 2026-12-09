@@ -46,6 +46,7 @@ const POINTER_TAP = 0x20;
 const POINTER_DOUBLETAP = 0x40;
 const POINTER_DOWN = 0x01;
 const POINTER_UP = 0x02;
+const POINTER_WHEEL = 0x08;
 const KEY_DOWN = 0x01;
 const KEY_UP = 0x02;
 
@@ -443,7 +444,7 @@ describe("babylonCollector", () => {
     const { state, pick, move } = pointerHarness(scene, onPointerObservable);
 
     for (let i = 0; i < 5; i++) move();
-    // Wheel events carry nothing the connector records, so they never pick either.
+    // Wheel events never pick either: the wheel gesture bracket only reads the camera.
     onPointerObservable.trigger({
       type: 0x08,
       event: {},
@@ -723,6 +724,44 @@ describe("babylonCollector", () => {
     expect((gesture as { orbitDeg: number }).orbitDeg).toBeGreaterThan(40);
     expect(gesture).not.toHaveProperty("mesh");
     handle.stop();
+  });
+
+  it("emits a dolly camera_gesture for a wheel burst on an arc-rotate camera (ADR 0060)", () => {
+    const { scene, onPointerObservable } = makeScene();
+    const now = { value: 1000 };
+    const { ctx, events } = makeCtx(now);
+    // A perspective arc-rotate camera: the wheel changes its radius, not its fov (#498).
+    const cam = {
+      globalPosition: { x: 0, y: 0, z: -10 },
+      getForwardRay: () => ({ direction: { x: 0, y: 0, z: 1 } }),
+      getTarget: () => ({ x: 0, y: 0, z: 0 }),
+      upVector: { x: 0, y: 1, z: 0 },
+      radius: 10,
+      fov: 0.8,
+    };
+    (scene as unknown as { activeCamera: unknown }).activeCamera = cam;
+    const handle = babylonCollector({ scene, capture: { perf: false } }).start(ctx)!;
+
+    onPointerObservable.trigger({ type: POINTER_WHEEL, event: { deltaY: -100 } });
+    cam.radius = 8;
+    cam.globalPosition = { x: 0, y: 0, z: -8 };
+    now.value = 1120;
+    onPointerObservable.trigger({ type: POINTER_WHEEL, event: { deltaY: -100 } });
+    cam.radius = 5;
+    cam.globalPosition = { x: 0, y: 0, z: -5 };
+    expect(events.some((e) => e.type === "camera_gesture")).toBe(false);
+
+    vi.advanceTimersByTime(200);
+    const gesture = events.find((e) => e.type === "camera_gesture");
+    expect(gesture).toMatchObject({ type: "camera_gesture", kind: "dolly", durationMs: 120 });
+    expect((gesture as { zoomRatio: number }).zoomRatio).toBeCloseTo(2, 5);
+
+    // Stopping removes the wheel observer and drops an open burst.
+    onPointerObservable.trigger({ type: POINTER_WHEEL, event: { deltaY: -100 } });
+    handle.stop();
+    expect(onPointerObservable.observers.some((o) => (o.mask & POINTER_WHEEL) !== 0)).toBe(false);
+    vi.advanceTimersByTime(500);
+    expect(events.filter((e) => e.type === "camera_gesture")).toHaveLength(1);
   });
 
   it("does not emit a camera_gesture when the camera holds still through a press", () => {
