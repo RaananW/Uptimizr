@@ -92,7 +92,11 @@ the button was held.
 ## Transport
 
 The default transport prefers `navigator.sendBeacon` (so batches survive page unload) and falls
-back to `fetch` with `keepalive`. A custom transport resolves `true` when the batch needs no
+back to `fetch` with `keepalive`. When `sendBeacon` refuses a steady-state batch (the keepalive quota
+is used up by beacons in flight, or one event is bigger than it), the batch goes out with a plain
+`fetch` and is settled by its response status. The page-exit flush stays beacon-only, and a batch
+the browser refuses there is re-queued. `send(batch, options)` receives `options.unload === true` on
+the page-exit flush. A custom transport resolves `true` when the batch needs no
 further attempt — delivered **or definitively rejected** (a 4xx other than 408/429; re-sending an
 invalid payload can never succeed and would block later flushes) — and `false` only for transient
 failures (network error, 5xx, 408, 429), which the client re-queues. Provide your own via the `transport` option to integrate a

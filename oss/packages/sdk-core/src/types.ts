@@ -97,7 +97,17 @@ export interface CapabilityChangeReport {
  * Swappable so callers can provide a custom transport (extension point).
  */
 export interface Transport {
-  send(batch: CollectRequest): Promise<boolean>;
+  send(batch: CollectRequest, options?: TransportSendOptions): Promise<boolean>;
+}
+
+/** Per-send context the client passes to {@link Transport.send}. */
+export interface TransportSendOptions {
+  /**
+   * `true` for the page-exit flush (`visibilitychange: hidden`, `pagehide`,
+   * `stop()`). The page may be gone once the handler returns, so a transport
+   * should only use delivery that survives unload, such as `sendBeacon`.
+   */
+  unload?: boolean;
 }
 /**
  * Context handed to each collector plugin. The capture-side API surface.

@@ -1,7 +1,7 @@
 ---
 title: Ingestion
 description: The collector's batched event ingestion endpoint.
-lastUpdated: 2026-11-27
+lastUpdated: 2026-12-09
 ---
 
 The SDK delivers events to a single ingestion endpoint. You normally never call this directly — a
@@ -44,7 +44,9 @@ The ingest budget is per client, separate from the read budget:
   second, so a busy scene sends about one request per 60 KB of data and stays under the ingest
   budget.
 - **Beacon first.** Sends use `navigator.sendBeacon` so events survive page unload, falling back to
-  `fetch({ keepalive: true })`.
+  `fetch({ keepalive: true })`. When the browser refuses a beacon (its quota is used up, or one event
+  is bigger than the quota), a steady-state batch goes out with a plain `fetch` instead and is
+  settled by the response status. The page-exit flush stays beacon-only.
 - **Bounded batches.** A flush is split into batches of at most 1,000 events and about 60 KB of
   JSON, sent one at a time and in order, so each one fits under the browser's beacon quota (64 KiB
   in Chromium) and the collector's batch limit. With `offload: "worker"` the worker posts with

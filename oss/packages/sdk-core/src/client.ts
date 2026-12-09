@@ -41,7 +41,9 @@ const DEFAULTS = {
 /**
  * Largest serialized batch body, in UTF-8 bytes. `navigator.sendBeacon` refuses a
  * body over the browser's keepalive quota (64 KiB in Chromium, shared by the
- * beacons in flight), so a bigger batch could never be delivered (#402).
+ * beacons in flight) (#402). In steady state a refused batch falls back to
+ * `fetch` (#418), but the page-exit flush is beacon-only, so batches stay under
+ * the quota.
  */
 const MAX_BATCH_BYTES = 60_000;
 /** Delay before the first retry of a failed flush; it doubles per consecutive failure. */
