@@ -1,5 +1,12 @@
 # @uptimizr/dashboard
 
+## 1.4.4
+
+### Patch Changes
+
+- @uptimizr/replay@1.3.2
+  - @uptimizr/react@1.6.4
+
 ## 1.4.3
 
 ### Patch Changes

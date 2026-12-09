@@ -1,5 +1,16 @@
 # @uptimizr/sdk-core
 
+## 1.4.0
+
+### Minor Changes
+
+- 3ecd94d: Report mouse-wheel zoom as a `camera_gesture`. A burst of wheel events is one gesture, closed after a 200 ms pause (ADR 0060). On three.js and PlayCanvas a wheel that moves the camera along its view is a `dolly`. sdk-core adds `createWheelGestureBracket`, `WHEEL_GESTURE_IDLE_MS` and the `magnifyOnly` classifier option.
+
+### Patch Changes
+
+- b6aaa20: Send a steady-state batch with `fetch` when `navigator.sendBeacon` refuses it, so an event over the beacon quota is delivered and a large backlog drains without waiting on the retry backoff. The page-exit flush stays beacon-only. `Transport.send` now receives an optional `{ unload }` argument.
+- e300b9c: Report `dolly` camera gestures for arc-rotate cameras. The classifier read the field of view first, so a radius change on a perspective camera was never counted as a dolly.
+
 ## 1.3.1
 
 ### Patch Changes

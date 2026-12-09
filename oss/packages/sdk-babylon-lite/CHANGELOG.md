@@ -1,5 +1,19 @@
 # @uptimizr/babylon-lite
 
+## 1.2.0
+
+### Minor Changes
+
+- 3ecd94d: Report mouse-wheel zoom as a `camera_gesture`. A burst of wheel events is one gesture, closed after a 200 ms pause (ADR 0060). On three.js and PlayCanvas a wheel that moves the camera along its view is a `dolly`. sdk-core adds `createWheelGestureBracket`, `WHEEL_GESTURE_IDLE_MS` and the `magnifyOnly` classifier option.
+
+### Patch Changes
+
+- e300b9c: Report `dolly` camera gestures for arc-rotate cameras. The classifier read the field of view first, so a radius change on a perspective camera was never counted as a dolly.
+- Updated dependencies [b6aaa20]
+- Updated dependencies [e300b9c]
+- Updated dependencies [3ecd94d]
+  - @uptimizr/sdk-core@1.4.0
+
 ## 1.1.1
 
 ### Patch Changes

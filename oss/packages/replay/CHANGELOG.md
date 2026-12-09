@@ -1,5 +1,15 @@
 # @uptimizr/replay
 
+## 1.3.2
+
+### Patch Changes
+
+- Updated dependencies [b6aaa20]
+- Updated dependencies [e300b9c]
+- Updated dependencies [3ecd94d]
+  - @uptimizr/sdk-core@1.4.0
+  - @uptimizr/overlay@0.2.1
+
 ## 1.3.1
 
 ### Patch Changes
