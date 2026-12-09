@@ -1,6 +1,6 @@
 {
   "name": "@uptimizr/replay",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "description": "Replays a captured session in the user's own 3D scene, also live. Engine-free core with drivers for Babylon.js, Babylon Lite, three.js and PlayCanvas.",
   "keywords": [
     "uptimizr",
