@@ -4,10 +4,11 @@ import type { CameraGestureKind, Vec3 } from "@uptimizr/schema";
  * Shared, engine-agnostic camera-gesture classifier (ADR 0025).
  *
  * A gesture is a **discrete, user-initiated viewpoint change** bracketed by an
- * input gesture (pointer down→up, XR thumbstick/grab). Connectors snapshot the
- * camera at the bracket's start and end and hand both samples here; this module
- * decides whether the camera moved enough to count as navigation and, if so,
- * which kind (orbit / pan / dolly / zoom / roll / fly) dominated and by how much.
+ * input gesture (pointer down→up, a mouse-wheel burst, XR thumbstick/grab).
+ * Connectors snapshot the camera at the bracket's start and end and hand both
+ * samples here; this module decides whether the camera moved enough to count as
+ * navigation and, if so, which kind (orbit / pan / dolly / zoom / roll / fly)
+ * dominated and by how much.
  *
  * It is pure (no engine, no DOM): it consumes only canonical-frame pose +
  * optional intrinsics, so every connector shares one classification contract.
@@ -77,6 +78,13 @@ export interface GestureClassifyOptions {
    * unknown; pan magnitude then falls back to raw world units.
    */
   sceneRadius?: number;
+  /**
+   * The bracket comes from an input that can only magnify, such as a mouse wheel
+   * (ADR 0060). A camera with no pivot that moves mostly along its forward axis is
+   * then reported as a `dolly` instead of a `fly`. Its distance to what it looks at
+   * is unknown, so that dolly carries no `zoomRatio`.
+   */
+  magnifyOnly?: boolean;
 }
 
 /** The classified gesture magnitudes + dominant {@link CameraGestureKind}. */
@@ -238,10 +246,13 @@ export function classifyCameraGesture(
   }
 
   // Translation: with a pivot, pan = lateral motion of the pivot (the framing
-  // slides); without a pivot, the whole position translation is free flight.
+  // slides); without a pivot, the whole position translation is free flight, or a
+  // dolly when a magnify-only input pushed the camera along its view.
   const translation = sub(end.position, start.position);
   let panRaw: number;
   let isFly = false;
+  // A pivot-less camera pushed along its view by a magnify-only input (ADR 0060).
+  let isForwardDolly = false;
   if (pivot) {
     const pivotEnd = explicitPivot
       ? (end.pivot ?? pivot.pivot)
@@ -255,6 +266,12 @@ export function classifyCameraGesture(
   } else {
     panRaw = len(translation);
     isFly = panRaw > 0;
+    if (isFly && options.magnifyOnly) {
+      const f = normalize(start.forward);
+      const along = dot(translation, f);
+      const lateral = len(sub(translation, [f[0] * along, f[1] * along, f[2] * along]));
+      isForwardDolly = Math.abs(along) >= lateral;
+    }
   }
   // Normalize pan by camera-to-pivot distance (perceptual), else scene radius.
   const panNormalizer =
@@ -274,7 +291,8 @@ export function classifyCameraGesture(
     scores.push({ kind: zoomIsDolly ? "dolly" : "zoom", ratio: zoomMag / t.zoom });
   }
   if (panDist > t.pan) {
-    scores.push({ kind: isFly ? "fly" : "pan", ratio: panDist / t.pan });
+    const kind = isForwardDolly ? "dolly" : isFly ? "fly" : "pan";
+    scores.push({ kind, ratio: panDist / t.pan });
   }
   if (scores.length === 0) return null;
 
@@ -285,6 +303,7 @@ export function classifyCameraGesture(
   if (orbitDeg > t.orbitDeg) result.orbitDeg = orbitDeg;
   if (rollDeg > t.rollDeg) result.rollDeg = rollDeg;
   if (zoomMag > t.zoom && zoomRatio !== undefined) result.zoomRatio = zoomRatio;
-  if (panDist > t.pan) result.panDist = panDist;
+  // A forward dolly's translation is not lateral, so it is not reported as `panDist`.
+  if (panDist > t.pan && !isForwardDolly) result.panDist = panDist;
   return result;
 }

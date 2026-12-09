@@ -448,6 +448,49 @@ describe("liteCollector — camera_gesture (ADR 0025)", () => {
     handle.stop();
   });
 
+  it("emits a dolly gesture for a wheel burst that changes the orbit radius (ADR 0060)", () => {
+    vi.useFakeTimers();
+    try {
+      const canvas = makeCanvas();
+      const camera = makeCamera({
+        pos: [0, 0, -10],
+        forward: [0, 0, 1],
+        alpha: 1.5,
+        target: [0, 0, 0],
+      });
+      const wm = (camera as unknown as { worldMatrix: number[] }).worldMatrix;
+      const now = { value: 1000 };
+      const { ctx, events } = makeCtx(now);
+      const handle = liteCollector({
+        scene: emptyScene,
+        camera,
+        canvas: canvas as unknown as HTMLCanvasElement,
+        capture: {
+          camera: false,
+          perf: false,
+          pointerMove: false,
+          clicks: false,
+          buttons: false,
+          meshPicks: false,
+        },
+      }).start(ctx);
+      expect(canvas.count("wheel")).toBe(1);
+
+      canvas.dispatch("wheel", { deltaY: -100 });
+      wm[14] = -5; // the radius halves: 10 → 5
+      expect(events.some((e) => e.type === "camera_gesture")).toBe(false);
+      vi.advanceTimersByTime(200);
+
+      const gesture = events.find((e) => e.type === "camera_gesture");
+      expect(gesture).toMatchObject({ type: "camera_gesture", kind: "dolly", durationMs: 0 });
+      expect((gesture as { zoomRatio: number }).zoomRatio).toBeCloseTo(2, 5);
+      handle.stop();
+      expect(canvas.count("wheel")).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not emit a camera_gesture when the camera holds still", () => {
     const canvas = makeCanvas();
     const camera = makeCamera({

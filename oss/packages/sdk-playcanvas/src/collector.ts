@@ -15,6 +15,7 @@ import type {
 } from "@uptimizr/sdk-core";
 import {
   createClickGuard,
+  createWheelGestureBracket,
   poseUnchanged,
   resolveCadence,
   toCanonicalDirection,
@@ -61,8 +62,16 @@ interface CameraWorldView {
 
 /** Structural view of `app.graphicsDevice.canvas` (the DOM event target). */
 interface EventTargetView {
-  addEventListener(type: string, handler: (e: unknown) => void): void;
-  removeEventListener(type: string, handler: (e: unknown) => void): void;
+  addEventListener(
+    type: string,
+    handler: (e: unknown) => void,
+    options?: { capture?: boolean; passive?: boolean },
+  ): void;
+  removeEventListener(
+    type: string,
+    handler: (e: unknown) => void,
+    options?: { capture?: boolean },
+  ): void;
   getBoundingClientRect?: () => { left: number; top: number; width: number; height: number };
 }
 
@@ -1413,7 +1422,22 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       // is not an object interaction. PlayCanvas has no built-in orbit pivot, so the
       // classifier infers one from the two view rays for orbit typing.
       if (want.cameraGesture) {
+        // A wheel burst is a bracket of its own (ADR 0060). It is ignored while a
+        // press is open (that bracket already covers it), and a press closes it.
+        const wheelGesture = createWheelGestureBracket({
+          read: () => readGestureSample(),
+          now: () => ctx.now(),
+          close: (start, end, durationMs) =>
+            snapshot({
+              channel: "gesture",
+              start,
+              end,
+              durationMs,
+              options: { sensitivity: cameraGestureSensitivity, magnifyOnly: true },
+            }),
+        });
         const onGestureDown = (raw: unknown) => {
+          wheelGesture.flush();
           gestureStart = {
             sample: readGestureSample(),
             ts: ctx.now(),
@@ -1437,6 +1461,19 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         };
         addListener("pointerdown", onGestureDown);
         addListener("pointerup", onGestureUp);
+        // Capture phase, so the start snapshot is taken before the app's camera
+        // script applies the first wheel step; passive, so scrolling never waits.
+        if (canvas) {
+          const wheelTarget = canvas;
+          const onWheel = () => {
+            if (!gestureStart) wheelGesture.wheel();
+          };
+          wheelTarget.addEventListener("wheel", onWheel, { capture: true, passive: true });
+          stopCallbacks.push(() => {
+            wheelGesture.cancel();
+            wheelTarget.removeEventListener("wheel", onWheel, { capture: true });
+          });
+        }
       }
 
       // Trailing flush: report an in-progress hover episode on stop.

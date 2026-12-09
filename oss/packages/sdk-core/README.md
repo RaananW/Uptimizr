@@ -67,6 +67,12 @@ drag. Call `guard.press(e)` on `pointerdown` and skip the click when `guard.isDr
 Under Pointer Lock `isDrag` is always false: a crosshair click counts even if the mouse moved while
 the button was held.
 
+A collector that reports `camera_gesture` should also bracket the mouse wheel with
+`createWheelGestureBracket()` (ADR 0060). Call `bracket.wheel()` from a capture-phase `wheel`
+listener while no press is open, `bracket.flush()` on `pointerdown` and `bracket.cancel()` on stop.
+It calls your `close(start, end, durationMs)` once a burst has paused for `WHEEL_GESTURE_IDLE_MS`
+(200 ms); classify that pair with `magnifyOnly: true`.
+
 ## Configuration
 
 | Option                       | Default       | Notes                                                     |

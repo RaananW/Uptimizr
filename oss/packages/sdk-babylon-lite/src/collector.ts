@@ -21,6 +21,7 @@ import type {
 } from "@uptimizr/sdk-core";
 import {
   createClickGuard,
+  createWheelGestureBracket,
   poseUnchanged,
   resolveCadence,
   toCanonicalAabb,
@@ -56,8 +57,16 @@ interface PointerEventView {
 
 /** Structural view of the host canvas the app passed to `createEngine`. */
 interface CanvasView {
-  addEventListener(type: string, handler: (e: unknown) => void): void;
-  removeEventListener(type: string, handler: (e: unknown) => void): void;
+  addEventListener(
+    type: string,
+    handler: (e: unknown) => void,
+    options?: { capture?: boolean; passive?: boolean },
+  ): void;
+  removeEventListener(
+    type: string,
+    handler: (e: unknown) => void,
+    options?: { capture?: boolean },
+  ): void;
   getBoundingClientRect?: () => { left: number; top: number; width: number; height: number };
 }
 
@@ -1249,7 +1258,25 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       // camera_gesture (ADR 0025): bracket the press and classify the viewpoint
       // change between down and up. No GPU pick and no mesh — a navigation gesture
       // is not an object interaction.
+      // A wheel burst is a bracket of its own (ADR 0060). It is ignored while a
+      // press is open (that bracket already covers it), and a press closes it.
+      const wheelGesture = createWheelGestureBracket({
+        read: () => readGestureSample(camera, handedness),
+        now: () => ctx.now(),
+        close: (start, end, durationMs) =>
+          snapshot({
+            channel: "gesture",
+            start,
+            end,
+            durationMs,
+            options: { sensitivity: cameraGestureSensitivity, magnifyOnly: true },
+          }),
+      });
+      const onWheel = () => {
+        if (!gestureStart) wheelGesture.wheel();
+      };
       const onGestureDown = (raw: unknown) => {
+        wheelGesture.flush();
         gestureStart = {
           sample: readGestureSample(camera, handedness),
           ts: ctx.now(),
@@ -1319,6 +1346,13 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       if (want.cameraGesture) {
         addListener("pointerdown", onGestureDown);
         addListener("pointerup", onGestureUp);
+        // Capture phase, so the start snapshot is taken before the camera input
+        // applies the first wheel step; passive, so scrolling never waits.
+        canvasView.addEventListener("wheel", onWheel, { capture: true, passive: true });
+        stopCallbacks.push(() => {
+          wheelGesture.cancel();
+          canvasView.removeEventListener("wheel", onWheel, { capture: true });
+        });
       }
       if (want.clicks || want.meshPicks || want.hoverDwell) {
         addListener("pointerdown", (e) => clickGuard.press(e as PointerEventView));

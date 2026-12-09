@@ -65,8 +65,12 @@ react-three-fiber and A-Frame). Each gesture records navigation intent — a `ki
 `dolly`, `zoom`, `roll`, `fly` or `navigate` — with `durationMs` and, where they apply, `orbitDeg`,
 `rollDeg`, `zoomRatio` and `panDist`, so navigation stays separate from object selection. A `dolly`
 moves an arc-rotate camera closer to or further from its target; a `zoom` changes the field of view.
-When both change, the larger change sets the kind. Turn it off with `capture.cameraGesture: false`.
-The collector option `cameraGestureSensitivity` (default `1`) scales every dead-zone: above `1`
+When both change, the larger change sets the kind.
+
+A gesture runs from a press to its release, or over a burst of mouse-wheel events that ends after a
+200 ms pause. A wheel burst during a press belongs to the press. three.js and PlayCanvas cameras have
+no target the connector can read, so a wheel that moves one along its view is a `dolly` without a
+`zoomRatio`. Turn gestures off with `capture.cameraGesture: false`. The collector option `cameraGestureSensitivity` (default `1`) scales every dead-zone: above `1`
 ignores smaller moves. Read the rollup from `GET /api/v1/camera-gestures`.
 
 ## Capability changes (fallbacks & recovery)
