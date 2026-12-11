@@ -20,6 +20,10 @@ on:
         description: "Preview the publish set without publishing to npm"
         type: boolean
         default: true
+      mcp-registry:
+        description: "Publish MCP to registry now (needs dry-run off)"
+        type: boolean
+        default: false
 
 concurrency:
   group: release
@@ -148,6 +152,12 @@ jobs:
           node-version-file: .nvmrc
           registry-url: https://registry.npmjs.org
 
+      # Which versions this release publishes, taken before the npm publish: the MCP Registry step
+      # at the end lists the MCP package only when it is one of them. Never fails the release.
+      - name: Record the release set
+        continue-on-error: true
+        run: node scripts/unpublished-packages.mjs | tee "$RUNNER_TEMP/release-set.txt"
+
       - name: Publish to npm
         env:
           # No NPM_TOKEN: publishing authenticates via npm Trusted Publishing
@@ -173,3 +183,30 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           pnpm changeset git-tag
           git push origin --tags
+
+      # After the tags, so a registry problem can never stop them (see CONTRIBUTING.md,
+      # "The MCP Registry listing").
+      - name: Publish to the MCP Registry
+        continue-on-error: true
+        timeout-minutes: 20
+        run: node scripts/mcp-registry-publish.mjs --release-set "$RUNNER_TEMP/release-set.txt"
+
+  # Manual only (workflow_dispatch with dry-run off and mcp-registry on): lists the version that is
+  # already on npm, behind the same npm-production approval. Publishes nothing to npm.
+  mcp-registry:
+    name: List on the MCP Registry (manual)
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry-run && inputs.mcp-registry }}
+    runs-on: ubuntu-latest
+    environment: npm-production
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Publish to the MCP Registry
+        run: node scripts/mcp-registry-publish.mjs
