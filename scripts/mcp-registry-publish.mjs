@@ -33,6 +33,8 @@ const PUBLISHER_ASSET = "mcp-publisher_linux_amd64.tar.gz";
 const PUBLISHER_SHA256 = "d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c";
 
 const PKG_DIR = "oss/packages/mcp";
+// A constant, not the name read from package.json, so nothing read from a file goes into a URL.
+const PKG_NAME = "@uptimizr/mcp";
 const POLL_INTERVAL_MS = 20_000;
 const POLL_TIMEOUT_MS = 15 * 60_000;
 
@@ -43,9 +45,9 @@ function argValue(flag) {
   return i === -1 ? undefined : process.argv[i + 1];
 }
 
-async function isOnNpm(name, version) {
+async function isOnNpm(version) {
   try {
-    const res = await fetch(`https://registry.npmjs.org/${name}`, {
+    const res = await fetch(`https://registry.npmjs.org/${PKG_NAME}`, {
       headers: { accept: "application/json", "cache-control": "no-cache" },
     });
     if (!res.ok) return false;
@@ -56,14 +58,14 @@ async function isOnNpm(name, version) {
   }
 }
 
-async function waitForNpm(name, version) {
+async function waitForNpm(version) {
   const deadline = Date.now() + POLL_TIMEOUT_MS;
   for (;;) {
-    if (await isOnNpm(name, version)) return;
+    if (await isOnNpm(version)) return;
     if (Date.now() >= deadline) {
-      throw new Error(`${name}@${version} was not visible on npm after 15 minutes`);
+      throw new Error(`${PKG_NAME}@${version} was not visible on npm after 15 minutes`);
     }
-    console.log(`${name}@${version} is not on npm yet; checking again in 20 s`);
+    console.log(`${PKG_NAME}@${version} is not on npm yet; checking again in 20 s`);
     await sleep(POLL_INTERVAL_MS);
   }
 }
@@ -79,16 +81,19 @@ async function downloadPublisher() {
   if (digest !== PUBLISHER_SHA256) {
     throw new Error(`${PUBLISHER_ASSET} has SHA-256 ${digest}, expected ${PUBLISHER_SHA256}`);
   }
+  // Piped into tar, never written to disk as downloaded; only a checked archive gets this far.
   const dir = mkdtempSync(join(tmpdir(), "mcp-publisher-"));
-  const archivePath = join(dir, PUBLISHER_ASSET);
-  writeFileSync(archivePath, archive);
-  execFileSync("tar", ["-xzf", archivePath, "-C", dir, "mcp-publisher"], { stdio: "inherit" });
+  execFileSync("tar", ["-xzf", "-", "-C", dir, "mcp-publisher"], {
+    input: archive,
+    stdio: ["pipe", "inherit", "inherit"],
+  });
   return join(dir, "mcp-publisher");
 }
 
 async function main() {
   const manifest = JSON.parse(readFileSync(`${PKG_DIR}/package.json`, "utf8"));
   const { name, version, mcpName } = manifest;
+  if (name !== PKG_NAME) throw new Error(`${PKG_DIR}/package.json names ${name}, not ${PKG_NAME}`);
 
   const releaseSet = argValue("--release-set");
   if (releaseSet !== undefined) {
@@ -112,7 +117,7 @@ async function main() {
     throw new Error(`server.json's package is ${server.packages?.[0]?.identifier}, not ${name}`);
   }
 
-  await waitForNpm(name, version);
+  await waitForNpm(version);
 
   server.version = version;
   server.packages[0].version = version;
