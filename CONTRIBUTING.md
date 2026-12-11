@@ -278,6 +278,26 @@ Protections in effect:
 
 Tagged GitHub releases summarize user-facing changes and link the relevant ADRs.
 
+### The MCP Registry listing
+
+`@uptimizr/mcp` is listed on the official [MCP Registry](https://registry.modelcontextprotocol.io)
+as `io.github.RaananW/uptimizr`, from [`oss/packages/mcp/server.json`](./oss/packages/mcp/server.json).
+[`scripts/mcp-registry-publish.mjs`](./scripts/mcp-registry-publish.mjs) publishes it:
+
+- **After every release** that includes `@uptimizr/mcp`, the `publish` job runs it once the tags
+  are pushed. It waits until npm serves the new version (up to about 15 minutes), writes that
+  version into `server.json` on the runner, downloads the pinned `mcp-publisher` (checking its
+  SHA-256), logs in with GitHub OIDC (`id-token: write`, no stored secret) and publishes. Any
+  problem shows as a warning on the run. It never fails the release.
+- **By hand**, run the Release workflow with `dry-run` off and `publish MCP to registry now` on. A
+  job behind the same `npm-production` approval lists the version that is already on npm, and
+  publishes nothing to npm. A run with `dry-run` on lists nothing.
+
+Keep `server.json`'s `name` equal to `mcpName` in the package's `package.json`, and its package
+entry `@uptimizr/mcp`: the registry checks `mcpName` on npm, and a test in `@uptimizr/mcp` fails when
+they drift. The `version` fields in `server.json` are placeholders that the release overwrites. To
+move `mcp-publisher` to a newer release, change its version and SHA-256 at the top of the script.
+
 ### New packages: one-time bootstrap before automated releases
 
 Automated releases authenticate with **npm Trusted Publishing (OIDC)**, which can only publish to a
