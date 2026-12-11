@@ -284,10 +284,6 @@ Tagged GitHub releases summarize user-facing changes and link the relevant ADRs.
 as `io.github.RaananW/uptimizr`, from [`oss/packages/mcp/server.json`](./oss/packages/mcp/server.json).
 [`scripts/mcp-registry-publish.mjs`](./scripts/mcp-registry-publish.mjs) publishes it.
 
-> **Pending:** the Release workflow does not call the script yet. Until `release.yml` has the
-> registry step and the manual input described below, nothing is listed automatically. Remove
-> this note once they are added.
-
 - **After every release** that includes `@uptimizr/mcp`, the `publish` job runs it once the tags
   are pushed. It waits until npm serves the new version (up to about 15 minutes), writes that
   version into `server.json` on the runner, downloads the pinned `mcp-publisher` (checking its
