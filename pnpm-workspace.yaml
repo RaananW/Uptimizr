@@ -30,10 +30,16 @@ minimumReleaseAgeExclude:
   - "@babylonjs/lite@1.2.0"
 
 # Transitive-dependency overrides (`overrides:`) live here when a dependency lags
-# behind a security advisory that only an override can force. None are needed at the
-# moment (last reviewed 2026-09-06, after 1.0.0: every previous entry — yaml, postcss,
+# behind a security advisory that only an override can force. Last full review
+# 2026-09-06, after 1.0.0: every entry of that time — yaml, postcss,
 # @hono/node-server, hono, svgo, fast-uri, sharp, find-my-way, brace-expansion,
-# esbuild, js-yaml, read-yaml-file — now resolves to a patched version upstream).
+# esbuild, js-yaml, read-yaml-file — now resolves to a patched version upstream.
+#
+# Current entries:
+#   - css-select@6>domutils (GHSA-42h4-gpjh-8xhf, domutils <=4.0.2, excessive CPU use in
+#     removeSubsets(); patched in 4.1.0 only). Path: astro > svgo > css-select@6, a
+#     build-time step of the web and docs sites. css-select 6 asks for domutils 3, so this
+#     crosses a major: delete it once svgo moves to css-select 7, which asks for domutils 4.
 #
 # When adding one: document the advisory (GHSA id) and the parent that pulls it in,
 # cap it to the current major so it cannot force an incompatible major later (the
@@ -43,3 +49,5 @@ minimumReleaseAgeExclude:
 #   1. Temporarily comment it out and run `pnpm install`.
 #   2. Run `pnpm audit` (advisory cleared upstream?) and `pnpm -r build && pnpm test`.
 #   3. If audit stays clean and nothing breaks, delete the entry for good.
+overrides:
+  "css-select@6>domutils": "^4.1.0"
