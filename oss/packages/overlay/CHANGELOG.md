@@ -1,5 +1,11 @@
 # @uptimizr/overlay
 
+## 0.2.2
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+
 ## 0.2.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @uptimizr/web-export
 
+## 0.3.9
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+- Updated dependencies [0158e9a]
+  - @uptimizr/schema@1.3.2
+  - @uptimizr/sdk-core@1.4.1
+
 ## 0.3.8
 
 ### Patch Changes
