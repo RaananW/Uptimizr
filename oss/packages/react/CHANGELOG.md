@@ -1,5 +1,17 @@
 # @uptimizr/react
 
+## 1.6.5
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+- Updated dependencies [0158e9a]
+  - @uptimizr/agent-core@1.3.3
+  - @uptimizr/heatmap@1.1.2
+  - @uptimizr/metrics@0.2.5
+  - @uptimizr/replay@1.3.3
+  - @uptimizr/schema@1.3.2
+
 ## 1.6.4
 
 ### Patch Changes

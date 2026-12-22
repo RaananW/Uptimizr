@@ -1,5 +1,13 @@
 # @uptimizr/demo
 
+## 0.0.17
+
+### Patch Changes
+
+- Updated dependencies [0158e9a]
+  - @uptimizr/db@2.2.4
+  - @uptimizr/schema@1.3.2
+
 ## 0.0.16
 
 ### Patch Changes

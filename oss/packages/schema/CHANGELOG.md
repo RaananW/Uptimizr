@@ -1,5 +1,11 @@
 # @uptimizr/schema
 
+## 1.3.2
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+
 ## 1.3.1
 
 ### Patch Changes
