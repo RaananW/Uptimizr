@@ -443,7 +443,8 @@ try {
   await capture("top-meshes", "Top meshes", 480, (panel) =>
     panel.getByRole("listitem").first().waitFor(),
   );
-  // Wider than the others: any narrower, and its legend covers a hotspot.
+  // Wider than the others: any narrower, and its legend covers a hotspot. Phones show only
+  // the room, cut out by position in oss/apps/web/src/components/Screenshots.astro.
   await capture("world-heatmap", "World heatmap (3D)", 720, (panel) =>
     panel.getByText("Pointer-hit density", { exact: true }).waitFor(),
   );
