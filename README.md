@@ -11,14 +11,33 @@
 
 **[Documentation](https://www.uptimizr.com/docs/) · [Quickstart](https://www.uptimizr.com/docs/quickstart/) · [Run the collector](https://www.uptimizr.com/docs/deploy/collector/)**
 
-Uptimizr captures and visualizes how people actually use 3D scenes: where they
-**look** (view-direction heatmaps), where they **point and click** (2D + 3D raycast
-heatmaps), which **meshes** they interact with, how the scene **performs** (FPS, device/GPU,
-asset load times), and any **custom events** a developer wants to track. It can also
-**replay** an individual session inside the developer's own scene.
+A 3D scene renders into a single `<canvas>`. Your page analytics can tell you someone opened it, but
+not that they orbited the product twice and never found the engraving on the back.
 
-Web analytics is built for 2D HTML pages and custom events; it has no concept of a
-camera, a view vector, or a mesh. Uptimizr fills that gap.
+Uptimizr is open-source 3D analytics that you host yourself. It helps you answer:
+
+- **Where** do people look, click and move, and what do they never notice?
+- **What frustrates them?** Dead clicks, rage clicks and hesitation.
+- **How fast is it** for real users, by device and scene?
+- **What breaks?** JavaScript errors in the field.
+- **What happens in WebXR?**
+- **Where do they drop off?** Funnels.
+- **What changed** since last week?
+- **What did this visitor do?** Replay the session inside your own scene.
+
+An AI agent can ask these questions too, through the MCP server. Some signals, including errors and
+replay, are off until you turn them on.
+
+**Try the [live demo](https://demo.uptimizr.com)** (runs in your browser, nothing uploaded), or set
+up your own:
+
+```bash
+npm create uptimizr@latest
+```
+
+<img src="./oss/apps/web/src/content/blog/session-replay-how-it-was-and-is-now/dashboard-replay.png" alt="The dashboard's session replay panel: a wireframe room seen from above with the visitor's view cone and click markers, above playback controls and an event timeline" width="720" />
+
+Session replay in the dashboard: a visitor's view and clicks, seen from above.
 
 ## Self-hostable, open source
 
@@ -48,7 +67,7 @@ wipes everything. From source, run it with `pnpm dev:web` (demo on `http://local
   ([ADR 0002](./docs/adr/0002-database.md))
 - **3D connectors:** Babylon.js, Babylon Lite, three.js, react-three-fiber, PlayCanvas, A-Frame
   (WebXR), and Unity, Godot and Unreal web exports
-- **Privacy:** cookieless / GDPR-first by default ([ADR 0003](./docs/adr/0003-privacy-model.md))
+- **Privacy:** cookieless and privacy-first by default ([ADR 0003](./docs/adr/0003-privacy-model.md))
 
 ## Repository layout
 
