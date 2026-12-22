@@ -1,5 +1,9 @@
 # @uptimizr/collector-server
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/deploy/collector/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The public-facing **ingestion + query API** (Fastify) for the OSS data-collector.
 All client input is untrusted and validated against [`@uptimizr/schema`](../../packages/schema)
 at the boundary. Route handlers stay thin; storage logic lives in

@@ -1,5 +1,9 @@
 # @uptimizr/babylon-lite
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/babylon-lite/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The **Babylon Lite** (`@babylonjs/lite`) connector for [Uptimizr](../../../README.md) — captures
 camera pose, pointer/click/button heatmap input, mesh picks, camera gestures, frame performance,
 and opt-in attention/footprint/replay channels from a Babylon Lite scene and ships them to an

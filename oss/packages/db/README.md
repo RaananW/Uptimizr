@@ -1,5 +1,9 @@
 # @uptimizr/db
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/deploy/collector/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The OSS storage contracts plus the single-file **DuckDB** store:
 
 - **DuckDB (OSS default)** — one persisted `.duckdb` file holds **both events and metadata**, so

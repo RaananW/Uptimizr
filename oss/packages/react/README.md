@@ -1,5 +1,9 @@
 # @uptimizr/react
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/deploy/dashboard/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Embeddable React analytics panels for the [Uptimizr](../../..#readme) collector,
 and the **single source of truth for the OSS dashboard's panel set**. Drop
 individual panels into your own React app, or render the entire built-in

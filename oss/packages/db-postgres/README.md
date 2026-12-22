@@ -1,5 +1,9 @@
 # @uptimizr/db-postgres
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/deploy/collector/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Optional **single-tenant PostgreSQL store** for the Uptimizr collector — for
 self-hosters who already run Postgres and want a familiar, multi-writer
 relational backend instead of the default single-file DuckDB store (ADR 0020,

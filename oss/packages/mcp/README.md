@@ -1,5 +1,9 @@
 # @uptimizr/mcp
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/guides/mcp/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 A [Model Context Protocol](https://modelcontextprotocol.io) server over an Uptimizr
 collector's API. It lets an AI agent ask natural-language questions about your
 3D analytics ("what was the most-clicked mesh this week?") and have them answered by querying

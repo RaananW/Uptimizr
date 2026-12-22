@@ -1,5 +1,9 @@
 # @uptimizr/overlay
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/guides/screen-overlay/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Marks on top of a 3D scene, drawn on a transparent 2D canvas: dots, ripples, labels and heat that
 stay on their world position while the camera moves. The scene itself is never changed.
 

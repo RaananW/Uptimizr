@@ -1,5 +1,9 @@
 # @uptimizr/replay
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/guides/replay/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Play a visitor's session in your **own** 3D scene, after the visit or while it is live. Replay moves your
 camera as the visitor moved theirs, can draw their pointer, clicks and heat over the scene, and passes every
 recorded event to your code. It never records analytics itself.
