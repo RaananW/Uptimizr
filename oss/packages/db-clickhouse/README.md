@@ -1,5 +1,9 @@
 # @uptimizr/db-clickhouse
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/deploy/collector/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Optional **single-tenant ClickHouse store** for the Uptimizr collector — the
 scale path for self-hosters who outgrow the default single-file DuckDB store and
 need concurrent, high-volume ingestion (ADR 0020).

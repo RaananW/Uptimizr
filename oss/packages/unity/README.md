@@ -1,5 +1,9 @@
 # @uptimizr/unity
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/unity/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The **Unity (WebGL export)** connector for Uptimizr (ADR 0045). Unity compiles to
 WebAssembly and renders into a `<canvas>`, so there is no live JS scene to read — this
 connector is built on [`@uptimizr/web-export`](../web-export) and works in **two

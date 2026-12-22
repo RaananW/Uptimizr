@@ -1,5 +1,9 @@
 # @uptimizr/three
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/three/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The three.js connector for Uptimizr. It registers as an
 [`@uptimizr/sdk-core`](../sdk-core) **collector** and captures:
 

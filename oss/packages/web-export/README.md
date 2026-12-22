@@ -1,5 +1,9 @@
 # @uptimizr/web-export
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/web-export/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The shared foundation for Uptimizr's **web-export engine connectors** — Unity, Godot,
 and Unreal (ADR 0045). These engines compile to WebAssembly and render into a
 `<canvas>`, so there is **no live JS scene to read**. This package provides the three

@@ -1,5 +1,9 @@
 # @uptimizr/schema
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/guides/events/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The **single source of truth** for every Uptimizr analytics event. Client SDKs, the collector
 server, and the replay package all import event shapes from here — they are never redefined
 elsewhere.

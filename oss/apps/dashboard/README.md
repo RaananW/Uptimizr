@@ -1,5 +1,9 @@
 # @uptimizr/dashboard
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/deploy/dashboard/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The open-source analytics UI for Uptimizr — projects, sessions, heatmaps, and
 performance summaries for 3D scenes. Built with **Next.js (App Router)** +
 **Tailwind CSS**.

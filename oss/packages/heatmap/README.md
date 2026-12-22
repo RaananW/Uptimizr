@@ -1,5 +1,9 @@
 # @uptimizr/heatmap
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/guides/overlays/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Show heatmaps on the developer's **own** 3D scene, with the data the dashboard renders:
 
 - **Over the scene** (`@uptimizr/heatmap/screen`): soft 2D heat where visitors clicked, for every engine with
