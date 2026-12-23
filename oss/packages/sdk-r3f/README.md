@@ -1,5 +1,9 @@
 # @uptimizr/r3f
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/r3f/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The [react-three-fiber](https://github.com/pmndrs/react-three-fiber) (R3F) connector
 for Uptimizr.
 

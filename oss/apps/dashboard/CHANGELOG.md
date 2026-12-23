@@ -1,5 +1,15 @@
 # @uptimizr/dashboard
 
+## 1.4.5
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+- Updated dependencies [0158e9a]
+  - @uptimizr/heatmap@1.1.2
+  - @uptimizr/react@1.6.5
+  - @uptimizr/replay@1.3.3
+
 ## 1.4.4
 
 ### Patch Changes

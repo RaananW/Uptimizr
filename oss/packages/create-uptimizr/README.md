@@ -1,5 +1,9 @@
 # create-uptimizr
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/quickstart/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 Scaffold a self-host of the Uptimizr OSS 3D-analytics collector in one command —
 **Docker-free and single-file (DuckDB)** by default, or backed by the Postgres,
 ClickHouse or SQL Server store you already run.

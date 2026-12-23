@@ -1,5 +1,9 @@
 # @uptimizr/sdk-core
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/sdk-core/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The framework-agnostic Uptimizr capture runtime. It owns the **session**, an in-memory
 **batching queue**, **flush scheduling**, and a cookieless **transport** — but knows nothing
 about any specific 3D engine. Engine adapters (e.g. [`@uptimizr/babylon`](../sdk-babylon))

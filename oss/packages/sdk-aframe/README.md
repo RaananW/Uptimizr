@@ -1,5 +1,9 @@
 # @uptimizr/aframe
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/connectors/aframe/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The [A-Frame](https://aframe.io) (WebXR) connector for Uptimizr.
 
 A-Frame renders **three.js** under the hood — `sceneEl.object3D` is the `THREE.Scene`,

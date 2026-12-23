@@ -1,5 +1,9 @@
 # @uptimizr/agent-core
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/guides/mcp/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 The **framework-agnostic, browser-safe core** for Uptimizr analytics agents. It defines the agent
 tool surface **once** so every consumer — the [`@uptimizr/mcp`](../mcp/README.md) server, the
 dashboard assistant, and the backend-less demo assistant — asks the same questions of the same

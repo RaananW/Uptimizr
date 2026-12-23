@@ -1,5 +1,15 @@
 # @uptimizr/aframe
 
+## 1.0.16
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+- Updated dependencies [0158e9a]
+  - @uptimizr/schema@1.3.2
+  - @uptimizr/sdk-core@1.4.1
+  - @uptimizr/three@1.2.1
+
 ## 1.0.15
 
 ### Patch Changes

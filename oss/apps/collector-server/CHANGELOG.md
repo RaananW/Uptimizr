@@ -1,5 +1,20 @@
 # @uptimizr/collector-server
 
+## 2.5.3
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+- Updated dependencies [0158e9a]
+  - @uptimizr/agent-core@1.3.3
+  - @uptimizr/db@2.2.4
+  - @uptimizr/db-clickhouse@2.2.4
+  - @uptimizr/db-mssql@2.2.5
+  - @uptimizr/db-postgres@2.2.4
+  - @uptimizr/mcp@1.2.7
+  - @uptimizr/metrics@0.2.5
+  - @uptimizr/schema@1.3.2
+
 ## 2.5.2
 
 ### Patch Changes

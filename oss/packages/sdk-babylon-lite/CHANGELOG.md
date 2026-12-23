@@ -1,5 +1,14 @@
 # @uptimizr/babylon-lite
 
+## 1.2.1
+
+### Patch Changes
+
+- 0158e9a: README: add a short header with links to the live demo, the docs and the GitHub repository. No code changes.
+- Updated dependencies [0158e9a]
+  - @uptimizr/schema@1.3.2
+  - @uptimizr/sdk-core@1.4.1
+
 ## 1.2.0
 
 ### Minor Changes

@@ -1,5 +1,9 @@
 # @uptimizr/metrics
 
+> Uptimizr: analytics for 3D scenes on the web, like web analytics but for 3D applications.
+>
+> [Live demo](https://demo.uptimizr.com) · [Docs](https://www.uptimizr.com/docs/api/query/) · [GitHub](https://github.com/RaananW/Uptimizr)
+
 > The **semantic metric registry** for Uptimizr: one machine-readable definition per analytics
 > metric — what it measures, the collector endpoint that serves it, the filters it accepts, the
 > Zod schema of one row, per-column units and semantics, row limits, how to read the result and
