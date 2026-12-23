@@ -2,6 +2,7 @@
 // Captures of the real dashboard, filled with generated sample visits. Made by
 // oss/apps/demo/scripts/capture-site-shots.mjs; run it again when the dashboard's
 // look changes. The words here name no figures, since a new capture may change them.
+import type { ImageMetadata } from "astro";
 import { Image } from "astro:assets";
 
 import navigationMix from "../assets/dashboard/navigation-mix.png";
@@ -11,8 +12,17 @@ import viewCoverage from "../assets/dashboard/view-coverage.png";
 import walkedPath from "../assets/dashboard/walked-path.png";
 import worldHeatmap from "../assets/dashboard/world-heatmap.png";
 
+interface Shot {
+  src: ImageMetadata;
+  alt: string;
+  title: string;
+  caption: string;
+  frame?: string;
+  sizes?: string;
+}
+
 // Two columns of about the same height; one column on small screens.
-const columns = [
+const columns: Shot[][] = [
   [
     {
       src: sessionReplay,
@@ -33,6 +43,9 @@ const columns = [
       alt: "World heatmap panel: a room drawn in wireframe, with red to yellow markers that are brightest on the objects on show.",
       title: "World heatmap",
       caption: "Where pointers hit your scene, in 3D.",
+      // Too wide to read whole on a phone, which shows only the room: see .shot__frame--room.
+      frame: "shot__frame--room",
+      sizes: "(max-width: 600px) calc(213vw - 102px), (max-width: 880px) calc(100vw - 48px), 527px",
     },
     {
       src: walkedPath,
@@ -70,14 +83,16 @@ const columns = [
       {
         columns.map((shots) => (
           <div class="shots__column">
-            {shots.map(({ src, alt, title, caption }) => (
+            {shots.map(({ src, alt, title, caption, frame, sizes }) => (
               <figure class="shot reveal">
-                <Image
-                  src={src}
-                  alt={alt}
-                  widths={[432, 648, src.width]}
-                  sizes="(max-width: 880px) calc(100vw - 48px), 527px"
-                />
+                <div class:list={["shot__frame", frame]}>
+                  <Image
+                    src={src}
+                    alt={alt}
+                    widths={[432, 648, src.width]}
+                    sizes={sizes ?? "(max-width: 880px) calc(100vw - 48px), 527px"}
+                  />
+                </div>
                 <figcaption>
                   <strong>{title}</strong> {caption}
                 </figcaption>
@@ -109,11 +124,14 @@ const columns = [
   .shot {
     margin: 0;
   }
+  .shot__frame {
+    overflow: hidden;
+    border-radius: 14px;
+  }
   .shot img {
     display: block;
     width: 100%;
     height: auto;
-    border-radius: 14px;
   }
   .shot figcaption {
     margin-top: 0.7rem;
@@ -128,6 +146,20 @@ const columns = [
   @media (max-width: 880px) {
     .shots {
       grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  /* On a phone, show only the room of the world heatmap, at about twice the size: the part of the
+     1344px wide capture that is 632 by 470px, from 464px across and 330px down. It leaves out the
+     legend and buttons. Check it again when the capture is taken again. */
+  @media (max-width: 600px) {
+    .shot__frame--room {
+      aspect-ratio: 632 / 470;
+    }
+    .shot__frame--room img {
+      width: calc(100% * 1344 / 632);
+      max-width: none;
+      margin: calc(-100% * 330 / 632) 0 0 calc(-100% * 464 / 632);
     }
   }
 </style>

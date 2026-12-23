@@ -13,7 +13,7 @@ import { readBlogDates } from "./blog-dates.mjs";
  *
  * Blog pages take theirs from each post's frontmatter, so don't add them here.
  */
-const LAST_UPDATED_BY_PATH = new Map([["/", "2026-12-22"], ...readBlogDates()]);
+const LAST_UPDATED_BY_PATH = new Map([["/", "2026-12-23"], ...readBlogDates()]);
 
 // Marketing site served at the uptimizr.com apex. It presents the OSS project; the only hosted
 // mention is a link to the Uptimizr Cloud waitlist (ADR 0055), with no pricing or feature claims.
