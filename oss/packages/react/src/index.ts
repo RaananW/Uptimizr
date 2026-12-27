@@ -95,6 +95,7 @@ export type { LoadSpecPanelsResult, SpecPanelData } from "./panels/spec";
 export { SpecChart } from "./catalog/views/SpecChart";
 export type { SpecChartProps, SpecRow } from "./catalog/views/SpecChart";
 export { usePanelData } from "./panels/usePanelData";
+export type { UsePanelDataOptions } from "./panels/usePanelData";
 export { PanelCard, PanelMessage } from "./panels/PanelCard";
 export {
   SessionsTableView,

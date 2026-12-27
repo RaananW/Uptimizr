@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { PanelContext, PanelDataContext } from "@uptimizr/react";
 import { builtinPanels } from "../registry";
 
+const { signal } = new AbortController();
+/** The read options every panel load passes, so the host can cancel it. */
+const withSignal = expect.objectContaining({ signal });
+
 /** Minimal context stub for exercising a panel's `enabled` predicate. */
 function ctxWithCameraMode(cameraMode: "viewer" | "first-person" | undefined): PanelContext {
   return { filters: { window: "24h", cameraMode } } as unknown as PanelContext;
@@ -34,10 +38,14 @@ describe("builtinPanels — floor-plan panel", () => {
       surface: "overview",
       params: { scene: "scene-a" },
       settings: { cellSize: 0.5 },
+      signal,
       api: { cameraPositionHeatmap },
     } as unknown as PanelDataContext;
     await panel?.load?.(ctx);
-    expect(cameraPositionHeatmap).toHaveBeenCalledWith(expect.objectContaining({ cellSize: 0.5 }));
+    expect(cameraPositionHeatmap).toHaveBeenCalledWith(
+      expect.objectContaining({ cellSize: 0.5 }),
+      withSignal,
+    );
   });
 });
 
@@ -68,6 +76,7 @@ function loadCtx(opts: {
     surface: "overview",
     params: opts.scene ? { scene: opts.scene } : {},
     settings: { cellSize: 0.5 },
+    signal,
     api: { worldHeatmap, worldHeatmapStats, scenes, sceneRepresentation, sceneRegions },
   } as unknown as PanelDataContext;
   return { ctx, worldHeatmap, worldHeatmapStats, scenes, sceneRepresentation, sceneRegions };
@@ -94,7 +103,7 @@ describe("builtinPanels — world-heatmap panel", () => {
     const data = (await panel?.load?.(ctx)) as { voxels: unknown[]; proxyMeshes: unknown[] };
     expect(data.voxels).toHaveLength(1);
     expect(data.proxyMeshes).toEqual([{ name: "Floor" }]);
-    expect(sceneRepresentation).toHaveBeenCalledWith("scene-a");
+    expect(sceneRepresentation).toHaveBeenCalledWith("scene-a", withSignal);
     // A selected scene short-circuits the whole-building scene-list lookup.
     expect(scenes).not.toHaveBeenCalled();
   });
@@ -104,7 +113,7 @@ describe("builtinPanels — world-heatmap panel", () => {
     // when one is selected — "All scenes" has no single vocabulary to label with.
     const selected = loadCtx({ scene: "scene-a", regions: [] });
     await panel?.load?.(selected.ctx);
-    expect(selected.sceneRegions).toHaveBeenCalledWith("scene-a");
+    expect(selected.sceneRegions).toHaveBeenCalledWith("scene-a", withSignal);
 
     const allScenes = loadCtx({ scenes: [{ scene_id: "a" }] });
     await panel?.load?.(allScenes.ctx);
@@ -122,8 +131,8 @@ describe("builtinPanels — world-heatmap panel", () => {
     );
     const data = (await panel?.load?.(ctx)) as { proxyMeshes: unknown[] };
     expect(scenes).toHaveBeenCalled();
-    expect(sceneRepresentation).toHaveBeenCalledWith("a");
-    expect(sceneRepresentation).toHaveBeenCalledWith("b");
+    expect(sceneRepresentation).toHaveBeenCalledWith("a", withSignal);
+    expect(sceneRepresentation).toHaveBeenCalledWith("b", withSignal);
     expect(data.proxyMeshes).toEqual([{ name: "Floor" }, { name: "TowerL2" }]);
   });
 
@@ -151,6 +160,7 @@ function apiCtx(method: string, result: unknown, params: Record<string, unknown>
   const ctx = {
     surface: "overview",
     params,
+    signal,
     api: { [method]: fn },
   } as unknown as PanelDataContext;
   return { ctx, fn };
@@ -169,6 +179,7 @@ function makeCtx(opts: {
     surface: opts.surface ?? "overview",
     sessionId: opts.sessionId,
     params: opts.params ?? {},
+    signal,
     api: opts.api,
     capabilities: opts.capabilities ?? { hasFirstPerson: false },
     settings: opts.settings ?? {},
@@ -209,7 +220,7 @@ describe("builtinPanels — mesh-interaction-kinds panel (#72)", () => {
     const rows = [{ mesh: "door", kind: "hover", count: 2 }];
     const { ctx, fn } = apiCtx("meshKinds", rows);
     const data = await panel?.load?.(ctx);
-    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ limit: 200 }));
+    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ limit: 200 }), withSignal);
     expect(data).toEqual(rows);
   });
 });
@@ -230,7 +241,10 @@ describe("builtinPanels — desire-lines panel (#73)", () => {
     const points = [{ session_id: "s1", ts: 1, gx: 0, gz: 0 }];
     const { ctx, fn } = apiCtx("aggregatePaths", points);
     const data = await panel?.load?.(ctx);
-    expect(fn).toHaveBeenCalledWith(expect.objectContaining({ cellSize: expect.any(Number) }));
+    expect(fn).toHaveBeenCalledWith(
+      expect.objectContaining({ cellSize: expect.any(Number) }),
+      withSignal,
+    );
     expect(data).toEqual(points);
   });
 });
@@ -268,10 +282,15 @@ describe("builtinPanels — walked-path panel (#92)", () => {
     const sessionTrajectory = vi.fn().mockResolvedValue(rows);
     const ctx = {
       ...sessionCtx("free"),
+      signal,
       api: { sessionTrajectory },
     } as unknown as PanelDataContext;
     const data = await panel?.load?.(ctx);
-    expect(sessionTrajectory).toHaveBeenCalledWith("s1", { scene: "lobby", limit: 5000 });
+    expect(sessionTrajectory).toHaveBeenCalledWith(
+      "s1",
+      { scene: "lobby", limit: 5000 },
+      withSignal,
+    );
     expect(data).toEqual(rows);
   });
 });
@@ -326,12 +345,14 @@ describe("builtinPanels — shell panels ported to the catalog (ADR 0036 complet
       surface: "overview",
       params: { scene: "lobby" },
       filters: { window: "all" },
+      signal,
       api: { sessions, timeseries },
     } as unknown as PanelDataContext;
     const data = (await panel?.load?.(ctx)) as { buckets: unknown[]; intervalMs: number };
-    expect(sessions).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }));
+    expect(sessions).toHaveBeenCalledWith(expect.objectContaining({ limit: 100 }), withSignal);
     expect(timeseries).toHaveBeenCalledWith(
       expect.objectContaining({ scene: "lobby", interval: expect.any(Number) }),
+      withSignal,
     );
     expect(data.buckets).toHaveLength(1);
     expect(data.intervalMs).toBeGreaterThan(0);
@@ -346,12 +367,16 @@ describe("builtinPanels — shell panels ported to the catalog (ADR 0036 complet
       surface: "session",
       sessionId: "s1",
       params: { scene: "lobby", source: "mouse" },
+      signal,
       api: { sessions: sessionsFn },
     } as unknown as PanelDataContext;
     await panel?.load?.(ctx);
     // Not scoped to the open session (it's the list to pick another from) and
     // never filtered by input source.
-    expect(sessionsFn).toHaveBeenCalledWith({ scene: "lobby", source: undefined, limit: 100 });
+    expect(sessionsFn).toHaveBeenCalledWith(
+      { scene: "lobby", source: undefined, limit: 100 },
+      withSignal,
+    );
   });
 
   it("the perf summary scopes to the open session on the session surface", async () => {
@@ -361,10 +386,14 @@ describe("builtinPanels — shell panels ported to the catalog (ADR 0036 complet
       surface: "session",
       sessionId: "s1",
       params: { scene: "lobby", source: "touch" },
+      signal,
       api: { perf },
     } as unknown as PanelDataContext;
     await panel?.load?.(ctx);
-    expect(perf).toHaveBeenCalledWith({ scene: "lobby", source: undefined, session: "s1" });
+    expect(perf).toHaveBeenCalledWith(
+      { scene: "lobby", source: undefined, session: "s1" },
+      withSignal,
+    );
   });
 
   it("the 3D gaze and click-ray panels are client-only, overview-only, with a voxel-size setting", () => {
@@ -403,6 +432,7 @@ describe("builtinPanels — navigation-mix panel", () => {
     expect(data).toHaveLength(1);
     expect(cameraGestures).toHaveBeenCalledWith(
       expect.objectContaining({ scene: "s", source: undefined }),
+      withSignal,
     );
   });
 });
@@ -435,6 +465,7 @@ describe("builtinPanels — tracking-quality panel (#155)", () => {
     expect(data).toHaveLength(1);
     expect(trackingQuality).toHaveBeenCalledWith(
       expect.objectContaining({ scene: "s", source: undefined }),
+      withSignal,
     );
   });
 });
@@ -474,6 +505,7 @@ describe("builtinPanels — flow-sankey panel", () => {
     expect(data.flowQuery.scene).toBe("scene-a");
     expect(flowHeatmap).toHaveBeenCalledWith(
       expect.objectContaining({ groupByOrigin: true, cameraMode: undefined, scene: "scene-a" }),
+      withSignal,
     );
   });
 });
@@ -595,7 +627,7 @@ describe("builtinPanels — data-resolution settings (ADR 0039, #79)", () => {
     const topMeshes = vi.fn().mockResolvedValue([]);
     const ctx = makeCtx({ params: {}, settings: { limit: 40 }, api: { topMeshes } });
     await panel?.load?.(ctx);
-    expect(topMeshes).toHaveBeenCalledWith(expect.objectContaining({ limit: 40 }));
+    expect(topMeshes).toHaveBeenCalledWith(expect.objectContaining({ limit: 40 }), withSignal);
   });
 
   it("pointer-heatmap exposes a grid-resolution setting and loads at the resolved bins", async () => {
@@ -604,7 +636,7 @@ describe("builtinPanels — data-resolution settings (ADR 0039, #79)", () => {
     const pointerHeatmap = vi.fn().mockResolvedValue([]);
     const ctx = makeCtx({ params: {}, settings: { bins: 80 }, api: { pointerHeatmap } });
     await panel?.load?.(ctx);
-    expect(pointerHeatmap).toHaveBeenCalledWith(expect.objectContaining({ bins: 80 }));
+    expect(pointerHeatmap).toHaveBeenCalledWith(expect.objectContaining({ bins: 80 }), withSignal);
   });
 
   it("mesh-uv-heatmap loads the mesh list and its view self-fetches at the resolved bins (#149)", async () => {
@@ -626,10 +658,13 @@ describe("builtinPanels — data-resolution settings (ADR 0039, #79)", () => {
     // The rendered view threads a `fetchHeatmap(mesh)` that hits the UV endpoint
     // with the required `mesh` + resolved `bins`.
     const el = panel?.render?.({ data: meshes, ctx } as never) as {
-      props: { fetchHeatmap: (mesh: string) => Promise<unknown> };
+      props: { fetchHeatmap: (mesh: string, signal: AbortSignal) => Promise<unknown> };
     };
-    await el.props.fetchHeatmap("Box");
-    expect(meshUvHeatmap).toHaveBeenCalledWith(expect.objectContaining({ mesh: "Box", bins: 60 }));
+    await el.props.fetchHeatmap("Box", signal);
+    expect(meshUvHeatmap).toHaveBeenCalledWith(
+      expect.objectContaining({ mesh: "Box", bins: 60 }),
+      withSignal,
+    );
   });
 
   it("camera-dome exposes a direction-resolution setting and loads at the resolved bins", async () => {
@@ -638,7 +673,7 @@ describe("builtinPanels — data-resolution settings (ADR 0039, #79)", () => {
     const cameraHeatmap = vi.fn().mockResolvedValue([]);
     const ctx = makeCtx({ params: {}, settings: { bins: 48 }, api: { cameraHeatmap } });
     await panel?.load?.(ctx);
-    expect(cameraHeatmap).toHaveBeenCalledWith(expect.objectContaining({ bins: 48 }));
+    expect(cameraHeatmap).toHaveBeenCalledWith(expect.objectContaining({ bins: 48 }), withSignal);
   });
 
   it("world-heatmap exposes a voxel-size setting and loads at the resolved cellSize", async () => {
@@ -646,7 +681,10 @@ describe("builtinPanels — data-resolution settings (ADR 0039, #79)", () => {
     expect(panel?.settings?.cellSize).toMatchObject({ type: "number", default: 0.5, unit: "m" });
     const { ctx, worldHeatmap } = loadCtx({ scene: "scene-a" });
     await panel?.load?.(ctx);
-    expect(worldHeatmap).toHaveBeenCalledWith(expect.objectContaining({ cellSize: 0.5 }));
+    expect(worldHeatmap).toHaveBeenCalledWith(
+      expect.objectContaining({ cellSize: 0.5 }),
+      withSignal,
+    );
   });
 
   it("flow-sankey exposes a max-links setting", () => {

@@ -378,6 +378,8 @@ async function seedReplaySession(request: APIRequestContext, sessionId: string):
 /** Open `sessionId` from the Sessions table and return its replay panel. */
 async function openReplay(page: Page, sessionId: string) {
   await openDashboard(page);
+  // The sessions table loads once it is scrolled into view (#408).
+  await findPanel(page, "Sessions");
   const row = page.locator("tr", { hasText: sessionId.slice(0, 12) });
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();

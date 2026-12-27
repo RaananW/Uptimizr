@@ -95,25 +95,27 @@ export function FlowSankey3DView({
   // Re-issue the flow query per camera mode when self-fetch is available.
   useEffect(() => {
     if (!api || !flowQuery) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     const mode = cameraMode === "all" ? undefined : cameraMode;
     api
-      .flowHeatmap({
-        ...flowQuery,
-        bins: gridSize,
-        limit: 400,
-        groupByOrigin: true,
-        cameraMode: mode,
-      })
+      .flowHeatmap(
+        {
+          ...flowQuery,
+          bins: gridSize,
+          limit: 400,
+          groupByOrigin: true,
+          cameraMode: mode,
+        },
+        { signal },
+      )
       .then((res) => {
-        if (!cancelled) setRows(res);
+        if (!signal.aborted) setRows(res);
       })
       .catch(() => {
-        if (!cancelled) setRows([]);
+        if (!signal.aborted) setRows([]);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
     // flowQueryKey captures flowQuery contents; the listed primitives keep the
     // fetch stable across renders without re-running on every new object identity.
   }, [api, flowQueryKey, cameraMode, gridSize]);

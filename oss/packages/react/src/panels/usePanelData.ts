@@ -4,6 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import type { AsyncState } from "../useAsync";
 import type { PanelContext, PanelDefinition } from "./contract";
 
+/** Options for {@link usePanelData}. */
+export interface UsePanelDataOptions {
+  /**
+   * Whether the panel may load now. Pass `false` while nobody can see it (it is
+   * scrolled away or collapsed): it then starts no load, not on mount and not on
+   * a refresh, and keeps the data it has. When it turns `true` the panel loads,
+   * unless it already has the current data. Defaults to `true`.
+   */
+  active?: boolean;
+}
+
 /**
  * Run a panel's `load()` against the current context, tracking
  * `{ data, loading, error }`. Each run gets a fresh `AbortSignal` that is
@@ -19,11 +30,14 @@ import type { PanelContext, PanelDefinition } from "./contract";
  * instead would discard every result on a backend slower than the refresh
  * cadence (the panel would never update) and pile aborted queries onto it.
  * Any other change (filters, settings, session) still aborts and reloads at once.
+ *
+ * With `active: false` the panel waits: see {@link UsePanelDataOptions.active}.
  */
 export function usePanelData<TData>(
   panel: PanelDefinition<TData>,
   ctx: PanelContext,
   revision = 0,
+  { active = true }: UsePanelDataOptions = {},
 ): AsyncState<TData> {
   const [state, setState] = useState<AsyncState<TData>>({
     data: null,
@@ -46,6 +60,8 @@ export function usePanelData<TData>(
   // The latest context, for the follow-up load a coalesced refresh runs.
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const runRef = useRef<{
     panel: PanelDefinition<TData>;
     identity: string;
@@ -53,14 +69,45 @@ export function usePanelData<TData>(
     /** A refresh arrived while this load was in flight. */
     pending: boolean;
   } | null>(null);
+  /** The inputs of the newest load, or `null` when the panel has to load again. */
+  const loadedRef = useRef<{
+    panel: PanelDefinition<TData>;
+    key: string;
+    identity: string;
+    revision: number;
+  } | null>(null);
   const revisionRef = useRef(revision);
 
   useEffect(() => {
     const refreshed = revision !== revisionRef.current;
     revisionRef.current = revision;
 
+    const loaded = loadedRef.current;
+    const unchanged =
+      loaded?.panel === panel &&
+      loaded.key === key &&
+      loaded.identity === identity &&
+      loaded.revision === revision;
+    // Back in view with nothing new to load.
+    if (unchanged) return;
+
     const current = runRef.current;
-    if (refreshed && current && current.panel === panel && current.identity === identity) {
+    const sameTarget = current?.panel === panel && current.identity === identity;
+
+    if (!active) {
+      // Nobody is looking, so load nothing; `loadedRef` still holds the old
+      // inputs, which makes the panel load once it is active again. A load that
+      // is in flight may finish across a refresh, but not across a filter change.
+      if (current && !(refreshed && sameTarget)) {
+        current.controller.abort();
+        runRef.current = null;
+        loadedRef.current = null;
+      }
+      return;
+    }
+
+    loadedRef.current = { panel, key, identity, revision };
+    if (current && sameTarget && revision !== loaded?.revision) {
       current.pending = true;
       return;
     }
@@ -78,12 +125,18 @@ export function usePanelData<TData>(
       const run = { panel, identity, controller, pending: false };
       runRef.current = run;
       setState((s) => ({ ...s, loading: true, error: null }));
+      const followUp = () => {
+        if (!run.pending) return;
+        if (activeRef.current) start();
+        // Went out of view before the follow-up ran: load when it is back.
+        else loadedRef.current = null;
+      };
       load({ ...ctxRef.current, signal: controller.signal }).then(
         (data) => {
           if (runRef.current !== run) return;
           runRef.current = null;
           setState({ data, loading: false, error: null });
-          if (run.pending) start();
+          followUp();
         },
         (error: unknown) => {
           if (runRef.current !== run || controller.signal.aborted) return;
@@ -93,20 +146,21 @@ export function usePanelData<TData>(
             loading: false,
             error: error instanceof Error ? error : new Error(String(error)),
           });
-          if (run.pending) start();
+          followUp();
         },
       );
     };
     start();
     // ctx is intentionally not a dep: it is rebuilt every render, so we key on
     // the stable, serialized inputs instead (and read the latest via ctxRef).
-  }, [panel, key, identity, revision]);
+  }, [panel, key, identity, revision, active]);
 
   // Abort whatever is in flight on unmount.
   useEffect(
     () => () => {
       runRef.current?.controller.abort();
       runRef.current = null;
+      loadedRef.current = null;
     },
     [],
   );

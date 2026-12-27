@@ -666,3 +666,101 @@ describe("CollectorApi request sharing and the representation cache", () => {
     expect(calls(fetchMock)).toHaveLength(2);
   });
 });
+
+describe("CollectorApi read cancellation (#408)", () => {
+  /** A fetch that never answers but honors its signal, as a browser's does. */
+  function pendingFetch() {
+    const signals: AbortSignal[] = [];
+    const answers: Array<(body: unknown) => void> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        (_url: URL, init: RequestInit) =>
+          new Promise((resolve, reject) => {
+            const signal = init.signal!;
+            signals.push(signal);
+            answers.push((body) => resolve({ ok: true, status: 200, json: async () => body }));
+            signal.addEventListener("abort", () => reject(signal.reason));
+          }),
+      ),
+    );
+    return { signals, answers };
+  }
+  const client = () => new CollectorApi("http://localhost:4318", "k");
+
+  it("cancels the request when its only caller aborts", async () => {
+    const { signals } = pendingFetch();
+    const controller = new AbortController();
+    const read = client().sessions({ limit: 5 }, { signal: controller.signal });
+    expect(signals[0]!.aborted).toBe(false);
+    controller.abort();
+    await expect(read).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals[0]!.aborted).toBe(true);
+  });
+
+  it("sends nothing for a signal that has already aborted", async () => {
+    const { signals } = pendingFetch();
+    const options = { signal: AbortSignal.abort() };
+    await expect(client().sessions({}, options)).rejects.toMatchObject({ name: "AbortError" });
+    await expect(client().sceneRepresentation("a", options)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    expect(signals).toHaveLength(0);
+  });
+
+  it("keeps a shared request alive until every caller has aborted", async () => {
+    const { signals, answers } = pendingFetch();
+    const api = client();
+    const [a, b] = [new AbortController(), new AbortController()];
+    const first = api.scenes({ since: 1 }, { signal: a.signal });
+    const second = api.scenes({ since: 1 }, { signal: b.signal });
+    expect(signals).toHaveLength(1);
+
+    a.abort();
+    await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals[0]!.aborted).toBe(false);
+    answers[0]!([{ scene_id: "lobby", events: 3 }]);
+    expect(await second).toEqual([{ scene_id: "lobby", events: 3 }]);
+  });
+
+  it("never cancels a request that a caller without a signal waits for", async () => {
+    const { signals, answers } = pendingFetch();
+    const api = client();
+    const controller = new AbortController();
+    const abortable = api.scenes({}, { signal: controller.signal });
+    const plain = api.scenes({});
+    controller.abort();
+    await expect(abortable).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals[0]!.aborted).toBe(false);
+    answers[0]!([]);
+    expect(await plain).toEqual([]);
+  });
+
+  it("sends a new request for a URL whose request was just cancelled", async () => {
+    const { signals, answers } = pendingFetch();
+    const api = client();
+    const controller = new AbortController();
+    const cancelled = api.scenes({}, { signal: controller.signal });
+    controller.abort();
+    const next = api.scenes({});
+    expect(signals).toHaveLength(2);
+    answers[1]!([]);
+    expect(await next).toEqual([]);
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("does not cache a scene representation whose request was cancelled", async () => {
+    const { signals, answers } = pendingFetch();
+    const api = client();
+    const controller = new AbortController();
+    const cancelled = api.sceneRepresentation("atrium", { signal: controller.signal });
+    controller.abort();
+    await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+    expect(signals[0]!.aborted).toBe(true);
+
+    const next = api.sceneRepresentation("atrium");
+    expect(signals).toHaveLength(2);
+    answers[1]!({ sceneId: "atrium", proxy: { meshes: [] } });
+    expect(await next).toMatchObject({ sceneId: "atrium" });
+  });
+});

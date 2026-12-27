@@ -82,6 +82,8 @@ async function loadDashboard(page: Page): Promise<void> {
  * pins the header, which precedes it, and the assertion cannot race that fetch.
  */
 async function openSession(page: Page, sessionId: string): Promise<void> {
+  // The sessions table loads once it is scrolled into view (#408).
+  await page.getByRole("heading", { name: "Sessions", exact: true }).scrollIntoViewIfNeeded();
   await page.getByText(sessionId.slice(0, 12), { exact: true }).first().click();
   await expect(page.getByText(sessionId, { exact: true }).first()).toBeVisible();
 }
@@ -107,6 +109,8 @@ test("walked path color-codes camera height with a legend and a per-viewer toggl
   await expect(stairs.getByRole("heading", { name: "Walked path" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await stairs.scrollIntoViewIfNeeded();
   await expect(stairs.getByText("Camera height", { exact: true })).toBeVisible();
   await expect(stairs.getByText("1.6 m", { exact: true })).toBeVisible();
   await expect(stairs.getByText("5.6 m", { exact: true })).toBeVisible();
@@ -127,6 +131,7 @@ test("walked path color-codes camera height with a legend and a per-viewer toggl
   await expect(level.getByRole("heading", { name: "Walked path" })).toBeVisible({
     timeout: 20_000,
   });
+  await level.scrollIntoViewIfNeeded();
   await expect(level.getByText(/Level route/)).toBeVisible();
   await expect(level.getByText("Camera height", { exact: true })).toHaveCount(0);
 

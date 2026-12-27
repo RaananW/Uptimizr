@@ -259,12 +259,14 @@ test("a summarised world heatmap names its hotspots, and the 3D panel reads the 
   await page.getByRole("button", { name: /load/i }).click();
   await page.locator('label:has-text("Scene") select').selectOption(scene!);
 
+  // The panel loads once it is scrolled into view (#408).
+  const panel = page.locator("section", { hasText: "World heatmap (3D)" }).first();
+  await panel.scrollIntoViewIfNeeded();
+
   // The panel fetches the scene's named boxes — the client-side half of the
   // labelling, and the reason a voxel can be named without a second query shape.
   await regionsRequest;
 
-  const panel = page.locator("section", { hasText: "World heatmap (3D)" }).first();
-  await panel.scrollIntoViewIfNeeded();
   const canvas = panel.locator("canvas").first();
   await expect(canvas).toBeVisible({ timeout: 20_000 });
 });

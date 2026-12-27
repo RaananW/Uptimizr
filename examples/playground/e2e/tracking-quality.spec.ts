@@ -97,6 +97,8 @@ test("Tracking quality panel renders the degraded-tracking share split by source
   await expect(panel.getByRole("heading", { name: "Tracking quality" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   // The seeded degraded sessions populate the split breakdown (not the empty state).
   await expect(panel.getByText("Hand tracking", { exact: true })).toBeVisible();

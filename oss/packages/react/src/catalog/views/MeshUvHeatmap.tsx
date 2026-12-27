@@ -19,7 +19,8 @@ export function MeshUvHeatmapView({
 }: {
   meshes: MeshCount[];
   gridSize: number;
-  fetchHeatmap: (mesh: string) => Promise<HeatmapBin[]>;
+  /** Reads one mesh's bins. `signal` aborts when the selection or the data moves on. */
+  fetchHeatmap: (mesh: string, signal: AbortSignal) => Promise<HeatmapBin[]>;
 }) {
   const options = useMemo(() => meshes.filter((m) => m.mesh), [meshes]);
   const [selected, setSelected] = useState<string>(options[0]?.mesh ?? "");
@@ -62,23 +63,22 @@ export function MeshUvHeatmapView({
     }
     const selectionChanged = fetchedForRef.current !== selected;
     fetchedForRef.current = selected;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     if (selectionChanged) setLoading(true);
     setError(null);
     fetchRef
-      .current(selected)
+      .current(selected, signal)
       .then((rows) => {
-        if (!cancelled) setBins(rows);
+        if (!signal.aborted) setBins(rows);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load heatmap");
+        if (!signal.aborted) setError(e instanceof Error ? e.message : "Failed to load heatmap");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [selected, meshes]);
 
   if (options.length === 0) {

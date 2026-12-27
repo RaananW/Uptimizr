@@ -19,6 +19,11 @@ scene's representation (`sceneRepresentation`, the 3D backdrop) for 60 s, and a 
 for 5 s, because every 3D panel asks for every scene's on each refresh. Build one client per
 connection and share it, as the provider does, so panels share these too.
 
+Every read method takes `{ signal }` as its last argument, after the query params:
+`api.sessions(params, { signal })`, `api.sessionMeta(id, { signal })`. When the signal aborts, the
+call rejects at once and the HTTP request is cancelled, unless another caller is still waiting for
+the same one.
+
 ## Install
 
 ```bash

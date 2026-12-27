@@ -52,7 +52,7 @@ const SessionReplayView = dynamic(
 const FLOOR_CELL_SIZE = 1;
 /** Maximum rows kept in the in-memory live event feed (ADR 0032 §3). */
 const LIVE_FEED_MAX = 30;
-/** Minimum gap between live-triggered aggregate refetches (ms). */
+/** Minimum gap between live-triggered refetches of the overview (ms). */
 const LIVE_REFETCH_THROTTLE_MS = 5_000;
 /**
  * How often an open session checks whether new events arrived for it (ms). The
@@ -281,8 +281,37 @@ export default function Page() {
   // background refetch so the heatmaps/charts catch up without a manual reload.
   const liveEnabled = status !== "idle" && Boolean(apiKey);
   const lastRefetchRef = useRef(0);
+  const refetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detailOpenRef = useRef(false);
   detailOpenRef.current = detail != null;
+
+  // Refetch the overview now, or as soon as the throttle allows. Every caller goes
+  // through here, so no kind of live event can refetch more often than that, and
+  // the last event of a burst is never left out.
+  const refetchOverview = useCallback(() => {
+    if (refetchTimerRef.current) return;
+    const wait = lastRefetchRef.current + LIVE_REFETCH_THROTTLE_MS - Date.now();
+    refetchTimerRef.current = setTimeout(
+      () => {
+        refetchTimerRef.current = null;
+        // A session opened meanwhile: it has its own scope and refresh.
+        if (detailOpenRef.current) return;
+        lastRefetchRef.current = Date.now();
+        void load();
+        setLiveRevision((r) => r + 1);
+      },
+      Math.max(0, wait),
+    );
+  }, [load]);
+
+  // Drop a waiting refetch when the connection it was for changes.
+  useEffect(
+    () => () => {
+      if (refetchTimerRef.current) clearTimeout(refetchTimerRef.current);
+      refetchTimerRef.current = null;
+    },
+    [load],
+  );
 
   const onLiveEvent = useCallback(
     (event: LiveEvent) => {
@@ -294,26 +323,19 @@ export default function Page() {
         sessionDirtyRef.current = true;
       }
       // Live area tracking (ADR 0040): note the section the live avatar is in.
-      // The backdrop shows the whole building, so we no longer swap geometry per
-      // section; but on a real section change (rare, at boundary crossings) bump
-      // the revision so the backdrop effect re-merges and picks up an area that
-      // just became active. Skip while a session drill-down is open — that view
-      // owns its own scope and renders the whole building already.
-      if (!detailOpenRef.current && event.sceneId && event.sceneId !== liveSceneIdRef.current) {
+      // The backdrop shows the whole building and picks up an area that just became
+      // active on the next refetch. Visitors in different scenes make this alternate
+      // on every event, so it must not trigger a refetch of its own. Skip while a
+      // session drill-down is open — that view owns its own scope and renders the
+      // whole building already.
+      if (detailOpenRef.current) return;
+      if (event.sceneId && event.sceneId !== liveSceneIdRef.current) {
         liveSceneIdRef.current = event.sceneId;
         setLiveSceneId(event.sceneId);
-        setLiveRevision((r) => r + 1);
       }
-      // Throttle the aggregate refetch and skip it while a session drill-down is
-      // open (that view has its own scope and shouldn't be reset under the user).
-      const nowTs = Date.now();
-      if (detailOpenRef.current) return;
-      if (nowTs - lastRefetchRef.current < LIVE_REFETCH_THROTTLE_MS) return;
-      lastRefetchRef.current = nowTs;
-      void load();
-      setLiveRevision((r) => r + 1);
+      refetchOverview();
     },
-    [load],
+    [refetchOverview],
   );
 
   const { snapshot: livePresence, status: liveStatus } = useLivePresence(
@@ -369,7 +391,9 @@ export default function Page() {
     async (id: string) => {
       const pid = selectedIdRef.current;
       if (pid) pushPath(projectPath(pid, id));
-      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+      // Jump rather than glide: a smooth scroll would bring every panel on the way
+      // into view, and so load them all.
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
       setDetail({ id, meta: null });
       setDetailStatus("loading");
       setHiddenTypes(new Set());

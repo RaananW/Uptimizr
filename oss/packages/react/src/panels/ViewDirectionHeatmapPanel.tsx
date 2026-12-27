@@ -22,7 +22,7 @@ export function ViewDirectionHeatmapPanel({
   const api = useCollectorApi();
   const key = JSON.stringify(params ?? {});
   const { data, loading, error } = useAsync<DirectionBin[]>(
-    () => api.cameraHeatmap({ bins: gridSize, ...params }),
+    (signal) => api.cameraHeatmap({ bins: gridSize, ...params }, { signal }),
     [api, key, gridSize],
   );
 

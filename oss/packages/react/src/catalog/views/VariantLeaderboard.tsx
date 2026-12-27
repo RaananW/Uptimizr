@@ -65,23 +65,22 @@ export function VariantLeaderboardView({
       setError(false);
       return;
     }
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setError(false);
     api
-      .variantLeaderboard({ conversion: { type: "custom", name: conversion } }, params)
+      .variantLeaderboard({ conversion: { type: "custom", name: conversion } }, params, { signal })
       .then((next) => {
-        if (!cancelled) setRows(next);
+        if (!signal.aborted) setRows(next);
       })
       .catch(() => {
-        if (!cancelled) setError(true);
+        if (!signal.aborted) setError(true);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
+    return () => controller.abort();
   }, [conversion, paramsKey, initialRows, api]);
 
   if (initialRows.length === 0) {
