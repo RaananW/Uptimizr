@@ -318,7 +318,9 @@ unchanged.
 
 The collector caches the document for ~30 s, so the extra reads cost almost nothing, and the model
 can be that far behind. A send waits at most half a second for it, or two seconds while it has none
-yet. If the read is slower or fails, that turn uses the previous document. A collector **too old to
+yet and the collector hasn't been that slow before. If the read is slower or fails, that turn uses the
+previous document. Each message adds one `/api/v1/context` row to the
+[agent audit log](/docs/api/overview/#agent-audit-log). A collector **too old to
 serve `/api/v1/context`** is not an error: the read fails silently and the assistant runs with
 exactly the prompt it had before.
 

@@ -103,7 +103,7 @@ function busyProject(): AnyEvent[] {
   add("session_start", DAY + 60_000, { sessionId: "just-outside-a-day" });
   // Scenes, custom events and input actions: 40, 25 and 25.
   for (let i = 0; i < 45; i += 1) {
-    for (let n = 0; n <= i; n += 1) add("scene_ready", 2 * DAY, { sceneId: `scene-${i}` });
+    for (let n = 0; n <= i; n += 1) add("scene_change", 2 * DAY, { sceneId: `scene-${i}` });
   }
   for (let i = 0; i < 30; i += 1) {
     for (let n = 0; n <= i; n += 1) {
