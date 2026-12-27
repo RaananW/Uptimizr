@@ -49,12 +49,13 @@ export interface MssqlClient extends MssqlExecutor {
 /**
  * Guard an operator-supplied identifier (a database name) before interpolating
  * it into DDL. It comes from trusted env, not request input, but a strict
- * allow-list keeps the statements injection-proof.
+ * allow-list keeps the statements injection-proof. The message doesn't repeat the
+ * name: a `,` instead of a `;` in the connection string makes the password part of it.
  */
 export function assertSafeIdentifier(name: string, what = "SQL Server database name"): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new Error(
-      `Invalid ${what} ${JSON.stringify(name)}: ` +
+      `Invalid ${what}: ` +
         "expected letters, digits and underscores (starting with a letter or underscore).",
     );
   }
@@ -199,6 +200,13 @@ export function createMssqlClient(
   overrides: MssqlClientOverrides = {},
 ): MssqlClient {
   const config = resolveMssqlConfig(settings, overrides);
+  // The driver's connection error would repeat such a name, password included.
+  if (/[\s@=]/.test(config.server ?? "")) {
+    throw new Error(
+      "Invalid SQL Server host name. Separate the settings in the connection string with ; " +
+        "and give the login as User Id and Password.",
+    );
+  }
   const pool = new sql.ConnectionPool(config);
   // A connection dropped by the server would otherwise surface as an unhandled
   // 'error' event and crash the process; the pool replaces it lazily.

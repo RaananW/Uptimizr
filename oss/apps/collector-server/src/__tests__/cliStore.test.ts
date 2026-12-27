@@ -70,10 +70,23 @@ describe("describeCliStore", () => {
     ).toBe("clickhouse");
   });
 
-  it("prints only the kind when the URL can't be parsed", () => {
-    expect(describeCliStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL: "SECRETPW" })).toBe(
-      "postgres",
-    );
+  it.each([
+    "SECRETPW",
+    "u:SECRETPW",
+    "localhost:5432:db:u:SECRETPW",
+    "postgres://u:x@host/db&password=SECRETPW",
+    "postgres://u:x@host/db;password=SECRETPW",
+  ])("prints only the kind for the malformed Postgres URL %s", (url) => {
+    expect(describeCliStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL: url })).toBe("postgres");
+  });
+
+  it.each([
+    "SECRETPW",
+    "Server=host;Database=stats Password=SECRETPW",
+    "Server=host;Database=d,Password=SECRETPW",
+    "Server=u:SECRETPW@host;Database=d",
+  ])("prints only the kind for the malformed SQL Server string %s", (url) => {
+    expect(describeCliStore({ COLLECTOR_STORE: "mssql", MSSQL_URL: url })).toBe("mssql");
   });
 });
 

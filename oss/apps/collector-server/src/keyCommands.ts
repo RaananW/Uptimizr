@@ -5,22 +5,27 @@ import { LOOKUP_CACHE_TTL_MS } from "./lookupCache.js";
 const LIST_USAGE = "Usage: uptimizr list-keys [projectId]";
 const REVOKE_USAGE = "Usage: uptimizr revoke-key <keyId> (see: uptimizr list-keys)";
 
-/** Whether an argument holds an API key, pasted where something else belongs. */
-export const looksLikeKey = (arg: string): boolean => arg.includes("utk_");
+/**
+ * Refuse a command line that holds an API key. No command takes one, and messages
+ * repeat arguments, such as an unknown project id.
+ */
+export function refusePastedKey(args: readonly string[]): void {
+  if (args.some((arg) => arg.includes("utk_"))) {
+    throw new Error(
+      "That looks like an API key. Pass an id instead: `uptimizr list-keys` prints the ids " +
+        "of keys and their projects.",
+    );
+  }
+}
 
 /**
  * The one id a key command takes, if given. Anything else is refused, because an
  * ignored argument would leave a key active, or revoke one, without a word about it.
  *
- * No message repeats an argument: it may be a pasted API key, and terminals and CI
- * jobs keep logs.
+ * No message repeats an argument: it may be part of a pasted API key, and terminals
+ * and CI jobs keep logs.
  */
 function idArgument(args: readonly string[], usage: string): string | undefined {
-  if (args.some(looksLikeKey)) {
-    throw new Error(
-      "That looks like an API key. Pass an id instead: `uptimizr list-keys` prints them.",
-    );
-  }
   const [id, ...extra] = args;
   if (extra.length > 0 || id?.startsWith("-") || id?.trim() === "") {
     throw new Error(`Expected one id and no options.\n${usage}`);

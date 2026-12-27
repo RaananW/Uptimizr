@@ -8,6 +8,28 @@ import { openCliStore, type CliStore } from "../cliStore.js";
 
 const PACKAGE_DIR = fileURLToPath(new URL("../..", import.meta.url));
 
+interface CliResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Run the real `uptimizr` CLI in its own process. */
+function runCli(args: readonly string[], env: Record<string, string>): Promise<CliResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ["--import", "tsx", "src/cli.ts", ...args], {
+      cwd: PACKAGE_DIR,
+      env: { ...process.env, ...env },
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
 /** `list-keys` and `revoke-key` through the real CLI process (#329). */
 describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
   let dir: string;
@@ -24,19 +46,7 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
   const activeKeys = () =>
     withStore(async (store) => (await store.listApiKeys()).filter((key) => !key.revokedAt).length);
 
-  const cli = (...args: string[]) =>
-    new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-      const child = spawn(process.execPath, ["--import", "tsx", "src/cli.ts", ...args], {
-        cwd: PACKAGE_DIR,
-        env: { ...process.env, COLLECTOR_STORE: "duckdb", DUCKDB_PATH: file },
-      });
-      let stdout = "";
-      let stderr = "";
-      child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
-      child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
-      child.on("error", reject);
-      child.on("close", (status) => resolve({ status, stdout, stderr }));
-    });
+  const cli = (...args: string[]) => runCli(args, { COLLECTOR_STORE: "duckdb", DUCKDB_PATH: file });
 
   /** Calls that are refused before the store is opened, so they can run side by side. */
   const refused = (calls: string[][]) =>
@@ -160,6 +170,15 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
       [agent.key],
       [` ${agent.key}`],
     ]);
+    const others = await refused([
+      ["new-key", agent.key],
+      ["new-project", agent.key],
+      ["regions", agent.key],
+      ["regions", "get", "lobby", "--project", agent.key],
+      ["agent", agent.key],
+      ["subscriptions", "list", `--project=${agent.key}`],
+    ]);
+    results.push(...others);
     for (const { status, stdout, stderr } of results) {
       expect(status).toBe(1);
       expect(stdout).toBe("");
@@ -170,10 +189,14 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
     expect(await activeKeys()).toBe(3);
   });
 
-  it("still names an unknown command", async () => {
-    const { status, stderr } = await cli("revoke-keys");
-    expect(status).toBe(1);
-    expect(stderr).toContain("Unknown command: revoke-keys");
+  it("names an unknown command only if it is too short to be a key", async () => {
+    const pasted = "Zm9vYmFyYmF6cXV4Zm9vYmFyYmF6cXV4";
+    const [typo, long] = await refused([["revoke-keys"], [pasted]]);
+    expect(typo!.status).toBe(1);
+    expect(typo!.stderr).toContain("Unknown command: revoke-keys");
+    expect(long!.status).toBe(1);
+    expect(long!.stderr).toContain("Unknown command.");
+    expect(long!.stderr).not.toContain(pasted);
   });
 
   it("says to stop the collector when the DuckDB file is in use", async () => {
@@ -185,5 +208,50 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
     expect(stdout).toBe("");
     expect(stderr).toContain("Stop the collector");
     expect(await activeKeys()).toBe(3);
+  });
+});
+
+const clickhouse = (url: string) => ({ COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL: url });
+const mssql = (url: string) => ({ COLLECTOR_STORE: "mssql", MSSQL_URL: url });
+
+/** Everything the CLI prints for a setting that holds a password in the wrong place. */
+describe("a malformed store setting", { timeout: 60_000 }, () => {
+  it.each([
+    [
+      "the ClickHouse URL",
+      "The ClickHouse settings are not valid",
+      [
+        ["list-keys", clickhouse("http://u:SECRETPW/x@127.0.0.1:1")],
+        ["list-keys", clickhouse("http://u:SECRETPW?x@127.0.0.1:1")],
+        ["list-keys", clickhouse("http://u:SECRETPW#x@127.0.0.1:1")],
+        ["list-keys", clickhouse("http://u:SECRETPW\\x@127.0.0.1:1")],
+        ["list-keys", clickhouse("http://u:1234?SECRETPW@127.0.0.1")],
+        ["serve", clickhouse("http://u:SECRETPW/x@127.0.0.1:1")],
+        ["new-project", clickhouse("http://u:SECRETPW/x@127.0.0.1:1")],
+        ["migrate", clickhouse("http://u:SECRETPW/x@127.0.0.1:1")],
+      ],
+    ],
+    [
+      "the SQL Server connection string",
+      "Invalid SQL Server",
+      [
+        ["list-keys", mssql("Server=127.0.0.1,1;Database=stats Password=SECRETPW")],
+        ["list-keys", mssql("Server=127.0.0.1,1;Database=d,Password=SECRETPW")],
+        ["list-keys", mssql("Server=u:SECRETPW@127.0.0.1;Database=d")],
+        ["list-keys", mssql("Server=127.0.0.1 Password=SECRETPW;Database=d")],
+        ["serve", mssql("Server=127.0.0.1,1;Database=d,Password=SECRETPW")],
+      ],
+    ],
+  ] as const)("never prints the password in %s", async (_setting, message, calls) => {
+    const results = await Promise.all(
+      calls.map(([command, env]) =>
+        runCli([command], { VISITOR_HASH_SECRET: "test-secret", ...env }),
+      ),
+    );
+    for (const [i, { status, stdout, stderr }] of results.entries()) {
+      expect(status, calls[i]!.join(" ")).toBe(1);
+      expect(stderr).toContain(message);
+      expect(stdout + stderr).not.toContain("SECRETPW");
+    }
   });
 });

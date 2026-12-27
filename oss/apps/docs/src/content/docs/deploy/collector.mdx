@@ -368,6 +368,9 @@ them with comments):
 | `COLLECTOR_DASHBOARD_DIR`                          | Serve a static dashboard export from the collector ([all-in-one](/docs/deploy/dashboard/#all-in-one-served-by-the-collector)). |
 | `COLLECTOR_CSP`                                    | Content-Security-Policy for the served dashboard: `strict` (default) or `off`.                  |
 
+In a connection URL, percent-encode special characters in the password, such as `/` as `%2F`, `?` as
+`%3F` and `#` as `%23`.
+
 See [Privacy & configuration](/docs/deploy/privacy/) for the privacy-relevant settings.
 
 ## API keys and capabilities

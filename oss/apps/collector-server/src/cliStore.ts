@@ -206,18 +206,25 @@ export function renderEnv(
   return `${lines.join("\n")}\n`;
 }
 
+/** A host or database name. In a malformed setting it can hold more, such as a password. */
+const plainName = /^[\w.%-]*$/;
+
 /**
  * The URL, if its host can be shown. A password with an unescaped `/`, `?` or `#`
  * ends the host early, so `host` and what follows hold parts of the password. The
  * `@` that belongs before the host then comes after it.
  */
-function displayableUrl(value: string): URL | null {
+function displayableUrl(value: string, protocols: readonly string[]): URL | null {
   if (!URL.canParse(value)) return null;
   const url = new URL(value);
+  if (!protocols.includes(url.protocol)) return null;
   return `${url.pathname}${url.search}${url.hash}`.includes("@") ? null : url;
 }
 
-/** Which store the CLI is about to open, without its credentials, so a wrong one is noticed. */
+/**
+ * Which store the CLI is about to open, so a wrong one is noticed. Never shows
+ * credentials: unless every part is plainly a name, it is only the kind of store.
+ */
 export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
   const kind = resolveCliStoreKind(env);
   const settings = readDbSettings(env);
@@ -225,17 +232,19 @@ export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
     case "duckdb":
       return `duckdb (${resolve(settings.duckdb.path)})`;
     case "postgres": {
-      const url = displayableUrl(settings.postgres.url);
-      return url
+      const url = displayableUrl(settings.postgres.url, ["postgres:", "postgresql:"]);
+      return url && plainName.test(url.pathname.slice(1))
         ? `postgres (${url.host}${url.pathname}, schema ${settings.postgres.schema})`
         : kind;
     }
     case "mssql": {
-      const { server, database } = resolveMssqlConfig(settings.mssql);
-      return `mssql (${server}/${database ?? settings.mssql.database})`;
+      const { server, database = settings.mssql.database } = resolveMssqlConfig(settings.mssql);
+      return server && plainName.test(server) && plainName.test(database)
+        ? `mssql (${server}/${database})`
+        : kind;
     }
     case "clickhouse": {
-      const url = displayableUrl(settings.clickhouse.url);
+      const url = displayableUrl(settings.clickhouse.url, ["http:", "https:"]);
       return url ? `clickhouse (${url.host}/${settings.clickhouse.database})` : kind;
     }
   }
