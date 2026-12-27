@@ -1,7 +1,7 @@
 ---
 title: 3D engine connectors
 description: Which 3D engines Uptimizr supports, what every connector captures, and how to pick one for a WebGL, WebGPU or WebXR app.
-lastUpdated: 2026-12-08
+lastUpdated: 2026-12-27
 ---
 
 A **connector** is the engine-specific adapter that observes your 3D scene and emits events. Every
@@ -28,6 +28,9 @@ which renderer you use.
 > foundation and capture in **two tiers**: a **JS-only tier** (pointer heatmaps, FPS, JS errors — no
 > engine code) and a **bridged tier** (camera pose, world-space picks, replay — via a thin copy-in
 > engine-side shim). For these, the engine is **not** an npm peer dependency.
+
+> **Native builds and other engines.** There's no package for these, but the collector takes JSON over
+> HTTP, so you can [write your own client](/docs/connectors/write-your-own-client/).
 
 ## What every connector captures
 

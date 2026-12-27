@@ -80,6 +80,7 @@ oss/packages/unreal           @uptimizr/unreal        (Unreal web export bridge)
 examples/playground         Multi-engine demo scene for E2E testing
 examples/godot-web-export   Godot 4 reference integration for @uptimizr/godot
 examples/unity-web-export   Unity 6 sample project for @uptimizr/unity
+examples/godot-native-client Native Godot 4 sample that posts events with its own client
 infra/docker                docker-compose: optional ClickHouse, Postgres and SQL Server engines
 docs/                       architecture, phases, ADRs
 ```

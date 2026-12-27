@@ -218,6 +218,7 @@ export default defineConfig({
             { label: "Godot", slug: "connectors/godot" },
             { label: "Unreal", slug: "connectors/unreal" },
             { label: "sdk-core (advanced)", slug: "connectors/sdk-core" },
+            { label: "Write your own client", slug: "connectors/write-your-own-client" },
           ],
         },
         {
