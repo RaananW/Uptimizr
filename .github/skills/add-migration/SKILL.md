@@ -75,7 +75,8 @@ before the template literal, matching the surrounding entries.
   `events` need a sensible default so existing rows and the insert path stay valid. Don't reorder
   or retype shipped columns. API keys store **only hashes**, never plaintext (ADR 0003).
 - **DuckDB:** `IF NOT EXISTS` for DDL, `CREATE OR REPLACE` for views, a `WHERE` guard for a data
-  backfill.
+  backfill. A new table with a secondary index also needs that index in `BOOT_REBUILT_INDEXES`
+  (ADR 0061), or a plain `DELETE` on it can invalidate the database after an unclean exit.
 - **Postgres:** the same guards. The whole run is one transaction behind an advisory lock, so
   several collector instances can boot at once.
 - **SQL Server:** `IF OBJECT_ID` (tables), `IF NOT EXISTS` over `sys.indexes`, `IF COL_LENGTH`

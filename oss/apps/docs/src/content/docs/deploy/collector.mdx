@@ -1,7 +1,7 @@
 ---
 title: Run the collector
 description: Self-host the Uptimizr collector from npm — the OSS default needs no Docker, just a single DuckDB file.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-27
 ---
 
 import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -122,6 +122,10 @@ To name places inside a scene (so spatial queries can be drilled with `?region=<
   ```bash
   duckdb ./data/uptimizr.duckdb "SELECT event_type, count(*) FROM events GROUP BY 1"
   ```
+
+- If the collector crashed, start it once before you open the file in another tool. Opening the file
+  first can leave its indexes incomplete. The collector repairs them each time it starts, so restart
+  it if you already did.
 
 - **Back up** = copy the `.duckdb` file. **Reset** = delete it and re-run `uptimizr init`.
 

@@ -1,18 +1,8 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
 import type { DuckdbClient } from "./client.js";
-import { DUCKDB_MIGRATIONS } from "./migrations.js";
+import { indexMigrationSql, type MigratedIndex } from "./migrations.js";
 
-/** A secondary index, with the shipped migration that creates it. */
-export interface MigratedIndex {
-  name: string;
-  migration: string;
-}
-
-function indexMigrationSql(id: string): string {
-  const migration = DUCKDB_MIGRATIONS.find((m) => m.id === id);
-  if (!migration) throw new Error(`unknown DuckDB migration: ${id}`);
-  return migration.sql;
-}
+export type { MigratedIndex };
 
 /**
  * Run a retention delete with the tables' secondary indexes dropped, then rebuild
@@ -28,6 +18,9 @@ function indexMigrationSql(id: string): string {
  * sweeps run at every boot. The collector then keeps running and `/health` stays
  * `ok`, but every other request fails, after every restart.
  * Dropping first avoids the index maintenance, and rebuilding repairs the index.
+ *
+ * Only the sweeps need this. The tables a request deletes from have their indexes
+ * rebuilt at boot instead (`BOOT_REBUILT_INDEXES` in `migrations.ts`).
  *
  * They must be separate statements: the drop does not protect a `DELETE` in the
  * same transaction. If the process dies in between, the index migrations restore

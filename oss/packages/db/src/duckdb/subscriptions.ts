@@ -245,6 +245,9 @@ export async function getWebhookSecret(
  * The trim is a `DELETE … WHERE "at" < (the Nth newest)` rather than a row-number
  * window, because DuckDB will not delete from a CTE over the same table. Both
  * statements run in one transaction, so the bound is never observed broken.
+ *
+ * A plain `DELETE` is safe here only because `migrateDuckdb` rebuilds this table's
+ * index at boot (ADR 0061).
  */
 export async function recordSubscriptionEvent(
   client: DuckdbClient,
