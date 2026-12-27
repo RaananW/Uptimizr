@@ -157,7 +157,14 @@ module worker; `offload: "main"` (the default) keeps everything synchronous and 
 identical. Worker mode is purely a performance valve — correctness never depends on it, and it
 falls back to the main thread where workers are unavailable (older embeds, SSR, tests) or the worker
 file does not load (a wrong URL, a `worker-src` policy). Events already in the queue are kept;
-performance and bone samples captured before the failure may be lost.
+performance and bone samples captured before the failure may be lost, and if it takes more than about
+5 seconds to show, so may later visibility time and node movement.
+
+`stop()` sends what is queued at once, then waits up to 3 seconds for the workers: for a batch that is
+still being sent, and for the last events of the connectors. Await it before you tear the page down. If
+the server has not answered a batch by then, its events are not sent again, because they may have
+arrived; only what was never posted still goes out. You can call `start()` at any time after `stop()`,
+without awaiting it. It opens new workers.
 
 If you host the worker file yourself and pass it through `createWorker`, take it from the same SDK
 version as the page and replace both when you upgrade: the messages between them can change in any

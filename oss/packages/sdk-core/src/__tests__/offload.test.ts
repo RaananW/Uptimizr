@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { anyEventSchema, LIMITS, SCHEMA_VERSION, type CollectRequest } from "@uptimizr/schema";
 import { UptimizrClient } from "../client.js";
 import type { WorkerLike } from "../processor.js";
-import type { CollectorContext } from "../types.js";
+import type { CollectorContext, UptimizrConfig } from "../types.js";
 
 /**
  * In-memory stand-in for a dedicated `Worker`, auto-replying success to each
@@ -534,5 +534,452 @@ describe("offload: a worker that fails to load", () => {
     await client.stop(); // used to hang on the drain
     const poses = bodies.flatMap((b) => b.events).filter((e) => e.type === "camera_sample");
     expect(poses).toHaveLength(3);
+  });
+});
+
+describe("offload: stop() and a later start()", () => {
+  /** Workers that answer a batch only when told to; the main thread's requests are recorded. */
+  function boot(config: Partial<UptimizrConfig> = {}) {
+    const names = (batch: { events: Array<{ type: string; name?: string }> }) =>
+      batch.events.map((e) => e.name ?? e.type);
+    const onMain: string[][] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      onMain.push(names(JSON.parse(String(init!.body))));
+      return { ok: true, status: 202 } as Response;
+    });
+    const workers: Array<{
+      batches: Array<{ names: string[]; announce(sent: number): void; answer(ok: boolean): void }>;
+      /** Set for an aggregation worker: answers `drain()`, with a last event first. */
+      drained?: (event?: string) => void;
+      /** Snapshots an aggregation worker was given. */
+      snapshots: number;
+      fail(): void;
+      terminate: ReturnType<typeof vi.fn>;
+    }> = [];
+    const createWorker = () => {
+      const onMessage: Array<(event: { data: unknown }) => void> = [];
+      const onError: Array<(event: unknown) => void> = [];
+      const batches: (typeof workers)[number]["batches"] = [];
+      const terminate = vi.fn();
+      const own: (typeof workers)[number] = {
+        batches,
+        snapshots: 0,
+        fail: () => onError.forEach((l) => l({})),
+        terminate,
+      };
+      const answerWith = (data: unknown) => onMessage.forEach((l) => l({ data }));
+      workers.push(own);
+      return {
+        postMessage(message: { type: string; id: number; batch: CollectRequest }) {
+          if (message.type === "snapshot") own.snapshots++;
+          if (message.type === "flushUnload") {
+            own.drained = (name) => {
+              const events = name ? [{ type: "custom", name }] : [];
+              answerWith({ type: "events", capturedAt: Date.now(), events });
+              answerWith({ type: "unloadDone", id: message.id });
+            };
+          }
+          if (message.type !== "batch") return;
+          const { id, batch } = message;
+          batches.push({
+            names: names(batch as never),
+            announce: (sent) => answerWith({ type: "progress", id, handled: 0, sent }),
+            answer: (ok) => answerWith({ type: "result", id, ok }),
+          });
+        },
+        addEventListener(type: string, listener: (event: never) => void) {
+          (type === "message" ? onMessage : onError).push(listener as never);
+        },
+        terminate,
+      } as unknown as Worker;
+    };
+    const client = new UptimizrClient({
+      ...baseConfig,
+      captureLifecycle: false,
+      offload: "worker",
+      createWorker,
+      ...config,
+    });
+    /** Attach a connector that aggregates, as every real one does. Its worker is the last. */
+    const aggregate = () => {
+      const record: { snapshot?: (at: number) => void } = {};
+      client.use({
+        name: "aggregating",
+        start(ctx: CollectorContext) {
+          const send = ctx.createAggregation({ projectId: "p", sessionId: "s" } as never);
+          record.snapshot = (deltaMs) => send({ channel: "perfFrame", deltaMs } as never);
+          return { stop() {} };
+        },
+      });
+      return record;
+    };
+    return { client, workers, onMain, aggregate };
+  }
+
+  it("does not send a batch again that may have arrived when the wait ends", async () => {
+    for (const restart of ["never", "during the wait", "after it"] as const) {
+      vi.useFakeTimers();
+      const { client, workers, onMain } = boot();
+      client.start();
+      client.track("first");
+      void client.flush();
+      workers[0]!.batches[0]!.announce(2); // on the network; the answer is slow
+      const stopped = client.stop();
+      if (restart === "during the wait") client.start();
+      await vi.advanceTimersByTimeAsync(3010);
+      await stopped;
+      if (restart === "after it") client.start();
+      await client.stop();
+      const sent = onMain.flat();
+      expect(sent).not.toContain("first");
+      expect(sent.filter((n) => n === "session_start")).toHaveLength(restart === "never" ? 0 : 1);
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("does the same with the real worker, for a batch it posts in parts", async () => {
+    const real = await bootRealWorker([202]);
+    let posts = 0;
+    const answerFirst = real.fetch.getMockImplementation()!;
+    real.fetch.mockImplementation((url, init) => {
+      const answer = answerFirst(url, init);
+      return ++posts === 1 ? answer : new Promise(() => {}); // the second part gets no answer
+    });
+    const { client, onMain } = boot({ createWorker: () => real.worker as unknown as Worker });
+    vi.useFakeTimers();
+    client.start();
+    for (const name of ["a", "b", "c"]) client.track(name, { pad: "x".repeat(600_000) });
+    void client.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    const stopped = client.stop();
+    await vi.advanceTimersByTimeAsync(3010);
+    await stopped;
+
+    const posted = real.posted.map((b) => b.events.map((e) => e.name ?? e.type));
+    expect(posted).toEqual([["session_start", "a"], ["b"]]);
+    expect(onMain).toEqual([["session_end"], ["c"]]); // "b" may have arrived
+  });
+
+  it("sends the part of a batch the worker never got to", async () => {
+    vi.useFakeTimers();
+    const { client, workers, onMain } = boot();
+    client.start();
+    client.track("second part");
+    void client.flush();
+    workers[0]!.batches[0]!.announce(1); // session_start is out, the rest is not
+    const stopped = client.stop();
+    await vi.advanceTimersByTimeAsync(3010);
+    await stopped;
+    expect(onMain).toEqual([["session_end"], ["second part"]]);
+  });
+
+  it("starts again right after stop() with a connector attached", async () => {
+    for (const offload of ["main", "worker"] as const) {
+      const { client, workers, onMain, aggregate } = boot({ offload });
+      aggregate();
+      client.start();
+      const stopped = client.stop();
+      client.start(); // not awaited, as in a component that remounts
+      client.track("again");
+      for (const w of workers) w.drained?.();
+      await stopped;
+      const flushed = client.stop();
+      for (const w of workers) w.drained?.();
+      await flushed;
+      const sent = onMain.flat();
+      expect(sent.filter((n) => n === "session_start")).toHaveLength(2);
+      expect(sent.filter((n) => n === "session_end")).toHaveLength(2);
+      expect(sent).toContain("again");
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("ends the session once, and waits as long, when stop() is called twice", async () => {
+    const { client, workers, onMain, aggregate } = boot();
+    aggregate();
+    client.start();
+    void client.flush();
+    const done: string[] = [];
+    const first = client.stop().then(() => done.push("first"));
+    const second = client.stop("hidden").then(() => done.push("second"));
+    workers.at(-1)!.drained!();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toEqual([]); // the batch is still being sent
+    workers[0]!.batches[0]!.answer(true);
+    await Promise.all([first, second]);
+    expect(onMain).toEqual([["session_end"]]);
+    await client.stop(); // stopped for good: nothing to wait for
+  });
+
+  it("gives an aggregation worker that never answers the same 3 seconds", async () => {
+    vi.useFakeTimers();
+    const { client, workers, onMain, aggregate } = boot();
+    aggregate();
+    client.start();
+    void client.flush();
+    let done = false;
+    const stopped = client.stop().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onMain).toEqual([["session_end"]]); // did not wait for either worker
+    await vi.advanceTimersByTimeAsync(2990);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(20); // one deadline for both workers
+    expect(done).toBe(true);
+    await stopped;
+    expect(workers).toHaveLength(2);
+    for (const w of workers) expect(w.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("sends what an aggregation worker returns during stop(), and leaves no timer", async () => {
+    vi.useFakeTimers();
+    const { client, workers, onMain, aggregate } = boot({ batchSize: 1 });
+    aggregate();
+    client.start();
+    for (const b of workers[0]!.batches) b.answer(true);
+    const stopped = client.stop();
+    for (const b of workers[0]!.batches) b.answer(true);
+    workers.at(-1)!.drained!("last window");
+    await stopped;
+    expect(onMain.flat().filter((n) => n === "last window")).toHaveLength(1);
+    for (const w of workers) expect(w.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0); // the full batch did not schedule a flush of its own
+  });
+
+  it("gives a client restarted during stop() an aggregation of its own", async () => {
+    const { client, workers, onMain, aggregate } = boot();
+    const record = aggregate();
+    client.start();
+    const old = workers.at(-1)!;
+    const stopped = client.stop();
+    client.start();
+    const fresh = workers.at(-1)!;
+    expect(fresh).not.toBe(old);
+    record.snapshot!(16);
+    old.drained!("old window");
+    await stopped;
+    expect(old.terminate).toHaveBeenCalledTimes(1);
+    expect(fresh.terminate).not.toHaveBeenCalled();
+
+    const again = client.stop();
+    fresh.drained!("new window");
+    await again;
+    expect(onMain.flat()).toEqual(expect.arrayContaining(["old window", "new window"]));
+    expect(fresh.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reuse a stopped aggregation for a collector that keeps sending", async () => {
+    const { client, workers, aggregate } = boot();
+    const record = aggregate();
+    client.start();
+    const keptByCollector = record.snapshot!;
+    const stopped = client.stop();
+    workers.at(-1)!.drained!();
+    await stopped;
+    client.start();
+    const before = workers.length;
+    keptByCollector(16);
+    expect(workers).toHaveLength(before + 1);
+    expect(workers.at(-1)!.snapshots).toBe(1);
+  });
+
+  it("waits for both runs when a client restarted during stop() is stopped too", async () => {
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    void client.stop();
+    client.start();
+    let done = false;
+    const stopped = client.stop().then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false); // the first run's batch is still being sent
+    workers[0]!.batches[0]!.answer(true);
+    await stopped;
+  });
+
+  it("counts an answer that was waiting behind the deadline", async () => {
+    vi.useFakeTimers();
+    const { client, workers, onMain } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    // As after a long block of the main thread: due in time, but run after the timer.
+    setTimeout(() => workers[0]!.batches[0]!.answer(true), 3000);
+    await vi.advanceTimersByTimeAsync(3010);
+    await stopped;
+    expect(onMain).toEqual([["session_end"]]);
+  });
+
+  it("keeps the old worker's flush out of a restarted client's", async () => {
+    vi.useFakeTimers();
+    for (const ok of [true, false]) {
+      const { client, workers } = boot({ maxQueueSize: 5000 });
+      client.start();
+      for (let i = 0; i < LIMITS.maxBatchEvents; i++) client.track("old"); // more than one batch
+      void client.flush();
+      const stopped = client.stop();
+      client.start();
+      const timers = vi.getTimerCount();
+      workers[0]!.batches[0]!.answer(ok);
+      await stopped;
+      expect(workers[1]!.batches).toEqual([]); // it does not go on with the new events
+      expect(vi.getTimerCount()).toBeLessThan(timers); // the deadline is gone, no retry is due
+
+      void client.flush();
+      expect(workers[1]!.batches).toHaveLength(1);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("still sends one batch at a time when the old worker answers during a flush", async () => {
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    client.start();
+    void client.flush();
+    workers[0]!.batches[0]!.answer(true);
+    await stopped;
+    client.track("next");
+    const flushed = client.flush();
+    expect(workers[1]!.batches).toHaveLength(1);
+    workers[1]!.batches[0]!.answer(true);
+    await vi.waitFor(() => expect(workers[1]!.batches).toHaveLength(2));
+    workers[1]!.batches[1]!.answer(true);
+    await flushed;
+  });
+
+  it("does not hold up a restarted client's flush for the old worker", async () => {
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    client.start();
+    client.track("new");
+    const flushed = client.flush();
+    expect(workers[1]!.batches[0]!.names).toEqual(["session_start", "new"]);
+    workers[1]!.batches[0]!.answer(true);
+    await flushed; // the first worker has not answered yet
+    workers[0]!.batches[0]!.answer(false);
+    await stopped;
+    expect(workers[1]!.terminate).not.toHaveBeenCalled();
+  });
+
+  it("lets the worker finish the batch it is sending", async () => {
+    const { client, workers, onMain } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    await vi.waitFor(() => expect(onMain).toEqual([["session_end"]])); // does not wait for it
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+    workers[0]!.batches[0]!.answer(true);
+    await stopped;
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+    expect(onMain).toEqual([["session_end"]]); // delivered by the worker: not sent again
+  });
+
+  it("sends that batch on the main thread when the worker cannot", async () => {
+    for (const end of ["fail", "refuse"] as const) {
+      const { client, workers, onMain } = boot();
+      client.start();
+      void client.flush();
+      const stopped = client.stop();
+      if (end === "fail") workers[0]!.fail();
+      else workers[0]!.batches[0]!.answer(false);
+      await stopped;
+      expect(onMain).toEqual([["session_end"], ["session_start"]]);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("does not wait for a worker that never answers", async () => {
+    vi.useFakeTimers();
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    let done = false;
+    const stopped = client.stop().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(done).toBe(true);
+    await stopped;
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves no timer behind once the worker has answered", async () => {
+    vi.useFakeTimers();
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    await vi.advanceTimersByTimeAsync(10);
+    workers[0]!.batches[0]!.answer(true);
+    await stopped;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not wait when nothing is in flight", async () => {
+    vi.useFakeTimers();
+    const { client, workers } = boot();
+    client.start();
+    await client.stop(); // no timer advances here
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers through a new worker after a restart", async () => {
+    const { client, workers, onMain } = boot();
+    client.start();
+    await client.stop();
+    onMain.length = 0;
+
+    client.start();
+    client.track("again");
+    const flushed = client.flush();
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.batches[0]!.names).toEqual(["session_start", "again"]);
+    workers[1]!.batches[0]!.answer(true);
+    await flushed;
+    expect(workers[0]!.batches).toEqual([]);
+    expect(onMain).toEqual([]);
+  });
+
+  it("leaves a client restarted during stop() its own worker", async () => {
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    client.start(); // stop() still waits for the first worker
+    expect(workers).toHaveLength(2);
+    workers[0]!.fail();
+    await stopped;
+    expect(workers[0]!.terminate).toHaveBeenCalled();
+    expect(workers[1]!.terminate).not.toHaveBeenCalled();
+
+    void client.flush();
+    await vi.waitFor(() => expect(workers[1]!.batches).toHaveLength(1));
+    expect(workers[1]!.batches[0]!.names).toContain("session_start");
+  });
+
+  it("does not try a worker again after one has failed", async () => {
+    for (const when of ["before stop()", "during stop()"] as const) {
+      const { client, workers, onMain } = boot();
+      client.start();
+      if (when === "before stop()") workers[0]!.fail();
+      else void client.flush();
+      const stopped = client.stop();
+      workers[0]!.fail();
+      await stopped;
+      onMain.length = 0;
+      client.start();
+      await client.flush();
+      expect(workers).toHaveLength(1);
+      expect(onMain).toEqual([["session_start"]]);
+      vi.restoreAllMocks();
+    }
   });
 });

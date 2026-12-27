@@ -287,6 +287,32 @@ describe("createWorkerProcessor", () => {
     }
   });
 
+  it("counts a part on the network as settled on dispose(), but not when the worker fails", async () => {
+    for (const [end, settled] of [
+      ["dispose", 2],
+      ["error", 1],
+    ] as const) {
+      const fake = makeFakeWorker();
+      fake.setAutoRespond(false);
+      const processor = createWorkerProcessor({
+        endpoint: "https://collect.test",
+        unloadTransport: mockTransport().transport,
+        workerFactory: () => fake.worker,
+      })!;
+      const onPartial = vi.fn();
+      const pending = processor.process(
+        batchOf(sampleEvent("a"), sampleEvent("b"), sampleEvent("c")),
+        onPartial,
+      );
+      const { id } = fake.batchMessages()[0]!.message as { id: number };
+      fake.emitMessage({ type: "progress", id, handled: 1, sent: 2 });
+      if (end === "error") fake.emitError();
+      else processor.dispose();
+      await expect(pending).resolves.toBe(false);
+      expect(onPartial.mock.calls).toEqual([[settled]]);
+    }
+  });
+
   it("passes a transfer list alongside buffer-backed batches", async () => {
     const fake = makeFakeWorker();
     const m = mockTransport();

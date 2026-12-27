@@ -232,3 +232,105 @@ for (const [reason, blocked] of [
     expect(events.filter((e) => e.type === "camera_sample")).toHaveLength(2);
   });
 }
+
+/**
+ * `stop()` while the worker is still sending, then a new `start()` on the same client.
+ * The batch in flight used to be cut off, and the restarted client kept the stopped
+ * worker, which sent nothing until the page closed.
+ */
+test("worker offload restarts right after stop() with an aggregating connector", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/package.json");
+  const sessionId = await page.evaluate(
+    async ([endpoint, projectId]) => {
+      const specifier = "/@id/@uptimizr/sdk-core";
+      const { UptimizrClient } = (await import(specifier)) as typeof SdkCore;
+      const client = new UptimizrClient({
+        projectId,
+        endpoint,
+        offload: "worker",
+        flushIntervalMs: 0,
+      }).use({
+        name: "aggregating",
+        start(ctx) {
+          const snapshot = ctx.createAggregation({});
+          return { stop: () => snapshot({ channel: "hover", mesh: "crate", dwellMs: 900 }) };
+        },
+      });
+      client.start();
+      client.track("first");
+      void client.flush();
+      void client.stop(); // not awaited, as in a component that remounts
+      client.start();
+      client.track("second");
+      await client.stop();
+      return client.sessionId;
+    },
+    [COLLECTOR_URL, PROJECT_ID] as const,
+  );
+
+  await expect
+    .poll(async () => {
+      const events = (await readSessionEvents(request, sessionId)) as unknown as Array<{
+        type: string;
+        name?: string;
+      }>;
+      return events
+        .filter((e) => e.type !== "viewport_resize")
+        .map((e) => e.name ?? e.type)
+        .sort();
+    })
+    .toEqual([
+      "first",
+      "hover_dwell", // each run's last event comes back from its worker during stop()
+      "hover_dwell",
+      "second",
+      "session_end",
+      "session_end",
+      "session_start",
+      "session_start",
+    ]);
+});
+
+test("worker offload loses nothing to stop(), and delivers again after a restart", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/package.json"); // script-free, and served from the playground's origin
+  const sessionId = await page.evaluate(
+    async ([endpoint, projectId]) => {
+      const specifier = "/@id/@uptimizr/sdk-core";
+      const { UptimizrClient } = (await import(specifier)) as typeof SdkCore;
+      const client = new UptimizrClient({
+        projectId,
+        endpoint,
+        offload: "worker",
+        flushIntervalMs: 0,
+      });
+      client.start();
+      client.track("first");
+      void client.flush(); // still being sent when stop() is called
+      await client.stop();
+      client.start();
+      client.track("second");
+      await client.flush(); // no stop() and no page exit after this one
+      return client.sessionId;
+    },
+    [COLLECTOR_URL, PROJECT_ID] as const,
+  );
+
+  await expect
+    .poll(async () => {
+      const events = (await readSessionEvents(request, sessionId)) as unknown as Array<{
+        type: string;
+        name?: string;
+      }>;
+      return events
+        .filter((e) => e.type !== "viewport_resize")
+        .map((e) => e.name ?? e.type)
+        .sort();
+    })
+    .toEqual(["first", "second", "session_end", "session_start", "session_start"]);
+});

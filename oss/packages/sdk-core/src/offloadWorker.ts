@@ -111,19 +111,30 @@ scope.addEventListener("message", (event) => {
  */
 async function dispatch(id: number, batch: CollectRequest): Promise<void> {
   let handled = 0;
+  // Announce each request before it is made, so that a page which stops waiting knows
+  // which events may have arrived and which it can still send itself.
+  const announce = (count: number): void => {
+    const progress: WorkerProgressMessage = {
+      type: "progress",
+      id,
+      handled,
+      sent: handled + count,
+    };
+    scope.postMessage(progress);
+  };
   try {
     if (collectUrl) {
       const body = JSON.stringify(batch);
       const bytes = utf8Length(body);
       if (bytes <= MAX_BODY_BYTES) {
+        announce(batch.events.length);
         if (await post(body, bytes)) handled = batch.events.length;
       } else {
         for (const events of splitEvents(batch)) {
           const part = JSON.stringify({ ...batch, events });
+          announce(events.length);
           if (!(await post(part, utf8Length(part)))) break;
           handled += events.length;
-          const progress: WorkerProgressMessage = { type: "progress", id, handled };
-          scope.postMessage(progress);
         }
       }
     }
