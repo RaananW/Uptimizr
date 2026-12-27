@@ -1395,10 +1395,114 @@ describe("babylonCollector", () => {
     // 500 ms threshold, so it is not reported.
     expect(events.some((e) => e.type === "hover_dwell")).toBe(false);
     now.value = 2100;
-    handle.stop(); // flushes the resting Sphere episode (700 ms)
+    handle.stop(); // flushes the resting Sphere episode, timed from the move at 1350
     const hovers = events.filter((e) => e.type === "hover_dwell");
     expect(hovers).toHaveLength(1);
-    expect(hovers[0]).toMatchObject({ mesh: "Sphere", dwellMs: 700, source: "mouse" });
+    expect(hovers[0]).toMatchObject({ mesh: "Sphere", dwellMs: 750, source: "mouse" });
+  });
+
+  describe("hover moves that wait for the pick interval (#416)", () => {
+    /** Hover capture over Cube, with Sphere under the left half of the canvas. */
+    function start(names: { left?: string; right?: string }) {
+      const { scene, onPointerObservable, onBeforeRenderObservable } = makeScene();
+      const now = { value: 1000 };
+      const { ctx, events } = makeCtx(now);
+      const handle = babylonCollector({
+        scene,
+        capture: { camera: false, perf: false, pointerMove: false, hoverDwell: true },
+        hoverDwell: { minDwellMs: 500, pickIntervalMs: 100 },
+      }).start(ctx)!;
+      const { pick, move } = pointerHarness(scene, onPointerObservable);
+      const pickAt = (x: number) => {
+        const name = x < 400 ? names.left : names.right;
+        return name ? { hit: true, pickedMesh: { name } } : { hit: false };
+      };
+      pick.mockImplementation((x) => pickAt(x as number));
+      const point = scene as unknown as { pointerX: number };
+      return {
+        now,
+        names,
+        handle,
+        move(x = 500) {
+          point.pointerX = x;
+          move("mouse");
+        },
+        /** A press or click where the pointer is; Babylon supplies its pick. */
+        act: (type: number, pickInfo: unknown = pickAt(point.pointerX)) =>
+          onPointerObservable.trigger({
+            type,
+            event: { pointerType: "mouse", button: 0 },
+            pickInfo,
+          }),
+        frame: () => onBeforeRenderObservable.trigger({}),
+        hovers: () => events.filter((e) => e.type === "hover_dwell"),
+      };
+    }
+
+    it("times the episode from the move, not from the later pick", () => {
+      const h = start({ right: "Cube" });
+      h.move(100); // 1000: picked (nothing)
+      h.now.value = 1001;
+      h.move(); // onto Cube: pending
+      h.now.value = 1100;
+      h.frame();
+      h.now.value = 1591;
+      h.move(100); // leaves after 590 ms
+      expect(h.hovers()).toMatchObject([{ mesh: "Cube", dwellMs: 590 }]);
+      h.handle.stop();
+    });
+
+    // A hidden tab renders no frames, so the move off a mesh can wait for minutes.
+    for (const [next, act] of [
+      ["the next frame", (h: ReturnType<typeof start>) => h.frame()],
+      ["a move back onto the mesh", (h: ReturnType<typeof start>) => h.move()],
+      ["stop()", (h: ReturnType<typeof start>) => h.handle.stop()],
+    ] as const) {
+      it(`does not count time without frames as dwell, ended by ${next}`, () => {
+        const h = start({ right: "Cube" });
+        h.move(); // 1000: picked (Cube)
+        h.now.value = 1050;
+        h.move(100); // leaves Cube: pending, and no frame renders
+        h.now.value = 601_050;
+        act(h);
+        h.now.value += 100;
+        h.handle.stop();
+        expect(h.hovers()).toEqual([]);
+      });
+    }
+
+    for (const [action, type] of [
+      ["press", POINTER_DOWN],
+      ["click", POINTER_TAP],
+    ] as const) {
+      it(`counts a ${action} as acting on a mesh whose move was still pending`, () => {
+        const h = start({ left: "Sphere", right: "Cube" });
+        h.move(100); // 1000: picked (Sphere)
+        h.now.value = 1050;
+        h.move(); // onto Cube: pending
+        h.act(type);
+        h.now.value = 1100;
+        h.frame();
+        h.now.value = 2000;
+        h.handle.stop();
+        expect(h.hovers()).toEqual([]);
+      });
+    }
+
+    // With `scene.skipPointerDownPicking` Babylon hands the press an empty pick.
+    it("does not take a press without a pick for leaving the mesh", () => {
+      const h = start({ right: "Cube" });
+      h.move(); // 1000: picked (Cube)
+      h.now.value = 3000;
+      h.move(); // 3000: picked (Cube)
+      h.now.value = 3050;
+      h.move(501); // still on Cube: pending
+      h.act(POINTER_DOWN, { hit: false });
+      h.now.value = 3090;
+      h.act(POINTER_TAP);
+      h.handle.stop();
+      expect(h.hovers()).toEqual([]);
+    });
   });
 
   it("respects hoverMeshAllowlist on the connector's own hover pick (#48)", () => {

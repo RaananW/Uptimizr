@@ -1110,12 +1110,12 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
       // Texture-space UV where the current hover episode last sat (#149), when the
       // connector can resolve it from the pick; emitted with the hover_dwell summary.
       let hoverUv: [number, number] | undefined;
-      // Hover pick cadence (#404): when the last hover pick ran, and whether a
-      // pointer move since then still awaits one (resolved on the next frame once
-      // the interval elapses), with that move's input source.
+      // Hover pick cadence (#404): when the last hover pick ran, and the latest
+      // pointer move since then that still awaits one (resolved on the next frame once
+      // the interval elapses). Its own time is kept, because that is when the pointer
+      // reached the mesh, however late the pick runs (#416).
       let lastHoverPick = Number.NEGATIVE_INFINITY;
-      let hoverPickPending = false;
-      let pendingHoverSource: InputSource | undefined;
+      let pendingHover: { x: number; y: number; at: number; source?: InputSource } | undefined;
       let lastPose: CameraPose | undefined;
       // Per-window frame-time samples for jank percentiles (#41). Filled every
       // render tick (see the perf frame observer below) and drained each perf
@@ -1483,8 +1483,11 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           hoverSource = undefined;
           hoverUv = undefined;
         };
-        // Flush a trailing hover on stop so the last episode isn't dropped.
-        if (want.hoverDwell) renderObservers.push(() => flushHover(ctx.now()));
+        // Flush a trailing hover on stop so the last episode isn't dropped. It ends at
+        // a move still waiting for its pick, which may have left the mesh.
+        if (want.hoverDwell) {
+          renderObservers.push(() => flushHover(pendingHover?.at ?? ctx.now()));
+        }
 
         // Pointer picking (#404, #405). Babylon picks lazily on pointer move:
         // reading `PointerInfo.pickInfo` is what runs that pick, and it filters
@@ -1517,34 +1520,41 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           pick?.hit && pick.pickedPoint
             ? toWorldVec3(pick.pickedPoint, sceneHandedness(scene))
             : undefined;
-        const pickForMove = (locked: boolean): PickingInfo | null => {
+        const pickForMove = (
+          locked: boolean,
+          x = scene.pointerX,
+          y = scene.pointerY,
+        ): PickingInfo | null => {
           if (locked) return pickAtCentre(true);
           if (typeof pickScene.pick !== "function") return null;
           return pickScene.pick(
-            scene.pointerX,
-            scene.pointerY,
+            x,
+            y,
             isMovePickable,
             false,
             pickScene.cameraToUseForPointers ?? null,
           );
         };
 
-        // Hover hesitation (#48): track the object under the pointer from a move
-        // pick. A click on it marks the episode as an action, not hesitation.
-        const updateHover = (pick: PickingInfo | null, source: InputSource | undefined) => {
-          const now = ctx.now();
-          lastHoverPick = now;
-          hoverPickPending = false;
+        // Hover hesitation (#48): track the object under the pointer at time `at`. A
+        // click on it marks the episode as an action, not hesitation.
+        const updateHover = (
+          pick: PickingInfo | null,
+          source: InputSource | undefined,
+          at: number,
+        ) => {
+          lastHoverPick = ctx.now();
+          pendingHover = undefined;
           const hitMesh = pick?.hit && pick.pickedMesh ? pick.pickedMesh.name : undefined;
           const target =
             hitMesh != null && (hoverMeshAllowlist == null || hoverMeshAllowlist.has(hitMesh))
               ? hitMesh
               : null;
           if (target !== hoverMesh) {
-            flushHover(now);
+            flushHover(at);
             if (target != null) {
               hoverMesh = target;
-              hoverStartMs = now;
+              hoverStartMs = at;
               hoverActed = false;
               hoverSource = source;
               hoverUv = pickUv(pick);
@@ -1557,9 +1567,16 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           }
         };
 
-        // A move that arrives before the hover pick interval has elapsed only marks
-        // a pick as pending; it is resolved here on the next frame once the interval
-        // allows, so a pointer that comes to rest is always picked (#404).
+        const resolvePendingHover = () => {
+          if (!pendingHover) return;
+          const { x, y, at, source } = pendingHover;
+          const locked = isPointerLocked(() => scene.getEngine().getRenderingCanvas());
+          updateHover(pickForMove(locked, x, y), source, at);
+        };
+
+        // A move that arrives before the hover pick interval has elapsed is only
+        // remembered; it is resolved here on the next frame once the interval allows,
+        // so a pointer that comes to rest is always picked (#404).
         if (want.hoverDwell) {
           const beforeRender = (
             scene as unknown as {
@@ -1571,10 +1588,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           ).onBeforeRenderObservable;
           if (beforeRender) {
             const hoverObs = beforeRender.add(() => {
-              if (!hoverPickPending || ctx.now() - lastHoverPick < hoverPickIntervalMs) return;
-              const engine = scene.getEngine();
-              const locked = isPointerLocked(() => engine.getRenderingCanvas());
-              updateHover(pickForMove(locked), pendingHoverSource);
+              if (ctx.now() - lastHoverPick >= hoverPickIntervalMs) resolvePendingHover();
             });
             renderObservers.push(() => beforeRender.remove(hoverObs));
           }
@@ -1636,6 +1650,11 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           const source = pointerSource(info);
 
           if (isMove) {
+            // A move still waiting after a whole interval means no frame rendered (a
+            // hidden tab): resolve it first, or that time would count as dwell.
+            if (pendingHover && ctx.now() - pendingHover.at > hoverPickIntervalMs) {
+              resolvePendingHover();
+            }
             // Pick budget (#404): a move that will neither emit a `pointer_move`
             // (throttled) nor run a due hover pick does not pick at all.
             const now = ctx.now();
@@ -1643,14 +1662,18 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
             const hoverDue = want.hoverDwell && now - lastHoverPick >= hoverPickIntervalMs;
             if (!emitMove && !hoverDue) {
               if (want.hoverDwell) {
-                hoverPickPending = true;
-                pendingHoverSource = source;
+                pendingHover = {
+                  x: scene.pointerX,
+                  y: scene.pointerY,
+                  at: now,
+                  ...(source ? { source } : {}),
+                };
               }
               return;
             }
             const pick = pickForMove(locked);
             // Any move pick also serves hover, even when only the move was due.
-            if (want.hoverDwell) updateHover(pick, source);
+            if (want.hoverDwell) updateHover(pick, source, now);
             if (emitMove) {
               lastPointerMove = now;
               const hitPoint = pickedPoint(pick);
@@ -1674,13 +1697,12 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           // Texture-space UV at the hit (#149): only meaningful when a mesh was hit.
           const uv = pick?.hit && pick.pickedMesh ? pickUv(pick) : undefined;
 
-          if (
-            want.hoverDwell &&
-            (isClick || info.type === POINTER.DOWN) &&
-            hoverMesh != null &&
-            hitMesh === hoverMesh
-          ) {
-            hoverActed = true;
+          if (want.hoverDwell && (isClick || info.type === POINTER.DOWN)) {
+            // Resolve a move still waiting for its pick first, so acting on a mesh
+            // right after moving onto it counts too (#416). It gets a pick of its own:
+            // with `scene.skipPointerDownPicking` a press comes with an empty one.
+            resolvePendingHover();
+            if (hoverMesh != null && hitMesh === hoverMesh) hoverActed = true;
           }
 
           // Camera-navigation gesture (ADR 0025): bracket the press, snapshot the
