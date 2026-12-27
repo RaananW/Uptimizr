@@ -79,7 +79,9 @@ before the template literal, matching the surrounding entries.
   (ADR 0061), or a plain `DELETE` on it can invalidate the database after an unclean exit. `events`,
   `node_samples` and `agent_audit` are not in that list, so a migration that deletes their rows, or
   updates a column in one of their indexes, must run `DROP INDEX IF EXISTS` first and recreate the
-  indexes after, each as its own migration entry.
+  indexes after, each as its own migration entry. Best avoid that on these three tables: migrations
+  run on every boot, so the index is rebuilt every time, which took 0.3 to 1 s per million `events`
+  rows. Leaving the old rows in place, or filtering them on read, costs nothing at boot.
 - **Postgres:** the same guards. The whole run is one transaction behind an advisory lock, so
   several collector instances can boot at once.
 - **SQL Server:** `IF OBJECT_ID` (tables), `IF NOT EXISTS` over `sys.indexes`, `IF COL_LENGTH`

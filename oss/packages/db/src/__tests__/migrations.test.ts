@@ -15,9 +15,12 @@ describe("DUCKDB_MIGRATIONS", () => {
 
   it("is idempotent: every statement guards itself or is a no-op on re-run", () => {
     for (const migration of DUCKDB_MIGRATIONS) {
-      // `IF NOT EXISTS` for DDL, `CREATE OR REPLACE` for views, and a `WHERE`
-      // guard for the one data backfill (ADR 0007 §1).
-      expect(migration.sql, migration.id).toMatch(/IF NOT EXISTS|CREATE OR REPLACE|WHERE /);
+      // `IF NOT EXISTS` for DDL, `CREATE OR REPLACE` for views, a `WHERE` guard for
+      // the one data backfill (ADR 0007 §1), and `DROP INDEX IF EXISTS` for an index
+      // that a later entry recreates (ADR 0061).
+      expect(migration.sql, migration.id).toMatch(
+        /IF NOT EXISTS|CREATE OR REPLACE|WHERE |DROP INDEX IF EXISTS/,
+      );
     }
   });
 
