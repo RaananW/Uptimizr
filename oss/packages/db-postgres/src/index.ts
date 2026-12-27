@@ -14,7 +14,12 @@
 export { createPostgresClient, assertSafeIdentifier } from "./client.js";
 export type { PostgresClient, PostgresExecutor, PostgresRow } from "./client.js";
 
-export { POSTGRES_MIGRATIONS, migratePostgres } from "./migrations.js";
+export {
+  POSTGRES_MIGRATIONS,
+  migratePostgres,
+  type MigratePostgresOptions,
+  type PostgresMigration,
+} from "./migrations.js";
 
 export { runPostgresQuery } from "./queries.js";
 

@@ -1,15 +1,38 @@
 import { MSSQL_BIN_COLLATION, mssqlDialect } from "@uptimizr/db";
-import type { MssqlClient } from "./client.js";
+import type { MssqlClient, MssqlExecutor } from "./client.js";
+
+/** One migration. */
+export interface MssqlMigration {
+  id: string;
+  sql: string;
+  /**
+   * Name of the index that `sql` builds, if that can take long on a large table. It then
+   * runs in a transaction of its own, after all other migrations and only if the index is
+   * missing, so that the build keeps no other table locked.
+   */
+  slowIndex?: string;
+}
+
+/** Options of {@link migrateMssql}. */
+export interface MigrateMssqlOptions {
+  /** Called with a line of text before and after each index build that can take long. */
+  onProgress?: (message: string) => void;
+  /**
+   * How long a migration waits for a table that is in use before it fails, in
+   * milliseconds. Default: two minutes. Doesn't limit the migration itself.
+   */
+  lockTimeoutMs?: number;
+}
 
 /**
  * Ordered, forward-only SQL Server migrations for the optional single-tenant
  * relational store (ADR 0020 / ADR 0007, #85). Append new statements; never
  * edit a shipped one. All statements are idempotent (`IF OBJECT_ID(…) IS NULL`
  * / `CREATE OR ALTER`), so {@link migrateMssql} is safe to run on every boot —
- * and, because several collector instances may share one database, the whole
- * run is serialized behind a transaction-scoped application lock
- * (`sp_getapplock`). DDL is transactional in SQL Server, so a run either
- * applies fully or not at all.
+ * and, because several collector instances may share one database, each
+ * transaction is serialized behind a transaction-scoped application lock
+ * (`sp_getapplock`). DDL is transactional in SQL Server, so an interrupted run
+ * leaves nothing half done.
  *
  * This store is **single-tenant**: there is no `org_id` and no tenant isolation
  * (those live only in the proprietary scale layer). The schema mirrors the
@@ -53,7 +76,7 @@ const TEXT = `nvarchar(max) ${C}`;
 /** JSON number array (vector) column. */
 const VECTOR = `nvarchar(max) NOT NULL DEFAULT N'[]'`;
 
-export const MSSQL_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
+export const MSSQL_MIGRATIONS: ReadonlyArray<MssqlMigration> = [
   // --- Quantile helper (see module doc) ------------------------------------
   // `@packed` is the group's non-NULL values (any order) as a comma-separated
   // list of round-trippable float literals; the function sorts them. Type-7
@@ -537,6 +560,7 @@ export const MSSQL_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
   // has `node_id` before `ts`, so each page would walk every sample of the session.
   {
     id: "0024_node_samples_session_ts_idx",
+    slowIndex: "node_samples_session_ts_idx",
     sql: /* sql */ `
       IF NOT EXISTS (SELECT 1 FROM sys.indexes
                      WHERE name = N'node_samples_session_ts_idx' AND object_id = OBJECT_ID(N'dbo.node_samples'))
@@ -546,15 +570,12 @@ export const MSSQL_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
   },
 ];
 
-/**
- * Apply all SQL Server migrations in order. Idempotent — safe to run on every
- * boot, concurrently from multiple instances (serialized behind an application
- * lock; a lock wait beyond two minutes fails the boot instead of hanging).
- *
- * The target database must exist: `ensureMssqlDatabase` creates it on first
- * boot when the login is allowed to, otherwise create it up front.
- */
-export async function migrateMssql(client: MssqlClient): Promise<void> {
+/** Run `fn` in a transaction that holds the migration lock and doesn't wait forever for others. */
+async function migrationTransaction(
+  client: MssqlClient,
+  lockTimeoutMs: number,
+  fn: (tx: MssqlExecutor) => Promise<void>,
+): Promise<void> {
   await client.transaction(async (tx) => {
     await tx.command(
       `DECLARE @lock int;
@@ -562,8 +583,54 @@ export async function migrateMssql(client: MssqlClient): Promise<void> {
                                   @LockOwner = N'Transaction', @LockTimeout = 120000;
        IF @lock < 0 THROW 50000, N'Could not acquire the uptimizr migration lock', 1;`,
     );
-    for (const migration of MSSQL_MIGRATIONS) {
-      await tx.command(migration.sql);
+    // `command` has no time limit, so without this a table that stays in use would
+    // hang the boot. The setting belongs to the pooled connection, so it is undone.
+    await tx.command(`SET LOCK_TIMEOUT ${Math.trunc(lockTimeoutMs)}`);
+    try {
+      await fn(tx);
+    } finally {
+      await tx.command("SET LOCK_TIMEOUT -1").catch(() => {});
     }
   });
+}
+
+/**
+ * Apply all SQL Server migrations in order. Idempotent — safe to run on every
+ * boot, concurrently from multiple instances (serialized behind an application
+ * lock; a lock wait beyond two minutes fails the boot instead of hanging).
+ *
+ * The target database must exist: `ensureMssqlDatabase` creates it on first
+ * boot when the login is allowed to, otherwise create it up front.
+ *
+ * The migrations share one transaction, except for the index builds marked
+ * `slowIndex`. A lock is held until its transaction ends, so a long build in the
+ * shared one would stop running collectors from looking up API keys. During a
+ * build of its own, they only can't write to that index's table.
+ */
+export async function migrateMssql(
+  client: MssqlClient,
+  { onProgress, lockTimeoutMs = 120_000 }: MigrateMssqlOptions = {},
+): Promise<void> {
+  await migrationTransaction(client, lockTimeoutMs, async (tx) => {
+    for (const migration of MSSQL_MIGRATIONS) {
+      if (!migration.slowIndex) await tx.command(migration.sql);
+    }
+  });
+
+  for (const { slowIndex, sql } of MSSQL_MIGRATIONS) {
+    if (!slowIndex) continue;
+    let started: number | undefined;
+    await migrationTransaction(client, lockTimeoutMs, async (tx) => {
+      const found = await tx.query("SELECT 1 AS found FROM sys.indexes WHERE name = @p1", [
+        slowIndex,
+      ]);
+      if (found.length > 0) return;
+      started = Date.now();
+      onProgress?.(`Building the index ${slowIndex}. This can take minutes on a large table.`);
+      await tx.command(sql);
+    });
+    if (started !== undefined) {
+      onProgress?.(`Built the index ${slowIndex} in ${Date.now() - started} ms.`);
+    }
+  }
 }

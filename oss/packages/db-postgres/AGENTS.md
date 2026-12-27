@@ -58,7 +58,7 @@ import {
 import { buildPointerHeatmap, postgresDialect, type HeatmapBinRow } from "@uptimizr/db";
 
 const db = createPostgresClient(settings);
-await migratePostgres(db);
+await migratePostgres(db, settings);
 
 await insertEvents(db, events); // validated upstream at the collector boundary
 const heat = await runPostgresQuery<HeatmapBinRow>(
@@ -78,7 +78,8 @@ store-agnostic toolkit.
   entry. This package only renders and runs.
 - **Migrations are forward-only, additive and idempotent** (ADR 0007). Append to
   `POSTGRES_MIGRATIONS`; never edit a shipped migration. Keep the advisory lock so concurrent
-  collector boots stay safe.
+  collector boots stay safe. Give an index on a table that can be large a `slowIndex` name:
+  it is then built in its own transaction, so running collectors aren't locked out of other tables.
 - `runPostgresQuery` must call `coerceRows(spec.metric, rows)` at the one point rows leave the
   driver (ADR 0051 §2) — `pg` hands back `int8` / `numeric` as strings. `null` stays `null`: an
   aggregate over an empty set is "no samples", not `0`.

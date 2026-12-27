@@ -88,8 +88,17 @@ SQL Server and ClickHouse ran the same code and were not measured.
 - A read is many queries instead of two, so the store works a little longer in total: 1.9 to 2.1 s instead
   of 1.7 s for the dense session on DuckDB, without HTTP.
 - The first start after the upgrade builds the index on Postgres and SQL Server, and the collector accepts
-  no requests until it is done. SQL Server's driver cancels a request after 15 s, which would have stopped
-  the collector from ever starting on a large table, so migrations there now run without that limit.
+  no requests until it is done. It prints a line before and after.
+- Collectors that are already running can't store node samples during the build. It runs in a transaction
+  of its own, after the other migrations are committed, because locks are held until their transaction
+  ends: in one transaction with the rest, on Postgres with 2 million samples, API key lookups and all
+  inserts on another collector waited up to 7.4 s. On its own, a key lookup waited 43 ms at most.
+- SQL Server's driver cancels a request after 15 s, which would have stopped the collector from ever
+  starting on a large table, so migrations there run without that limit. A wait for a table in use is
+  limited to two minutes instead, so that a blocked migration fails and doesn't hang.
+- The older index on `node_samples (project_id, session_id, node_id, ts)` looks unused now on both stores,
+  and it is the larger one. It stays for now: this change doesn't need it gone, and building it again on a
+  large table would mean another pause. Its removal is tracked separately.
 - The pages are not one snapshot. If a session is still being recorded, an event that arrives late, with a
   `ts` in a page that was already read, is missing from that read. A retention sweep can likewise remove
   events that a read hasn't reached.
@@ -105,5 +114,7 @@ SQL Server and ClickHouse ran the same code and were not measured.
 - **Pages by `LIMIT` after the last `ts`.** Events that share a `ts` would be lost or repeated at a page
   boundary, the problem ADR 0015 describes. Choosing the boundaries first avoids it without a
   per-session sequence number.
+- **`CREATE INDEX CONCURRENTLY` on Postgres.** It lets inserts continue, but an interrupted build leaves
+  an invalid index behind. `IF NOT EXISTS` then skips it, so it would never be built.
 - **Smaller or larger pages.** With 2,000 rows a page the dense session took 2.4 to 2.6 s. With 20,000 it
   paused the event loop for up to 0.1 s and used more memory, and was no faster than with 10,000.

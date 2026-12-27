@@ -404,6 +404,63 @@ describe.skipIf(!available)("mssql store", () => {
     expect(typeof sessions[0]?.events).toBe("number");
   });
 
+  it("lets a running collector work while the index on node samples is built (#407)", async () => {
+    const { key } = await createApiKey(ms, (await createProject(ms, "Demo")).id);
+    await ms.command("DROP INDEX node_samples_session_ts_idx ON dbo.node_samples");
+
+    // What another collector does, giving up when a table is locked.
+    const other = <T>(work: (client: MssqlClient) => Promise<T>) =>
+      ms.transaction(async (tx) => {
+        await tx.command("SET LOCK_TIMEOUT 2000");
+        try {
+          return await work({ ...ms, ...tx, transaction: (fn) => fn(tx) });
+        } finally {
+          await tx.command("SET LOCK_TIMEOUT -1").catch(() => {});
+        }
+      });
+    let checked = false;
+    // The locks of the build are held until its transaction ends, so this is the state during it.
+    const migrating: MssqlClient = {
+      ...ms,
+      transaction: (fn) =>
+        ms.transaction((tx) =>
+          fn({
+            ...tx,
+            command: async (sql) => {
+              await tx.command(sql);
+              if (!/CREATE INDEX[^;]*node_samples_session_ts_idx/.test(sql)) return;
+              expect(await other((client) => resolveApiKey(client, key))).not.toBeNull();
+              await other((client) => insertEvents(client, [ev("frame_perf", T0, { fps: 60 })]));
+              await other((client) => client.query("SELECT * FROM dbo.perf_daily"));
+              checked = true;
+            },
+          }),
+        ),
+    };
+    await migrateMssql(migrating);
+    expect(checked).toBe(true);
+  });
+
+  it("stops a migration that waits too long for a table, and lifts that limit again", async () => {
+    await ms.command("DROP INDEX node_samples_session_ts_idx ON dbo.node_samples");
+    await ms.transaction(async (tx) => {
+      await tx.query("SELECT TOP 1 1 AS x FROM dbo.node_samples WITH (TABLOCKX, HOLDLOCK)");
+      await expect(migrateMssql(ms, { lockTimeoutMs: 500 })).rejects.toThrow(
+        /lock request time out/i,
+      );
+    });
+    const limits = await Promise.all(
+      Array.from({ length: 10 }, () => ms.query("SELECT @@LOCK_TIMEOUT AS ms")),
+    );
+    expect(new Set(limits.map(([row]) => row?.ms))).toEqual(new Set([-1]));
+    await migrateMssql(ms);
+    expect(
+      await ms.query("SELECT 1 AS found FROM sys.indexes WHERE name = @p1", [
+        "node_samples_session_ts_idx",
+      ]),
+    ).toHaveLength(1);
+  });
+
   it("lets a migration run longer than the driver's 15 s limit", { timeout: 40_000 }, async () => {
     await ms.transaction((tx) => tx.command("WAITFOR DELAY '00:00:16'"));
   });

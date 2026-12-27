@@ -223,6 +223,39 @@ describe.skipIf(!available)("postgres store", () => {
     ]);
   });
 
+  it("lets a running collector work while the index on node samples is built (#407)", async () => {
+    const { key } = await createApiKey(pg, (await createProject(pg, "Demo")).id);
+    await pg.command("DROP INDEX node_samples_session_ts_idx");
+
+    // What another collector does, giving up when a table is locked.
+    const other = <T>(work: (client: PostgresClient) => Promise<T>) =>
+      pg.transaction(async (tx) => {
+        await tx.command("SET LOCAL lock_timeout = '2s'");
+        return work({ ...pg, ...tx, transaction: (fn) => fn(tx) });
+      });
+    let checked = false;
+    // The locks of the build are held until its transaction ends, so this is the state during it.
+    const migrating: PostgresClient = {
+      ...pg,
+      transaction: (fn) =>
+        pg.transaction((tx) =>
+          fn({
+            ...tx,
+            command: async (sql) => {
+              await tx.command(sql);
+              if (!/CREATE INDEX[^;]*node_samples_session_ts_idx/.test(sql)) return;
+              expect(await other((client) => resolveApiKey(client, key))).not.toBeNull();
+              await other((client) => insertEvents(client, [ev("frame_perf", T0, { fps: 60 })]));
+              await other((client) => client.query("SELECT * FROM perf_daily"));
+              checked = true;
+            },
+          }),
+        ),
+    };
+    await migratePostgres(migrating, SETTINGS);
+    expect(checked).toBe(true);
+  });
+
   it("issues and resolves API keys (hashed, never plaintext)", async () => {
     const project = await createProject(pg, "Demo");
     expect(project.orgId).toBeNull();
