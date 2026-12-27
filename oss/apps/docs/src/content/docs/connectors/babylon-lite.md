@@ -1,7 +1,7 @@
 ---
 title: Babylon Lite analytics
 description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon Lite scene with the @uptimizr/babylon-lite connector.
-lastUpdated: 2026-12-08
+lastUpdated: 2026-12-27
 ---
 
 The **Babylon Lite** connector. Babylon Lite is a functional / data-oriented, WebGPU-only Babylon
@@ -100,7 +100,9 @@ drag, so it records no `pointer_click` or mesh pick. The drag is still captured 
 
 Hover dwell is tracked from pointer-move picks, which follow the pointer-move throttle. A move
 the throttle drops is picked once at the end of the throttle window, so a pointer that comes to rest
-on a mesh, or leaves one, is always resolved. Each episode is timed from the move itself.
+on a mesh, or leaves one, is always resolved. A press or click settles a move that is still waiting,
+so a mesh clicked right after the pointer reaches it is not reported as hesitation. Each episode is
+timed from the move itself.
 
 ## Replay and heatmaps in your own scene
 

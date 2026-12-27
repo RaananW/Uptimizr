@@ -1170,13 +1170,29 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         }
       };
 
+      // A pointer move, and whether a pick has settled which mesh it was over. A press
+      // or click can finish before the pick of the move that led to it (the move may
+      // still wait for the trailing pick below), so it settles that move first, with
+      // its own pick. Otherwise the mesh would be hovered only after it was acted on.
+      interface HoverMove {
+        at: number;
+        source: InputSource | undefined;
+        settled: boolean;
+      }
+      let lastHoverMove: HoverMove | undefined;
+      const settleHoverMove = (move: HoverMove | undefined, mesh: string | undefined) => {
+        if (!move || move.settled) return;
+        move.settled = true;
+        trackHover(move.at, mesh, move.source);
+      };
+
       // Trailing hover pick (#415). A move dropped by the throttle is not picked,
       // so if the move that lands on (or leaves) a mesh is dropped and the pointer
       // then rests, no later move would ever resolve it. The latest dropped move is
       // kept and picked once at the end of the throttle window instead, timestamped
       // when it happened. At most one is pending; a move that passes the throttle
       // supersedes it, and `stop()` cancels it.
-      let trailingHover: { ev: PointerEventView; at: number } | undefined;
+      let trailingHover: { ev: PointerEventView; move: HoverMove } | undefined;
       let trailingHoverTimer: ReturnType<typeof setTimeout> | undefined;
       const cancelTrailingHover = () => {
         if (trailingHoverTimer !== undefined) clearTimeout(trailingHoverTimer);
@@ -1187,11 +1203,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         trailingHoverTimer = undefined;
         const pending = trailingHover;
         trailingHover = undefined;
-        if (!pending || disposed) return;
-        const source = pointerSource(pending.ev);
+        if (!pending || pending.move.settled || disposed) return;
         void resolveHit(pending.ev).then(({ hitMesh }) => {
           if (disposed) return;
-          trackHover(pending.at, hitMesh, source);
+          settleHoverMove(pending.move, hitMesh);
         });
       };
       if (want.hoverDwell) stopCallbacks.push(cancelTrailingHover);
@@ -1199,9 +1214,13 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       const onPointerMove = (raw: unknown) => {
         if (!want.pointerMove && !want.hoverDwell) return;
         const now = ctx.now();
+        const ev = raw as PointerEventView;
+        const source = pointerSource(ev);
+        const hoverMove: HoverMove = { at: now, source, settled: false };
+        lastHoverMove = hoverMove;
         if (now - lastPointerMove < pointerThrottleMs) {
           if (want.hoverDwell) {
-            trailingHover = { ev: raw as PointerEventView, at: now };
+            trailingHover = { ev, move: hoverMove };
             trailingHoverTimer ??= setTimeout(
               runTrailingHover,
               Math.max(0, lastPointerMove + pointerThrottleMs - now),
@@ -1211,14 +1230,12 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         }
         cancelTrailingHover();
         lastPointerMove = now;
-        const ev = raw as PointerEventView;
         const screen = screenOf(ev);
-        const source = pointerSource(ev);
         // Picking is async; emit once the hit resolves (moves are throttled, so
         // this stays bounded). A late resolution after stop is dropped.
         void resolveHit(ev).then(({ hitPoint, hitMesh }) => {
           if (disposed) return;
-          if (want.hoverDwell) trackHover(now, hitMesh, source);
+          if (want.hoverDwell) settleHoverMove(hoverMove, hitMesh);
           if (want.pointerMove) {
             ctx.emit({
               type: "pointer_move",
@@ -1236,8 +1253,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       // are infrequent, unlike moves).
       const onHoverActed = (raw: unknown) => {
         if (!want.hoverDwell) return;
+        const move = lastHoverMove;
         void resolveHit(raw as PointerEventView).then(({ hitMesh }) => {
           if (disposed) return;
+          settleHoverMove(move, hitMesh);
           if (hitMesh !== undefined && hitMesh === hoverMesh) hoverActed = true;
         });
       };
@@ -1309,8 +1328,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const screen = screenOf(ev);
         const source = pointerSource(ev);
         const button = typeof ev.button === "number" ? ev.button : undefined;
+        const move = lastHoverMove;
         void resolveHit(ev).then(({ hitPoint, hitMesh }) => {
           if (disposed) return;
+          if (want.hoverDwell) settleHoverMove(move, hitMesh);
           // A click on the hovered object marks the episode as acted-on (suppressed).
           if (want.hoverDwell && hitMesh !== undefined && hitMesh === hoverMesh) {
             hoverActed = true;

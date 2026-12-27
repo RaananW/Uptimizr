@@ -995,7 +995,9 @@ describe("liteCollector — hover_dwell (#48)", () => {
         await vi.advanceTimersByTimeAsync(ms);
         await flush();
       };
-      return { handle, events, move, advance };
+      const act = (type: "pointerdown" | "click") =>
+        canvas.dispatch(type, { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
+      return { handle, events, move, act, advance };
     }
 
     it("starts an episode when the move onto a mesh is throttled and the pointer rests", async () => {
@@ -1039,6 +1041,72 @@ describe("liteCollector — hover_dwell (#48)", () => {
       expect(hovers).toHaveLength(1);
       expect(hovers[0]).toMatchObject({ mesh: "Cube", dwellMs: 800 });
       handle.stop();
+    });
+
+    it("does not report a mesh clicked before its throttled move was picked", async () => {
+      const picker = mutablePicker(undefined);
+      const { handle, events, move, act, advance } = startThrottled(picker);
+
+      move(); // over empty space: picked
+      await flush();
+      await advance(50);
+      picker.set("Cube");
+      move(); // onto the cube: waits for the trailing pick
+      await advance(20);
+      act("pointerdown");
+      await advance(80);
+      act("click");
+      await advance(2000);
+      picker.set(undefined);
+      move();
+      await advance(300);
+
+      expect(events.filter((e) => e.type === "hover_dwell")).toEqual([]);
+      // Move, press, click, move: the waiting move used the press's pick.
+      expect(picker.pick).toHaveBeenCalledTimes(4);
+      handle.stop();
+    });
+
+    it("applies the waiting move at its own time when a press resolves it", async () => {
+      const picker = mutablePicker("Cube");
+      const { handle, events, move, act, advance } = startThrottled(picker);
+
+      move(); // t=1000, on the cube
+      await flush();
+      await advance(700);
+      move(); // t=1700, still on the cube
+      await flush();
+      await advance(100);
+      picker.set(undefined);
+      move(); // t=1800, off the cube: waits
+      await advance(50);
+      act("pointerdown"); // on empty space
+      await flush();
+
+      expect(events.filter((e) => e.type === "hover_dwell")).toMatchObject([
+        { mesh: "Cube", dwellMs: 800, source: "mouse" },
+      ]);
+      handle.stop();
+    });
+
+    it("does not report a mesh pressed while its move's pick is still running", async () => {
+      const resolvers: Array<(hit: { mesh: string } | undefined) => void> = [];
+      const picker: LitePickProbe = {
+        pick: vi.fn(() => new Promise<{ mesh: string } | undefined>((r) => resolvers.push(r))),
+        dispose: vi.fn(),
+      };
+      const { handle, events, move, act, advance } = startThrottled(picker);
+
+      move(); // onto the cube: picked, but the result is slow
+      await advance(20);
+      act("pointerdown");
+      resolvers[1]!({ mesh: "Cube" }); // the press's result lands first
+      await flush();
+      resolvers[0]!({ mesh: "Cube" });
+      await advance(2000);
+      handle.stop();
+
+      expect(events.filter((e) => e.type === "hover_dwell")).toEqual([]);
     });
 
     it("keeps at most one trailing pick pending per throttle window", async () => {
