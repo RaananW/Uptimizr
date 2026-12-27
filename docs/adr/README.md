@@ -63,6 +63,7 @@ than editing history.
 | [0058](./0058-in-scene-live-replay.md)                             | In-scene live replay: one player, live source, tokens; partly supersedes 0035     | Accepted   |
 | [0059](./0059-blog-and-blog-notes.md)                              | A blog on the marketing site, fed by a note in each pull request                  | Accepted   |
 | [0060](./0060-wheel-camera-gesture-bracket.md)                     | Mouse-wheel bursts as camera-gesture brackets                                     | Accepted   |
+| [0061](./0061-duckdb-index-rebuild-at-boot.md)                     | DuckDB metadata indexes are rebuilt at every boot                                 | Accepted   |
 
 ## Template
 

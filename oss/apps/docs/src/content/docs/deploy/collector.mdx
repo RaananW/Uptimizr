@@ -123,6 +123,12 @@ To name places inside a scene (so spatial queries can be drilled with `?region=<
   duckdb ./data/uptimizr.duckdb "SELECT event_type, count(*) FROM events GROUP BY 1"
   ```
 
+- If the collector crashed, start it once before you open the file in another tool. Opening the file
+  first can leave its indexes incomplete, and deleting a row that is missing from one makes DuckDB fail.
+  The collector repairs the indexes that its own deletes depend on, so restart it if you already did.
+  Your own `DELETE` on `events`, `node_samples` or `agent_audit` can still fail: drop the table's
+  indexes first, in a separate statement. The next start creates them again.
+
 - **Back up** = copy the `.duckdb` file. **Reset** = delete it and re-run `uptimizr init`.
 
 :::caution[Single-writer constraint]

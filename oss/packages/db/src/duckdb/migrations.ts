@@ -601,12 +601,52 @@ export const DUCKDB_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
   },
 ];
 
+/** A secondary index, with the shipped migration that creates it. */
+export interface MigratedIndex {
+  name: string;
+  migration: string;
+}
+
+/** The `CREATE INDEX` a shipped migration runs, to rebuild that index from. */
+export function indexMigrationSql(id: string): string {
+  const migration = DUCKDB_MIGRATIONS.find((m) => m.id === id);
+  if (!migration) throw new Error(`unknown DuckDB migration: ${id}`);
+  return migration.sql;
+}
+
 /**
- * Apply all DuckDB migrations in order. Idempotent — safe to run on every boot.
+ * Secondary indexes rebuilt on every boot (ADR 0061), because a request or the
+ * subscription scheduler deletes from their tables with a plain `DELETE`. If the
+ * index lost rows (see `deleteWithoutIndexes`), that delete is a FATAL that
+ * invalidates the whole database.
+ *
+ * **A new table with a secondary index belongs here**, unless its only deletes go
+ * through `deleteWithoutIndexes`. That is the case for `events`, `node_samples`
+ * and `agent_audit`, which are left out because they grow without a bound and a
+ * rebuild takes about a second per million rows. `PRIMARY KEY` and `UNIQUE`
+ * indexes stay complete and need no repair.
+ */
+export const BOOT_REBUILT_INDEXES: readonly MigratedIndex[] = [
+  { name: "annotations_project_created_idx", migration: "0040_annotations_idx" },
+  { name: "saved_analyses_project_created_idx", migration: "0043_saved_analyses_idx" },
+  { name: "subscriptions_project_idx", migration: "0045_subscriptions_idx" },
+  { name: "subscription_events_sub_at_idx", migration: "0047_subscription_events_idx" },
+  { name: "panel_specs_project_created_idx", migration: "0049_panel_specs_idx" },
+];
+
+/**
+ * Apply all DuckDB migrations in order, rebuilding {@link BOOT_REBUILT_INDEXES}
+ * where their own migration comes up, so a later migration that changes rows finds
+ * complete indexes. Idempotent — safe to run on every boot. If the process dies
+ * between a drop and its rebuild, the index migration restores the index on the
+ * next boot.
  */
 export async function migrateDuckdb(client: DuckdbClient): Promise<void> {
-  for (const migration of DUCKDB_MIGRATIONS) {
-    await client.run(migration.sql);
+  const rebuilt = new Map(BOOT_REBUILT_INDEXES.map((index) => [index.migration, index.name]));
+  for (const { id, sql } of DUCKDB_MIGRATIONS) {
+    const index = rebuilt.get(id);
+    if (index) await client.run(`DROP INDEX IF EXISTS ${index}`);
+    await client.run(sql);
   }
   // Flush the WAL into the main file. `ALTER TABLE ... ADD COLUMN` entries crash
   // DuckDB's WAL replay on the next open, so checkpointing here keeps a
