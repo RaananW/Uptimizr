@@ -230,6 +230,7 @@ export type { HeightRange } from "./catalog/lib/trajectoryHeight";
 export { MeshInteractionKindsView } from "./catalog/views/MeshInteractionKinds";
 export { ReachabilityView, summarizeReachability } from "./catalog/views/Reachability";
 export { MeshLeaderboardView, buildLeaderboard } from "./catalog/views/MeshLeaderboard";
+export type { MeshTrendWindow } from "./catalog/lib/meshTrend";
 export { InputModalitySplitView, buildModalitySplit } from "./catalog/views/InputModalitySplit";
 export { DeadZoneReportView, buildDeadZones } from "./catalog/views/DeadZoneReport";
 export { PerfDistributionView } from "./catalog/views/PerfDistribution";
