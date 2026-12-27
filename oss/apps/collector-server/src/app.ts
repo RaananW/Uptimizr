@@ -10,6 +10,7 @@ import {
 } from "fastify-type-provider-zod";
 import type { CollectorConfig } from "./config.js";
 import type { CollectorStore } from "./store.js";
+import { withLookupCache } from "./lookupCache.js";
 import { createLiveBus, type LiveBus } from "./liveBus.js";
 import { attachApiKey, normalizeMcpBearer } from "./auth.js";
 import { storeProjectMetadata, type ProjectMetadataProvider } from "./projectMetadata.js";
@@ -87,7 +88,8 @@ function loggerOptions(logger: boolean | undefined): boolean | Record<string, un
  * store/DB stays swappable.
  */
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
-  const { store, config } = deps;
+  const { config } = deps;
+  const store = withLookupCache(deps.store);
   const liveBus = deps.liveBus ?? createLiveBus({ windowMs: config.liveWindowMs });
   const app = Fastify({
     logger: loggerOptions(deps.logger),
@@ -153,7 +155,10 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     // MCP clients send `Authorization: Bearer <key>`; fold it into `x-api-key`
     // first so there is still one key-resolution path (#313).
     if (config.mcpHttpEnabled) normalizeMcpBearer(request);
-    await attachApiKey(request, store);
+    // A route that hands out a credential must not trust a key that may just have
+    // been revoked, so it skips the lookup cache.
+    const fresh = request.routeOptions.config.freshKey === true;
+    await attachApiKey(request, fresh ? deps.store : store);
   });
 
   await app.register(rateLimit, {
@@ -195,7 +200,14 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   // conditional-subscription stream hold the same kind of socket, so
   // `LIVE_MAX_CONNECTIONS` bounds their total rather than each of them.
   const sseConnections = createConnectionLimiter(config.liveMaxConnections);
-  await app.register(liveRoutes, { store, config, liveBus, connections: sseConnections });
+  // The store itself, not the cache: these routes only use it to check the key that
+  // asks for a live token (`freshKey`).
+  await app.register(liveRoutes, {
+    store: deps.store,
+    config,
+    liveBus,
+    connections: sseConnections,
+  });
   await app.register(queryRoutes, { store, config });
   // The query DSL (ADR 0051 §3): one route that can run any registry metric.
   await app.register(queryDslRoutes, { store });

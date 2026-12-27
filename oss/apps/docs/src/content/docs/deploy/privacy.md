@@ -1,7 +1,7 @@
 ---
 title: Privacy & configuration
 description: Uptimizr's privacy model and the configuration that controls raw session access, event retention, CORS, and opt-in capture.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-27
 ---
 
 Uptimizr is privacy-first by architecture: the responsible default is the easy default.
@@ -127,8 +127,9 @@ baseline or a subscription's window.
   too.
 - **A failed sweep is not fatal.** It is logged and the next sweep retries. A sweep logs its cutoff,
   never event content.
-- **A sweep scans the event tables.** On DuckDB, reads and ingest wait while it runs, because it also
-  rebuilds the indexes on those tables: about 0.7 s for about a million surviving rows in testing.
+- **A sweep scans the event tables.** On DuckDB, ingest and metadata reads, such as annotations
+  and API keys, wait while it runs, because it also rebuilds the indexes on those tables: about 0.7 s
+  for about a million surviving rows in testing. Analytics queries and session reads don't wait.
 
 ### Deleted is not the same as gone from disk
 

@@ -6,8 +6,9 @@ export type { MigratedIndex };
 
 /**
  * Run a retention delete with the tables' secondary indexes dropped, then rebuild
- * them from the migrations that declare them. Holds the connection throughout, so
- * no other statement sees the tables without their indexes.
+ * them from the migrations that declare them. Holds the main connection throughout,
+ * so no other write sees the tables without their indexes. A query on the read
+ * connection may run meanwhile; it only loses a possible index scan.
  *
  * **Every retention sweep on DuckDB must delete through this** (ADR 0052). After
  * an unclean exit, a process that replays the WAL and closes without an explicit

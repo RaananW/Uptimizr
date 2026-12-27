@@ -146,7 +146,7 @@ async function readSessionNodeSamples(
   projectId: string,
   sessionId: string,
 ): Promise<NodeTransformEvent[]> {
-  const rows = await client.all<NodeSampleReadRow>(
+  const rows = await client.read<NodeSampleReadRow>(
     `SELECT epoch_ms(ts) AS ts_ms, sdk_version, scene_id, node_id, bone_id,
             child_path, position, rotation, scale
      FROM node_samples
@@ -204,7 +204,7 @@ export async function getSessionEvents(
   projectId: string,
   sessionId: string,
 ): Promise<AnyEvent[]> {
-  const rows = await client.all<{ payload: string }>(
+  const rows = await client.read<{ payload: string }>(
     `SELECT payload FROM events
      WHERE project_id = $projectId AND session_id = $sessionId
      ORDER BY ts ASC`,
@@ -233,7 +233,7 @@ export async function* streamSessionEvents(
   projectId: string,
   sessionId: string,
 ): AsyncGenerator<AnyEvent> {
-  const rows = await client.all<{ payload: string }>(
+  const rows = await client.read<{ payload: string }>(
     `SELECT payload FROM events
      WHERE project_id = $projectId AND session_id = $sessionId
      ORDER BY ts ASC`,
@@ -259,7 +259,7 @@ export async function getSessionMeta(
   projectId: string,
   sessionId: string,
 ): Promise<SessionMeta | null> {
-  const rows = await client.all<{ payload: string; ts: string }>(
+  const rows = await client.read<{ payload: string; ts: string }>(
     `SELECT payload, CAST(ts AS VARCHAR) AS ts FROM events
      WHERE project_id = $projectId AND session_id = $sessionId
        AND event_type = 'session_start'

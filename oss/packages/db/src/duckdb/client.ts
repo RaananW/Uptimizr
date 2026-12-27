@@ -2,10 +2,16 @@
  * DuckDB client — the OSS single-file store (ADR 0020).
  *
  * DuckDB is in-process and ACID, but a single connection is *not* safe for
- * concurrent statements. We therefore expose one shared connection and serialize
- * every operation through a promise chain ("single-writer discipline"). Reads and
- * writes alike run one-at-a-time; for a self-hosted collector this is more than
- * fast enough and removes an entire class of races.
+ * concurrent statements. The client therefore owns two connections to one
+ * instance and runs each one's operations one at a time, through a promise chain:
+ *
+ * - the **main** connection takes every write and the small metadata reads
+ *   (`run`, `all`, `exclusive`), so there is still a single writer;
+ * - the **read** connection takes the analytics queries and session reads
+ *   (`read`), so ingest never waits for a dashboard (ADR 0062).
+ *
+ * DuckDB gives each statement a consistent snapshot of committed data, so a read
+ * that starts after a write was awaited sees it.
  *
  * Values returned by the Neo client are post-processed by {@link convertValue}
  * into plain JS so the rest of the codebase never sees DuckDB value wrappers.
@@ -25,11 +31,17 @@ export interface DuckdbClient {
   /** Run a query and return all rows as plain JS objects. */
   all<T = DuckdbRow>(sql: string, params?: Record<string, unknown>): Promise<T[]>;
   /**
-   * Acquire exclusive access to the underlying connection for a unit of work
-   * (e.g. a bulk append). No other client operation runs until `fn` settles.
+   * Like `all`, on the read connection: it doesn't wait for writes, and writes
+   * don't wait for it. For `SELECT`s only, so that writes keep a single queue.
+   */
+  read<T = DuckdbRow>(sql: string, params?: Record<string, unknown>): Promise<T[]>;
+  /**
+   * Acquire exclusive access to the main connection for a unit of work (e.g. a
+   * bulk append). No other write runs until `fn` settles; a `read` may, and sees
+   * only what is committed.
    */
   exclusive<T>(fn: (con: DuckDBConnection) => Promise<T>): Promise<T>;
-  /** Close the connection and release the instance. */
+  /** Finish what is queued, then close both connections and release the instance. */
   close(): Promise<void>;
 }
 
@@ -58,10 +70,31 @@ function convertRow(row: DuckdbRow): DuckdbRow {
   return out;
 }
 
-/**
- * Open (or create) a DuckDB store at `path`. Use `":memory:"` for tests.
- * The returned client owns a single serialized connection.
- */
+/** Run operations one at a time, in order. One that rejects doesn't stop the next. */
+function createQueue(): <T>(fn: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (fn) => {
+    const result = tail.then(fn, fn);
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  };
+}
+
+async function readAll<T>(
+  connection: DuckDBConnection,
+  sql: string,
+  params?: Record<string, unknown>,
+): Promise<T[]> {
+  const reader = params
+    ? await connection.runAndReadAll(sql, params as Record<string, never>)
+    : await connection.runAndReadAll(sql);
+  return reader.getRowObjects().map(convertRow) as T[];
+}
+
+/** Open (or create) a DuckDB store at `path`. Use `":memory:"` for tests. */
 export async function createDuckdbClient(path: string): Promise<DuckdbClient> {
   // DuckDB opens/creates the file but not its parent directory; ensure it
   // exists first so a fresh checkout (e.g. ./data/uptimizr.duckdb) doesn't fail
@@ -71,18 +104,9 @@ export async function createDuckdbClient(path: string): Promise<DuckdbClient> {
   }
   const instance = await DuckDBInstance.create(path);
   const connection = await instance.connect();
-
-  // Serialize every operation onto a single promise chain.
-  let tail: Promise<unknown> = Promise.resolve();
-  function enqueue<T>(fn: () => Promise<T>): Promise<T> {
-    const result = tail.then(fn, fn);
-    // Keep the chain alive even if an op rejects.
-    tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
-    return result;
-  }
+  const readConnection = await instance.connect();
+  const enqueue = createQueue();
+  const enqueueRead = createQueue();
 
   return {
     run(sql, params) {
@@ -92,20 +116,19 @@ export async function createDuckdbClient(path: string): Promise<DuckdbClient> {
       });
     },
     all<T = DuckdbRow>(sql: string, params?: Record<string, unknown>) {
-      return enqueue(async () => {
-        const reader = params
-          ? await connection.runAndReadAll(sql, params as Record<string, never>)
-          : await connection.runAndReadAll(sql);
-        return reader.getRowObjects().map(convertRow) as T[];
-      });
+      return enqueue(() => readAll<T>(connection, sql, params));
+    },
+    read<T = DuckdbRow>(sql: string, params?: Record<string, unknown>) {
+      return enqueueRead(() => readAll<T>(readConnection, sql, params));
     },
     exclusive<T>(fn: (con: DuckDBConnection) => Promise<T>) {
       return enqueue(() => fn(connection));
     },
     close() {
       return enqueue(async () => {
+        await enqueueRead(async () => readConnection.closeSync());
         connection.closeSync();
-        // Closing the connection alone leaves the instance holding the database
+        // Closing the connections alone leaves the instance holding the database
         // file. POSIX tolerates reopening it anyway; Windows keeps an exclusive
         // lock, so the next `createDuckdbClient(path)` on the same file fails.
         instance.closeSync();

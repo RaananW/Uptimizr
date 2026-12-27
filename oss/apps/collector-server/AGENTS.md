@@ -46,6 +46,8 @@ mint one with `uptimizr new-key <projectId> --capabilities query` instead.
 | `uptimizr subscriptions …`       | `list`, `add --file`, `remove <id>`, `test <id>` (see below).         |
 | `uptimizr help`                  | Usage.                                                                |
 
+Except on DuckDB, collectors that are running may accept a revoked key for up to 5 more seconds.
+
 `new-key` flags: `--capabilities <list>` (comma-separated; default `query`), `--label <name>`,
 and the paired `--rate-limit-max <n>` / `--rate-limit-window-ms <ms>`:
 

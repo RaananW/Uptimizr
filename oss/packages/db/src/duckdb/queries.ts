@@ -4,7 +4,7 @@ import type { DuckdbClient } from "./client.js";
 
 /**
  * Execute a dialect-agnostic {@link QuerySpec} (rendered with `duckdbDialect`)
- * against the DuckDB store and return typed rows. Values are already converted to
+ * against the DuckDB store, on its read connection, and return typed rows. Values are already converted to
  * plain JS by the client (bigint→number, list→array, timestamp→string), so rows
  * match the shapes produced by the ClickHouse `runQuery`.
  *
@@ -16,6 +16,6 @@ import type { DuckdbClient } from "./client.js";
  * regression is caught by the parity suite rather than by a consumer.
  */
 export async function runDuckdbQuery<T>(client: DuckdbClient, spec: QuerySpec): Promise<T[]> {
-  const rows = await client.all<T>(spec.query, spec.query_params as Record<string, unknown>);
+  const rows = await client.read<T>(spec.query, spec.query_params as Record<string, unknown>);
   return coerceRows(spec.metric, rows);
 }
