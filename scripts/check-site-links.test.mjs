@@ -84,3 +84,20 @@ test("reads entities, encoded fragments and quoting, and skips comments and scri
   });
   assert.deepEqual(problems, []);
 });
+
+test("ignores links in comments, scripts and styles, however they are closed", () => {
+  const { links } = parsePage(`<a href="/1">a</a>
+    <!-- <a href="/no"> <!-- <a href="/no"> --><a href="/2">b</a><!--><a href="/3">c</a>
+    <SCRIPT type="module">"<!--"; "<a href='/no'>"; "</a>"</Script ><a href="/4">d</a>
+    <style>/* <a href="/no"> */</style><a href="/5">e</a> 1 < 2 <a href="/6">f</a>
+    <script>"<a href='/no'>"</script><!-- never closed <a href="/no">`);
+  assert.deepEqual(links, ["/1", "/2", "/3", "/4", "/5", "/6"]);
+  assert.deepEqual(parsePage(`<script>"<a href='/no'>"`).links, []);
+});
+
+test("a broken link in a comment or script doesn't fail the check", () => {
+  const problems = check({
+    "web/index.html": `<!-- <a href="/gone"> --><script>const s = '<a href="#gone">';</script>`,
+  });
+  assert.deepEqual(problems, []);
+});

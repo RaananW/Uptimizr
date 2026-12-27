@@ -36,21 +36,53 @@ function decodePercent(text) {
   }
 }
 
+/** An opening tag: its name, then its attributes, in which a quoted `>` doesn't end the tag. */
+const OPENING_TAG = /<([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/iy;
+
+/** Where the text of a `<script>` or `<style>` ends: its closing tag, or the end of the page. */
+function endOfRawText(html, tag, from) {
+  for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 2)) {
+    if (html.slice(at + 2, at + 2 + tag.length).toLowerCase() === tag) return at;
+  }
+  return html.length;
+}
+
+/**
+ * The opening tags of a page, in one pass from start to end. It steps over comments and
+ * over the text of scripts and styles, where something that looks like a tag isn't one.
+ */
+function* openingTags(html) {
+  for (let at = html.indexOf("<"); at !== -1; at = html.indexOf("<", at)) {
+    if (html.startsWith("<!--", at)) {
+      const end = html.indexOf("-->", at + 2);
+      if (end === -1) return;
+      at = end + 3;
+      continue;
+    }
+    OPENING_TAG.lastIndex = at;
+    const match = OPENING_TAG.exec(html);
+    if (!match) {
+      at += 1;
+      continue;
+    }
+    at += match[0].length;
+    const tag = match[1].toLowerCase();
+    if (tag === "script" || tag === "style") at = endOfRawText(html, tag, at);
+    yield { tag, rest: match[2] };
+  }
+}
+
 /** The ids a page defines and the URLs it links to or loads. */
 export function parsePage(html) {
-  const markup = html
-    .replace(/<!--[\s\S]*?-->/g, "")
-    // Keep the opening tag (its `src` counts), drop the text, which isn't markup.
-    .replace(/(<(script|style)\b[^>]*>)[\s\S]*?<\/\2\s*>/gi, "$1");
   const ids = new Set();
   const links = [];
-  for (const [, tag, rest] of markup.matchAll(/<([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
+  for (const { tag, rest } of openingTags(html)) {
     const attrs = {};
     for (const m of rest.matchAll(/([^\s"'=/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"']+)))?/g)) {
       attrs[m[1].toLowerCase()] = decodeEntities(m[2] ?? m[3] ?? m[4] ?? "");
     }
     if (attrs.id) ids.add(attrs.id);
-    if (attrs.name && tag.toLowerCase() === "a") ids.add(attrs.name);
+    if (attrs.name && tag === "a") ids.add(attrs.name);
     // A canonical URL names the page itself, and Starlight's 404 page names one that
     // doesn't exist.
     if (attrs.rel === "canonical") continue;
