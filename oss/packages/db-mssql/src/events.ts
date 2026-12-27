@@ -6,6 +6,7 @@ import {
   readSessionPages,
   SESSION_PAGE_ROWS,
   toEventRow,
+  toMssqlTimestamp,
   toNodeSampleRow,
   type EventRow,
   type NodeSampleRow,
@@ -184,6 +185,13 @@ function parsePayload(payload: unknown): AnyEvent | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
+/**
+ * Bind an epoch-ms value as a `datetime2`. `epochToDatetime` adds seconds as an
+ * `int`, which overflows in 2038, and a client with a wrong clock can send any `ts`.
+ */
+const timestampParam = (params: unknown[], epochMs: number): string =>
+  `CAST(@p${params.push(toMssqlTimestamp(epochMs))} AS datetime2(3))`;
+
 /** The queries behind a paged session read (ADR 0063). */
 function sessionPageSource(
   client: MssqlClient,
@@ -209,7 +217,7 @@ function sessionPageSource(
 
     async events(range) {
       const params: unknown[] = [projectId, sessionId];
-      const inRange = rangeConditions(range, (ms) => epochToDatetime(`@p${params.push(ms)}`));
+      const inRange = rangeConditions(range, (ms) => timestampParam(params, ms));
       const rows = await client.query<{ payload: unknown }>(
         `SELECT payload FROM dbo.events
          WHERE project_id = @p1 AND session_id = @p2${inRange}
@@ -226,7 +234,7 @@ function sessionPageSource(
 
     async nodeSamples(range) {
       const params: unknown[] = [projectId, sessionId];
-      const inRange = rangeConditions(range, (ms) => epochToDatetime(`@p${params.push(ms)}`));
+      const inRange = rangeConditions(range, (ms) => timestampParam(params, ms));
       const rows = await client.query<NodeSampleReadRow>(
         `SELECT ${mssqlDialect.epochMs("ts")} AS ts_ms, sdk_version, scene_id, node_id, bone_id,
                 child_path, position, rotation, scale

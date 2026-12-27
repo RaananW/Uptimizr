@@ -64,6 +64,41 @@ describe("paged session reads", { timeout: 30_000 }, () => {
     }
   });
 
+  it("puts wide events before node samples of the same millisecond, on every page", async () => {
+    await insertEvents(db, [node(10), event(10), node(0), event(0), event(20), node(20)]);
+    for (const pageRows of [1, 2, 3, 100]) {
+      expect(summary(await collect(streamSessionEvents(db, "p1", "s1", pageRows)))).toEqual([
+        [0, "frame_perf"],
+        [0, "node_transform"],
+        [10, "frame_perf"],
+        [10, "node_transform"],
+        [20, "frame_perf"],
+        [20, "node_transform"],
+      ]);
+    }
+  });
+
+  it("keeps events of the same millisecond in the order they were stored", async () => {
+    const count = 5_050;
+    const at = (i: number) => Math.floor(i / 4);
+    await insertEvents(
+      db,
+      Array.from({ length: count }, (_, i) => event(at(i), { fps: i })),
+    );
+    await insertEvents(
+      db,
+      Array.from({ length: count }, (_, i) => node(at(i), `n${i}`)),
+    );
+    const inOrder = Array.from({ length: count }, (_, i) => i);
+    for (const pageRows of [100, 5_000]) {
+      const read = await collect(streamSessionEvents(db, "p1", "s1", pageRows));
+      const wide = read.flatMap((e) => (e.type === "frame_perf" ? [e.fps] : []));
+      const nodes = read.flatMap((e) => (e.type === "node_transform" ? [e.nodeId] : []));
+      expect(wide).toEqual(inOrder);
+      expect(nodes).toEqual(inOrder.map((i) => `n${i}`));
+    }
+  });
+
   it("reads one session that spans several default pages", async () => {
     await insertEvents(
       db,

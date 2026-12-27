@@ -404,6 +404,15 @@ export const POSTGRES_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
         ON panel_specs (project_id, created_at);
     `,
   },
+  // A session is read for replay in ranges of `ts` (ADR 0063). `node_samples_session_node_ts_idx`
+  // has `node_id` before `ts`, so each page would walk every sample of the session.
+  {
+    id: "0021_node_samples_session_ts_idx",
+    sql: /* sql */ `
+      CREATE INDEX IF NOT EXISTS node_samples_session_ts_idx
+        ON node_samples (project_id, session_id, ts);
+    `,
+  },
 ];
 
 /**

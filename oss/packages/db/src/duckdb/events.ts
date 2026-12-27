@@ -145,7 +145,11 @@ interface NodeSampleReadRow {
 /** An epoch-ms value as a DuckDB TIMESTAMP. */
 const timestampAt = (epochMs: number) => `make_timestamp(${Math.trunc(epochMs) * 1000})`;
 
-/** The queries behind a paged session read (ADR 0063), all on the read connection. */
+/**
+ * The queries behind a paged session read (ADR 0063), all on the read connection.
+ * `rowid` keeps events of the same millisecond in the order they were stored: DuckDB's
+ * sort isn't stable.
+ */
 function sessionPageSource(
   client: DuckdbClient,
   projectId: string,
@@ -173,7 +177,7 @@ function sessionPageSource(
       const rows = await client.read<{ payload: string }>(
         `SELECT payload FROM events
          WHERE project_id = $projectId AND session_id = $sessionId${rangeConditions(range, timestampAt)}
-         ORDER BY ts ASC`,
+         ORDER BY ts, rowid`,
         session,
       );
       const events: AnyEvent[] = [];
@@ -190,7 +194,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM node_samples
          WHERE project_id = $projectId AND session_id = $sessionId${rangeConditions(range, timestampAt)}
-         ORDER BY ts ASC`,
+         ORDER BY ts, rowid`,
         session,
       );
       return rows.map((row) =>

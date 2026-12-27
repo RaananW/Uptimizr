@@ -12,7 +12,7 @@
  * Works in a throwaway database dropped on teardown.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnyEvent, PanelSpecV1, SceneProxy } from "@uptimizr/schema";
 // The aggregation module specifically, not the package barrel: the barrel also
 // re-exports pure helpers whose names begin with `build` but which emit no
@@ -404,6 +404,22 @@ describe.skipIf(!available)("mssql store", () => {
     expect(typeof sessions[0]?.events).toBe("number");
   });
 
+  it("lets a migration run longer than the driver's 15 s limit", { timeout: 40_000 }, async () => {
+    await ms.transaction((tx) => tx.command("WAITFOR DELAY '00:00:16'"));
+  });
+
+  it("pages a session dated after 2038 by a wrong client clock (#407)", async () => {
+    const late = Date.UTC(2099, 0, 1);
+    await insertEvents(ms, [
+      ev("frame_perf", late),
+      ev("frame_perf", late + 1),
+      ev("frame_perf", late + 2),
+    ]);
+    const read: AnyEvent[] = [];
+    for await (const event of streamSessionEvents(ms, PID, "s1", 1)) read.push(event);
+    expect(read.map((e) => e.ts)).toEqual([late, late + 1, late + 2]);
+  });
+
   it(
     "pages a session without losing or repeating events that share a timestamp (#407)",
     { timeout: 30_000 },
@@ -429,9 +445,18 @@ describe.skipIf(!available)("mssql store", () => {
       const whole = await getSessionEvents(ms, PID, "s1");
       expect(whole).toHaveLength(50);
       expect(whole.map((e) => e.ts)).toEqual(whole.map((e) => e.ts).sort((a, b) => a - b));
-      for (const pageRows of [1, 3, 10, 50]) {
+      // The rows end on 7 timestamps. Each page takes two queries, after one for its bounds.
+      for (const [pageRows, pages] of [
+        [1, 8],
+        [3, 7],
+        [10, 6],
+        [50, 2],
+      ] as const) {
+        const query = vi.spyOn(ms, "query");
         const paged: AnyEvent[] = [];
         for await (const event of streamSessionEvents(ms, PID, "s1", pageRows)) paged.push(event);
+        expect(query).toHaveBeenCalledTimes(1 + 2 * pages);
+        query.mockRestore();
         expect(summary(paged)).toEqual(summary(whole));
         expect(new Set(paged.map((e) => JSON.stringify(e))).size).toBe(50);
       }

@@ -533,6 +533,17 @@ export const MSSQL_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
         ON dbo.panel_specs (project_id, created_at);
     `,
   },
+  // A session is read for replay in ranges of `ts` (ADR 0063). `node_samples_session_node_ts_idx`
+  // has `node_id` before `ts`, so each page would walk every sample of the session.
+  {
+    id: "0024_node_samples_session_ts_idx",
+    sql: /* sql */ `
+      IF NOT EXISTS (SELECT 1 FROM sys.indexes
+                     WHERE name = N'node_samples_session_ts_idx' AND object_id = OBJECT_ID(N'dbo.node_samples'))
+      CREATE INDEX node_samples_session_ts_idx
+        ON dbo.node_samples (project_id, session_id, ts);
+    `,
+  },
 ];
 
 /**

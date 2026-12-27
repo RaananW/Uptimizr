@@ -159,6 +159,11 @@ describe("POSTGRES_MIGRATIONS", () => {
     }
   });
 
+  it("indexes node samples by session and time, for paged session reads (#407)", () => {
+    const index = POSTGRES_MIGRATIONS.find((m) => m.id === "0021_node_samples_session_ts_idx");
+    expect(index?.sql).toContain("ON node_samples (project_id, session_id, ts)");
+  });
+
   it("adds the agent-scoped key columns, the guarded backfill and the audit table (#309)", () => {
     const columns = POSTGRES_MIGRATIONS.find((m) => m.id === "0011_api_keys_capabilities");
     for (const column of ["capabilities", "label", "rate_limit_max", "rate_limit_window_ms"]) {

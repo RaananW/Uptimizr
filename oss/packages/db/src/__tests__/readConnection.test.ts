@@ -80,7 +80,7 @@ describe("duckdb read connection", { timeout: 30_000 }, () => {
     expect(await runDuckdbQuery(db, spec)).not.toHaveLength(0);
     expect(await getSessionEvents(db, "p1", "s1")).toHaveLength(5);
     const streamed: AnyEvent[] = [];
-    for await (const event of streamSessionEvents(db, "p1", "s1")) streamed.push(event);
+    for await (const event of streamSessionEvents(db, "p1", "s1", 2)) streamed.push(event);
     expect(streamed).toHaveLength(5);
     expect(await getSessionMeta(db, "p1", "s1")).not.toBeNull();
     expect(released).toBe(false);

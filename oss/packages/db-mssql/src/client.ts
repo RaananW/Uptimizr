@@ -30,7 +30,10 @@ export type MssqlRow = Record<string, unknown>;
 export interface MssqlExecutor {
   /** Run a positional-parameter (`@p1…@pn`) query and return all rows. */
   query<T = MssqlRow>(text: string, values?: readonly unknown[]): Promise<T[]>;
-  /** Run a DDL/maintenance batch (may hold several statements), ignoring results. */
+  /**
+   * Run a DDL/maintenance batch (may hold several statements), ignoring results. It has
+   * no time limit: building an index on a large table can take minutes.
+   */
   command(text: string): Promise<void>;
 }
 
@@ -160,16 +163,27 @@ function bind(request: sql.Request, values?: readonly unknown[]): sql.Request {
   return request;
 }
 
-function makeExecutor(newRequest: () => sql.Request): MssqlExecutor {
+/** Settings of one request. The driver accepts them, but its type package lacks them. */
+interface RequestOptions {
+  requestTimeout?: number;
+}
+
+/** A pool or a transaction. */
+interface RequestParent {
+  request(options?: RequestOptions): sql.Request;
+}
+
+function makeExecutor(parent: RequestParent): MssqlExecutor {
   return {
     async query<T = MssqlRow>(text: string, values?: readonly unknown[]) {
-      const result = await bind(newRequest(), values).query(text);
+      const result = await bind(parent.request(), values).query(text);
       return normalizeRows<T>(result);
     },
     async command(text: string) {
       // `batch` sends the text verbatim (no sp_executesql), which `CREATE VIEW`
       // / `CREATE FUNCTION` require as the first statement of their batch.
-      await newRequest().batch(text);
+      // The driver cancels a request after 15 s by default; 0 lifts that.
+      await parent.request({ requestTimeout: 0 }).batch(text);
     },
   };
 }
@@ -192,7 +206,7 @@ export function createMssqlClient(
   let connecting: Promise<sql.ConnectionPool> | undefined;
   const ready = () => (connecting ??= pool.connect());
 
-  const executor = makeExecutor(() => pool.request());
+  const executor = makeExecutor(pool);
   const withPool = <T>(run: () => Promise<T>) => ready().then(run);
 
   return {
@@ -204,7 +218,7 @@ export function createMssqlClient(
       const tx = new sql.Transaction(pool);
       await tx.begin();
       try {
-        const result = await fn(makeExecutor(() => tx.request()));
+        const result = await fn(makeExecutor(tx));
         await tx.commit();
         return result;
       } catch (error) {

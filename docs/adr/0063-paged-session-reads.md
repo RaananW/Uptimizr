@@ -28,8 +28,18 @@ Reading them from the real collector as NDJSON, over HTTP on a 24-core machine:
 | Default capture: peak memory             | 272 MB        | 268 MB                 |
 
 At the default capture rates there was no problem. At frame cadence the collector answered nothing else
-while it parsed, ingest included, and the memory alone could stop a collector on a small server. The
-Postgres store showed the same: 380 to 510 MB above idle, with the event loop blocked for 0.8 to 1 s.
+while it parsed, ingest included, and the memory alone could stop a collector on a small server.
+
+The Postgres store, read in process on Postgres 16, showed the same with a similar session of 217,000
+events:
+
+| Frame cadence on Postgres | Before         | In pages of 5,000 rows |
+| ------------------------- | -------------- | ---------------------- |
+| First event               | 1.2 to 1.5 s   | 0.12 to 0.26 s         |
+| Whole read                | 1.4 to 1.6 s   | 1.1 to 1.6 s           |
+| Event loop blocked for    | 0.30 to 0.38 s | 0.01 to 0.02 s         |
+| Peak process memory       | 320 to 700 MB  | 250 to 290 MB          |
+
 SQL Server and ClickHouse ran the same code and were not measured.
 
 ## Decision
@@ -38,13 +48,31 @@ SQL Server and ClickHouse ran the same code and were not measured.
    5,000th row across `events` and `node_samples`. Each page is then a plain range of `ts`, read, parsed,
    merged and yielded before the next one is queried. The pager is shared, in `@uptimizr/db`.
 2. **No query or connection is held between pages**, so a slow client blocks nobody.
-3. **No new index.** On DuckDB, an index on `(project_id, session_id, ts)` changed nothing: the planner
-   used an index scan only when a query filtered on a single indexed column, and these filter on two.
-   Reading 10,000 rows out of 2 million, spread over 200 sessions recorded at the same time, took 37 ms
-   with and without it. Postgres and SQL Server already have this index. ClickHouse orders
-   `node_samples` by session, but `events` by project, event type and `ts`, so it has no session key there.
-   That is unchanged, and how much it costs on a large project was not measured.
-4. **Payloads are still validated with Zod on read.** An event stored by an older version may no longer fit
+3. **Postgres and SQL Server get an index on `node_samples (project_id, session_id, ts)`.** `events` had
+   one, but the index on `node_samples` has `node_id` before `ts`, so every page walked all samples of the
+   session. Measured on Postgres, in a table of 4.6 million samples:
+
+   |                                                        | Without the index | With it      |
+   | ------------------------------------------------------ | ----------------- | ------------ |
+   | One page of a session with 1.8 million samples         | 211 to 494 ms     | 5 to 7 ms    |
+   | That session: 100 nodes at 10 Hz for 30 minutes        | 68 to 74 s        | 9 to 11 s    |
+   | 100 nodes at 10 Hz for 5 minutes (1.4 to 2.6 s before) | 3.5 to 4.1 s      | 1.8 to 2.4 s |
+
+   The index took 7 to 8 s to build and 159 MB, next to 855 MB of rows and 353 MB for the existing index.
+   Storing a batch of 500 samples took 17 to 31 ms with and without it, so its cost to ingest is below
+   what this test could show. SQL Server gets the same index for the same reason, but was not measured.
+
+4. **DuckDB and ClickHouse get no new index.** On DuckDB, an index on `(project_id, session_id, ts)`
+   changed nothing: the planner used an index scan only when a query filtered on a single indexed column,
+   and these filter on two. Reading 10,000 rows out of 2 million, spread over 200 sessions recorded at the
+   same time, took 37 ms with and without it. ClickHouse reads by its sort key. For `node_samples` that is
+   the session and then the node, so a page reads all samples of the session. For `events` it is project,
+   event type and `ts`, without the session. What that costs on a large project was not measured.
+5. **On DuckDB, events of the same millisecond keep the order they were stored in**, through `rowid`,
+   which didn't slow the page query. The other stores have no such column: there, the order of events
+   within a millisecond is not defined and can differ between two reads. On every store, wide events come
+   before node samples of the same millisecond.
+6. **Payloads are still validated with Zod on read.** An event stored by an older version may no longer fit
    the schema, and validation is what keeps it from reaching a replay client. It cost about 4 µs per
    event, a fifth of the read, and no longer blocks for a whole session at once.
 
@@ -59,6 +87,9 @@ SQL Server and ClickHouse ran the same code and were not measured.
 
 - A read is many queries instead of two, so the store works a little longer in total: 1.9 to 2.1 s instead
   of 1.7 s for the dense session on DuckDB, without HTTP.
+- The first start after the upgrade builds the index on Postgres and SQL Server, and the collector accepts
+  no requests until it is done. SQL Server's driver cancels a request after 15 s, which would have stopped
+  the collector from ever starting on a large table, so migrations there now run without that limit.
 - The pages are not one snapshot. If a session is still being recorded, an event that arrives late, with a
   `ts` in a page that was already read, is missing from that read. A retention sweep can likewise remove
   events that a read hasn't reached.

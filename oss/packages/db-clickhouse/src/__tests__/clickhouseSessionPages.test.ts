@@ -7,7 +7,7 @@
  * database that it drops on teardown.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
 import { createClickhouseClient, type ClickhouseClient } from "../client.js";
 import { getSessionEvents, insertEvents, streamSessionEvents } from "../events.js";
@@ -103,9 +103,18 @@ describe.skipIf(!available)("clickhouse paged session reads", () => {
       const whole = await getSessionEvents(ch, "p1", "s1");
       expect(whole).toHaveLength(50);
       expect(whole.map((e) => e.ts)).toEqual(whole.map((e) => e.ts).sort((a, b) => a - b));
-      for (const pageRows of [1, 3, 10, 50]) {
+      // The rows end on 7 timestamps. Each page takes two queries, after one for its bounds.
+      for (const [pageRows, pages] of [
+        [1, 8],
+        [3, 7],
+        [10, 6],
+        [50, 2],
+      ] as const) {
+        const query = vi.spyOn(ch, "query");
         const paged: AnyEvent[] = [];
         for await (const event of streamSessionEvents(ch, "p1", "s1", pageRows)) paged.push(event);
+        expect(query).toHaveBeenCalledTimes(1 + 2 * pages);
+        query.mockRestore();
         expect(summary(paged)).toEqual(summary(whole));
         expect(new Set(paged.map((e) => JSON.stringify(e))).size).toBe(50);
       }
