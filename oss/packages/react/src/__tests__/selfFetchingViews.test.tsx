@@ -174,5 +174,14 @@ describe("the catalog panels", () => {
     };
     expect(await flowScope(ctx("a", 1))).toBe(await flowScope(ctx("a", 2)));
     expect(await flowScope(ctx("a", 1))).not.toBe(await flowScope(ctx("b", 1)));
+
+    // Neither changes the flow query, so the next live refresh isn't a filter change.
+    const a = ctx("a", 1);
+    const settings = { ...a.settings, maxLinks: 20 };
+    expect(await flowScope({ ...a, settings })).toBe(await flowScope(a));
+    const cameraMode = "viewer" as const;
+    const filters = { ...a.filters, cameraMode };
+    const params = { ...a.params, cameraMode };
+    expect(await flowScope({ ...a, filters, params })).toBe(await flowScope(a));
   });
 });

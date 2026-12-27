@@ -223,6 +223,7 @@ export default function Page() {
     if (target === NO_CONNECTION) return;
     setStatus("loading");
     setError(null);
+    openingRef.current += 1;
     setDetail(null);
     setDetailStatus("idle");
     const active = filtersRef.current;
@@ -269,7 +270,8 @@ export default function Page() {
   const connect = useCallback(
     (next: Connection) => {
       if (!next.apiKey) {
-        setStatus("error");
+        // Before the first load there is nothing for the panels to read from.
+        setStatus((s) => (s === "idle" ? s : "error"));
         setError("An API key is required.");
         return;
       }
@@ -277,7 +279,6 @@ export default function Page() {
       if (next.baseUrl !== current.baseUrl || next.apiKey !== current.apiKey) {
         connectionRef.current = next;
         setConnection(next);
-        openingRef.current += 1;
         // All of this describes the previous project.
         setScenes([]);
         setHasFirstPerson(false);

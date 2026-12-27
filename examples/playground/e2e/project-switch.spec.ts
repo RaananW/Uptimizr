@@ -181,6 +181,40 @@ test("a session clicked just before the switch doesn't open in the new project",
   await expect(sceneHealth(page)).toBeVisible();
 });
 
+test("loading the same project again doesn't reopen a session that was opening", async ({
+  page,
+}) => {
+  await send(newSession(), "session_start");
+  await openProjectA(page);
+  const sessions = page.locator('[data-panel-id="sessions"]');
+  await sessions.scrollIntoViewIfNeeded();
+  const meta = await hold(page, /\/sessions\/[^/]+\/meta/, usesKey(API_KEY));
+  await sessions.locator("tbody tr").first().click();
+  await meta.arrived;
+
+  const allSessions = page.getByRole("button", { name: /all sessions/i });
+  await expect(allSessions).toBeVisible();
+  await loadButton(page).click();
+  await expect(allSessions).toHaveCount(0);
+  const answered = page.waitForResponse(/\/sessions\/[^/]+\/meta/);
+  meta.release();
+  await answered;
+  await page.waitForTimeout(1_000);
+  await expect(allSessions).toHaveCount(0);
+  await expect(sceneHealth(page)).toBeVisible();
+});
+
+test("Load without a key stays on the project list", async ({ page }) => {
+  await openWithPicker(page);
+  await loadButton(page).click();
+  await expect(sceneHealth(page)).toBeVisible({ timeout: 20_000 });
+  await picker(page).selectOption(PROJECT_B.id);
+  await loadKey(page, "");
+  await expect(page.getByText("An API key is required.")).toBeVisible();
+  await expect(page.locator("[data-panel-id]")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: PROJECT_B.name })).toBeVisible();
+});
+
 test("the scene filter and the scene list go with the project", async ({ page }) => {
   const session = newSession();
   await send(session, "session_start");

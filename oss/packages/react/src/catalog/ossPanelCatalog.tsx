@@ -1747,7 +1747,15 @@ export const flowPanel = definePanel<FlowData, typeof FLOW_SANKEY_SETTINGS>({
       ),
       resolveProxyMeshes(ctx),
     ]);
-    return { links, proxyMeshes, flowQuery, scope: panelScope(ctx) };
+    // Only what the query depends on: a setting or the global camera mode doesn't
+    // change it, and must not make the next live refresh look like a filter change.
+    const scope = panelScope({
+      ...ctx,
+      settings: {},
+      filters: { ...ctx.filters, cameraMode: undefined },
+      params: flowQuery,
+    });
+    return { links, proxyMeshes, flowQuery, scope };
   },
   render: ({ data, ctx }) => (
     <Lazy3D>

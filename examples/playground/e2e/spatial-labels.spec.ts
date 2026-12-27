@@ -5,7 +5,7 @@ import {
   bootEngine,
   enableAllCapture,
   openControls,
-  waitForEventTypes,
+  readSessionEvents,
 } from "./helpers/capture.js";
 
 /**
@@ -70,15 +70,18 @@ async function getJson<T>(request: APIRequestContext, url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** Where to click, as fractions of the viewport. */
+const CLICKS = [
+  [0.5, 0.52],
+  [0.48, 0.53],
+  [0.52, 0.51],
+  [0.5, 0.5],
+] as const;
+
 /** Click the canvas a few times so the world heatmap has raycast hits to bin. */
 async function clickAround(page: Page): Promise<void> {
   const { width, height } = page.viewportSize() ?? { width: 1280, height: 720 };
-  for (const [fx, fy] of [
-    [0.5, 0.52],
-    [0.48, 0.53],
-    [0.52, 0.51],
-    [0.5, 0.5],
-  ] as const) {
+  for (const [fx, fy] of CLICKS) {
     const x = Math.round(width * fx);
     const y = Math.round(height * fy);
     await page.mouse.move(x, y, { steps: 4 });
@@ -116,7 +119,18 @@ test("a summarised world heatmap names its hotspots, and the 3D panel reads the 
   expect(stored.length, "the playground registers two demo regions").toBe(2);
 
   await clickAround(page);
-  await waitForEventTypes(request, sessionId, ["pointer_click"]);
+  // All of them, not just the first: the regions below are derived from the densest
+  // hotspot, and clicks or moves that arrive between two reads can change which one
+  // that is. The moves are sent before the last click.
+  await expect
+    .poll(
+      async () => {
+        const events = await readSessionEvents(request, sessionId);
+        return events.filter((event) => event.type === "pointer_click").length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(CLICKS.length);
 
   // 2) The summary envelope carries the labels.
   const CELL = 0.5;
