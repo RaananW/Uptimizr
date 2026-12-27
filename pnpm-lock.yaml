@@ -286,6 +286,9 @@ importers:
       '@uptimizr/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@uptimizr/metrics':
+        specifier: workspace:*
+        version: link:../../packages/metrics
       '@uptimizr/schema':
         specifier: workspace:*
         version: link:../../packages/schema

@@ -20,6 +20,12 @@
     "test": {
       "dependsOn": ["^build"]
     },
+    // The demo's parity tests run the collector's own source, which isn't a dependency of
+    // the demo, so a change there has to invalidate their cached result.
+    "@uptimizr/demo#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/oss/apps/collector-server/src/**"]
+    },
     "clean": {
       "cache": false
     }

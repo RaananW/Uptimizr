@@ -36,7 +36,12 @@ demo.uptimizr.com  (one origin)
    `@uptimizr/db/query` subpath) against an in-memory DuckDB-Wasm database
    ([src/store/db.ts](src/store/db.ts)).
 
-The only demo-specific logic is the Wasm execution layer, the Arrow→rows adapter
+The project context document (`GET /api/v1/context`), which gives the dashboard's assistant the
+real scene, mesh and event names, is assembled in
+[src/store/projectContext.ts](src/store/projectContext.ts). It mirrors the collector's
+`routes/context.ts`, and its test compares the two over the same data.
+
+The only other demo-specific logic is the Wasm execution layer, the Arrow→rows adapter
 ([src/store/arrow.ts](src/store/arrow.ts)), and a single-tenant fold that normalizes every collected
 event to the fixed demo project so the dashboard sees it. The SQL, schema, and event mapping stay
 single-sourced in `@uptimizr/db` (preserving the storage seam — ADR 0020).

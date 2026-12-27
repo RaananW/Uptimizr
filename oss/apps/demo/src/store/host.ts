@@ -1,4 +1,5 @@
 import { handleRequest, type DemoRequest, type DemoResponse } from "./collectorStore.js";
+import { forgetProjectContext } from "./contextCache.js";
 import { WasmDb } from "./db.js";
 
 /**
@@ -64,6 +65,7 @@ export function startHost(): void {
 export async function resetData(): Promise<void> {
   const db = await ensureDb();
   await db.reset();
+  forgetProjectContext();
 }
 
 /** Proactively tear down the database + worker (last-tab teardown / leaving the demo). */
