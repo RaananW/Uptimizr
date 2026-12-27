@@ -42,6 +42,8 @@ curl -X PUT http://127.0.0.1:4318/api/v1/scenes/native-room/representation \
   -d @examples/godot-native-client/scene-proxy.json
 ```
 
+The session replay also needs `ENABLE_RAW_SESSION_RETENTION` on the collector and a key with `query:raw`.
+
 ## How it is tested
 
 `examples/playground/e2e/godot-native.spec.ts` runs the demo headless against the test collector and

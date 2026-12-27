@@ -77,6 +77,10 @@ These seven fill most of the dashboard:
 | `session_end`      | `durationMs` and `reason`, when the game quits                        | Perf-driven churn                              |
 
 - `screen` is `[x, y]` from 0 to 1, with the origin at the top left.
+- `kind` is one of `hover`, `pick`, `click`, `drag`, `select`, `squeeze`, `grab`, `release` or `teleport`.
+- `reason` is one of `unload`, `hidden`, `manual` or `timeout`. Send `manual` when the player quits.
+- `props` is flat: up to 64 entries, each a string of up to 1,024 characters, a number, a boolean or
+  `null`. For a position, send three numbers instead of an array.
 - `direction` has length 1. `fov` is the vertical angle in radians.
 - Send names a developer chose, such as `Crate`, not generated ones such as `StaticBody3D@42`.
 
@@ -140,7 +144,11 @@ end it when they quit.
 
 The collector stores `ts` as you send it and doesn't correct it. Read the system clock once, at the
 start, and add elapsed time from a monotonic timer, so a clock change in the middle of a game can't
-reorder the session. A player whose clock is a year off shows up a year off.
+reorder the session. On a phone, that timer can stop while the device sleeps, so read the clock again when
+the app resumes, and only ever move forward. A player whose clock is a year off shows up a year off.
+
+Measure frame times in real time as well. Many engines scale or cap the time they pass to your update
+function, so slow motion or a freeze would give a wrong `fps`.
 
 ## Privacy is your job here
 
@@ -155,7 +163,8 @@ itself:
 
 - **Replay.** The dashboard replays a native session: the camera path, the clicks, and boxes for your
   objects if you [register a scene proxy](/docs/api/ingestion/#scene-registry-write). You can also
-  [load a `.glb` of the level](/docs/guides/replay/#load-your-model-into-the-birdview). Replay _inside
+  [load a `.glb` of the level](/docs/guides/replay/#load-your-model-into-the-birdview). Session replay needs
+  `ENABLE_RAW_SESSION_RETENTION` on the collector and a key with `query:raw`. Replay _inside
   your own scene_ is JavaScript only, so it doesn't run in a native game.
 - **Visitor counts.** Visitors are counted by a daily hash of the IP address and the `User-Agent` header.
   Every copy of your game sends the same header, so players who share an address count as one visitor.

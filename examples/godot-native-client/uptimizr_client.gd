@@ -50,6 +50,7 @@ var _since_flush := 0.0
 var _retry_in := 0.0
 var _failures := 0
 
+var _last_frame_usec := 0
 var _since_pose := 0.0
 var _frame_ms: Array[float] = []
 var _perf_window := 0.0
@@ -71,6 +72,7 @@ func start(endpoint: String, project_id: String, scene_id := "") -> void:
 		await _stopped
 	if is_active():
 		return
+	_last_frame_usec = Time.get_ticks_usec()
 	_since_pose = 0.0
 	_perf_window = 0.0
 	_frame_ms.clear()
@@ -177,7 +179,12 @@ func _elapsed_ms() -> int:
 	return Time.get_ticks_msec() - _started_ticks_ms
 
 
-func _process(delta: float) -> void:
+# `delta` follows `Engine.time_scale` and is capped on long frames, so slow motion would double the
+# FPS and a freeze would vanish. Measure real time instead.
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_usec()
+	var delta := (now - _last_frame_usec) / 1_000_000.0
+	_last_frame_usec = now
 	if is_active():
 		_sample_pose(delta)
 		_sample_perf(delta)
@@ -186,6 +193,15 @@ func _process(delta: float) -> void:
 		_retry_in -= delta
 	elif _stopping or _queue.size() >= FLUSH_EVENTS or _since_flush >= FLUSH_SECONDS:
 		_flush()
+
+
+func _notification(what: int) -> void:
+	# The timer can stand still while a phone sleeps. Move the session on to the real time, but
+	# never back, which would reorder it. The sleep is not a slow frame either.
+	if what == NOTIFICATION_APPLICATION_RESUMED and is_active():
+		var clock_ms := int(Time.get_unix_time_from_system() * 1000.0)
+		_started_ticks_ms -= maxi(0, clock_ms - _started_unix_ms - _elapsed_ms())
+		_last_frame_usec = Time.get_ticks_usec()
 
 
 func _sample_pose(delta: float) -> void:
