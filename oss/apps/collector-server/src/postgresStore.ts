@@ -203,7 +203,8 @@ import type { CollectorStore } from "./store.js";
 export async function createPostgresStore(): Promise<CollectorStore> {
   const settings = readDbSettings().postgres;
   const pgc: PostgresClient = createPostgresClient(settings);
-  await migratePostgres(pgc, settings);
+  // The port opens only after this, and the request logger doesn't exist yet.
+  await migratePostgres(pgc, settings, { onProgress: console.error });
 
   const d = postgresDialect;
   return {

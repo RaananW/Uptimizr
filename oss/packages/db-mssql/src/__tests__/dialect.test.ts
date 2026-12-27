@@ -228,6 +228,11 @@ describe("MSSQL_MIGRATIONS", () => {
     }
   });
 
+  it("indexes node samples by session and time, for paged session reads (#407)", () => {
+    const index = MSSQL_MIGRATIONS.find((m) => m.id === "0024_node_samples_session_ts_idx");
+    expect(index?.sql).toContain("ON dbo.node_samples (project_id, session_id, ts)");
+  });
+
   it("adds the agent-scoped key columns, the idempotent backfill and the audit table (#309)", () => {
     const columns = MSSQL_MIGRATIONS.find((m) => m.id === "0011_api_keys_capabilities");
     expect(columns?.sql).toContain("ADD capabilities");

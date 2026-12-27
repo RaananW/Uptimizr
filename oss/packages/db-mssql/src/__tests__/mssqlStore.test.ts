@@ -12,7 +12,7 @@
  * Works in a throwaway database dropped on teardown.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnyEvent, PanelSpecV1, SceneProxy } from "@uptimizr/schema";
 // The aggregation module specifically, not the package barrel: the barrel also
 // re-exports pure helpers whose names begin with `build` but which emit no
@@ -41,7 +41,7 @@ import {
   type MssqlSettings,
   type QuerySpec,
 } from "@uptimizr/db";
-import type { MssqlClient } from "../client.js";
+import { createMssqlClient, type MssqlClient } from "../client.js";
 import { migrateMssql } from "../migrations.js";
 import {
   getSessionEvents,
@@ -403,6 +403,157 @@ describe.skipIf(!available)("mssql store", () => {
     expect(sessions.map((s) => s.session_id).sort()).toEqual(["s1", "s2"]);
     expect(typeof sessions[0]?.events).toBe("number");
   });
+
+  it("tells a second starting instance that it waits for the first", async () => {
+    const log: string[] = [];
+    let second: Promise<void> | undefined;
+    const first: MssqlClient = {
+      ...ms,
+      transaction: (fn) =>
+        ms.transaction(async (tx) => {
+          const result = await fn(tx);
+          // Start the second one while the first still holds the lock, until it says so.
+          second ??= migrateMssql(ms, { onProgress: (line) => void log.push(line) });
+          await vi.waitFor(() => expect(log).not.toEqual([]), { timeout: 5000 });
+          return result;
+        }),
+    };
+    await migrateMssql(first);
+    await second;
+    expect(log[0]).toContain("Waiting up to two minutes");
+  });
+
+  it("lets a running collector work while the index on node samples is built (#407)", async () => {
+    const { key } = await createApiKey(ms, (await createProject(ms, "Demo")).id);
+    await ms.command("DROP INDEX node_samples_session_ts_idx ON dbo.node_samples");
+
+    // What another collector does, giving up when a table is locked.
+    const other = <T>(work: (client: MssqlClient) => Promise<T>) =>
+      ms.transaction(async (tx) => {
+        await tx.command("SET LOCK_TIMEOUT 2000");
+        try {
+          return await work({ ...ms, ...tx, transaction: (fn) => fn(tx) });
+        } finally {
+          await tx.command("SET LOCK_TIMEOUT -1").catch(() => {});
+        }
+      });
+    let checked = false;
+    // The locks of the build are held until its transaction ends, so this is the state during it.
+    const migrating: MssqlClient = {
+      ...ms,
+      transaction: (fn) =>
+        ms.transaction((tx) =>
+          fn({
+            ...tx,
+            command: async (sql) => {
+              await tx.command(sql);
+              if (!/CREATE INDEX[^;]*node_samples_session_ts_idx/.test(sql)) return;
+              expect(await other((client) => resolveApiKey(client, key))).not.toBeNull();
+              await other((client) => insertEvents(client, [ev("frame_perf", T0, { fps: 60 })]));
+              await other((client) => client.query("SELECT * FROM dbo.perf_daily"));
+              checked = true;
+            },
+          }),
+        ),
+    };
+    await migrateMssql(migrating);
+    expect(checked).toBe(true);
+  });
+
+  it("stops a migration that waits too long for a table", async () => {
+    await ms.command("DROP INDEX node_samples_session_ts_idx ON dbo.node_samples");
+    // A pool of its own, because the failure leaves the short limit on a connection.
+    const starting = createMssqlClient(SETTINGS, { database: DATABASE });
+    try {
+      await ms.transaction(async (tx) => {
+        await tx.query("SELECT TOP 1 1 AS x FROM dbo.node_samples WITH (TABLOCKX, HOLDLOCK)");
+        await expect(migrateMssql(starting, { lockTimeoutMs: 500 })).rejects.toThrow(
+          /lock request time out/i,
+        );
+      });
+    } finally {
+      await starting.close();
+    }
+  });
+
+  it("builds the index on a later start, and leaves no lock limit behind", async () => {
+    await ms.command("DROP INDEX IF EXISTS node_samples_session_ts_idx ON dbo.node_samples");
+    const starting = createMssqlClient({ ...SETTINGS, poolMax: 1 }, { database: DATABASE });
+    try {
+      await migrateMssql(starting, { lockTimeoutMs: 500 });
+      expect(await starting.query("SELECT @@LOCK_TIMEOUT AS ms")).toEqual([{ ms: -1 }]);
+      expect(
+        await starting.query("SELECT 1 AS found FROM sys.indexes WHERE name = @p1", [
+          "node_samples_session_ts_idx",
+        ]),
+      ).toHaveLength(1);
+    } finally {
+      await starting.close();
+    }
+  });
+
+  it("lets a migration run longer than the driver's 15 s limit", { timeout: 40_000 }, async () => {
+    await ms.transaction((tx) => tx.command("WAITFOR DELAY '00:00:16'"));
+  });
+
+  it("pages a session dated after 2038 by a wrong client clock (#407)", async () => {
+    const late = Date.UTC(2099, 0, 1);
+    await insertEvents(ms, [
+      ev("frame_perf", late, { fps: 60 }),
+      ev("node_transform", late + 1, {
+        nodeId: "door",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+      }),
+      ev("frame_perf", late + 2, { fps: 60 }),
+    ]);
+    const read: AnyEvent[] = [];
+    for await (const event of streamSessionEvents(ms, PID, "s1", 1)) read.push(event);
+    expect(read.map((e) => e.ts)).toEqual([late, late + 1, late + 2]);
+  });
+
+  it(
+    "pages a session without losing or repeating events that share a timestamp (#407)",
+    { timeout: 30_000 },
+    async () => {
+      const base = T0 + 123;
+      const wide = Array.from({ length: 30 }, (_, i) =>
+        ev("frame_perf", base + Math.floor(i / 7) * 10, { fps: i }),
+      );
+      const nodes = Array.from({ length: 20 }, (_, i) =>
+        ev("node_transform", base + Math.floor(i / 3) * 10, {
+          nodeId: `n${i}`,
+          position: [i, 0, 0],
+          rotation: [0, 0, 0, 1],
+        }),
+      );
+      await insertEvents(ms, [
+        ...wide,
+        ...nodes,
+        ev("frame_perf", base, { sessionId: "s2", fps: 99 }),
+      ]);
+
+      const summary = (events: readonly AnyEvent[]) => events.map((e) => [e.ts, e.type]);
+      const whole = await getSessionEvents(ms, PID, "s1");
+      expect(whole).toHaveLength(50);
+      expect(whole.map((e) => e.ts)).toEqual(whole.map((e) => e.ts).sort((a, b) => a - b));
+      // The rows end on 7 timestamps. Each page takes two queries, after one for its bounds.
+      for (const [pageRows, pages] of [
+        [1, 8],
+        [3, 7],
+        [10, 6],
+        [50, 2],
+      ] as const) {
+        const query = vi.spyOn(ms, "query");
+        const paged: AnyEvent[] = [];
+        for await (const event of streamSessionEvents(ms, PID, "s1", pageRows)) paged.push(event);
+        expect(query).toHaveBeenCalledTimes(1 + 2 * pages);
+        query.mockRestore();
+        expect(summary(paged)).toEqual(summary(whole));
+        expect(new Set(paged.map((e) => JSON.stringify(e))).size).toBe(50);
+      }
+    },
+  );
 
   it("returns a replay-complete session timeline (read + stream) with exact payloads", async () => {
     await insertEvents(ms, PARITY_EVENTS);

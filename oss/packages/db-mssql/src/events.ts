@@ -1,11 +1,17 @@
 import {
+  collectEvents,
   mssqlDialect,
   nodeSampleRowToEvent,
+  rangeConditions,
+  readSessionPages,
+  SESSION_PAGE_ROWS,
   toEventRow,
+  toMssqlTimestamp,
   toNodeSampleRow,
   type EventRow,
   type NodeSampleRow,
   type SessionMeta,
+  type SessionPageSource,
 } from "@uptimizr/db";
 import { anyEventSchema, type AnyEvent, type NodeTransformEvent } from "@uptimizr/schema";
 import { epochToDatetime } from "./audit.js";
@@ -172,60 +178,6 @@ function parseVector(json: string | null | undefined): number[] {
   return json ? (JSON.parse(json) as number[]) : [];
 }
 
-/**
- * Read a session's stored `node_transform` samples (ADR 0027), reconstructed
- * into replay-complete events in `ts` order.
- */
-async function readSessionNodeSamples(
-  client: MssqlClient,
-  projectId: string,
-  sessionId: string,
-): Promise<NodeTransformEvent[]> {
-  const rows = await client.query<NodeSampleReadRow>(
-    `SELECT ${mssqlDialect.epochMs("ts")} AS ts_ms, sdk_version, scene_id, node_id,
-            bone_id, child_path, position, rotation, scale
-     FROM dbo.node_samples
-     WHERE project_id = @p1 AND session_id = @p2
-     ORDER BY ts ASC`,
-    [projectId, sessionId],
-  );
-  return rows.map((row) =>
-    nodeSampleRowToEvent(
-      {
-        project_id: projectId,
-        session_id: sessionId,
-        sdk_version: row.sdk_version,
-        scene_id: row.scene_id,
-        node_id: row.node_id,
-        bone_id: row.bone_id,
-        child_path: row.child_path,
-        position: parseVector(row.position),
-        rotation: parseVector(row.rotation),
-        scale: parseVector(row.scale),
-      },
-      row.ts_ms,
-    ),
-  );
-}
-
-/**
- * Merge two `ts`-ordered event streams into one ascending stream. Stable on ties
- * (wide events before node samples at the same `ts`), so replay sees a single
- * ordered timeline (ADR 0027 §8).
- */
-function mergeByTs(wide: readonly AnyEvent[], nodes: readonly AnyEvent[]): AnyEvent[] {
-  const merged: AnyEvent[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < wide.length && j < nodes.length) {
-    if (nodes[j]!.ts < wide[i]!.ts) merged.push(nodes[j++]!);
-    else merged.push(wide[i++]!);
-  }
-  while (i < wide.length) merged.push(wide[i++]!);
-  while (j < nodes.length) merged.push(nodes[j++]!);
-  return merged;
-}
-
 /** `payload` is JSON text; parse and re-validate so reads stay schema-exact. */
 function parsePayload(payload: unknown): AnyEvent | undefined {
   const value = typeof payload === "string" ? JSON.parse(payload) : payload;
@@ -233,56 +185,112 @@ function parsePayload(payload: unknown): AnyEvent | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-async function readSessionWideEvents(
+/**
+ * Bind an epoch-ms value as a `datetime2`. `epochToDatetime` adds seconds as an
+ * `int`, which overflows in 2038, and a client with a wrong clock can send any `ts`.
+ */
+const timestampParam = (params: unknown[], epochMs: number): string =>
+  `CAST(@p${params.push(toMssqlTimestamp(epochMs))} AS datetime2(3))`;
+
+/** The queries behind a paged session read (ADR 0063). */
+function sessionPageSource(
   client: MssqlClient,
   projectId: string,
   sessionId: string,
-): Promise<AnyEvent[]> {
-  const rows = await client.query<{ payload: unknown }>(
-    `SELECT payload FROM dbo.events
-     WHERE project_id = @p1 AND session_id = @p2
-     ORDER BY ts ASC`,
-    [projectId, sessionId],
-  );
-  const events: AnyEvent[] = [];
-  for (const row of rows) {
-    const event = parsePayload(row.payload);
-    if (event) events.push(event);
-  }
-  return events;
+): SessionPageSource {
+  return {
+    async pageEnds(pageRows) {
+      const rows = await client.query<{ ts_ms: number }>(
+        `SELECT ${mssqlDialect.epochMs("ts")} AS ts_ms FROM (
+           SELECT ts, row_number() OVER (ORDER BY ts) AS n FROM (
+             SELECT ts FROM dbo.events WHERE project_id = @p1 AND session_id = @p2
+             UNION ALL
+             SELECT ts FROM dbo.node_samples WHERE project_id = @p1 AND session_id = @p2
+           ) AS stored
+         ) AS numbered
+         WHERE n % @p3 = 0
+         ORDER BY ts ASC`,
+        [projectId, sessionId, pageRows],
+      );
+      return rows.map((row) => row.ts_ms);
+    },
+
+    async events(range) {
+      const params: unknown[] = [projectId, sessionId];
+      const inRange = rangeConditions(range, (ms) => timestampParam(params, ms));
+      const rows = await client.query<{ payload: unknown }>(
+        `SELECT payload FROM dbo.events
+         WHERE project_id = @p1 AND session_id = @p2${inRange}
+         ORDER BY ts ASC`,
+        params,
+      );
+      const events: AnyEvent[] = [];
+      for (const row of rows) {
+        const event = parsePayload(row.payload);
+        if (event) events.push(event);
+      }
+      return events;
+    },
+
+    async nodeSamples(range) {
+      const params: unknown[] = [projectId, sessionId];
+      const inRange = rangeConditions(range, (ms) => timestampParam(params, ms));
+      const rows = await client.query<NodeSampleReadRow>(
+        `SELECT ${mssqlDialect.epochMs("ts")} AS ts_ms, sdk_version, scene_id, node_id, bone_id,
+                child_path, position, rotation, scale
+         FROM dbo.node_samples
+         WHERE project_id = @p1 AND session_id = @p2${inRange}
+         ORDER BY ts ASC`,
+        params,
+      );
+      return rows.map((row) =>
+        nodeSampleRowToEvent(
+          {
+            project_id: projectId,
+            session_id: sessionId,
+            sdk_version: row.sdk_version,
+            scene_id: row.scene_id,
+            node_id: row.node_id,
+            bone_id: row.bone_id,
+            child_path: row.child_path,
+            position: parseVector(row.position),
+            rotation: parseVector(row.rotation),
+            scale: parseVector(row.scale),
+          },
+          row.ts_ms,
+        ),
+      );
+    },
+  };
 }
 
 /**
- * Ordered read of a single session's events for replay/timeline. Returns
- * fully-parsed, schema-validated events in `ts` order, merging the wide `events`
- * table with the dedicated `node_samples` table (ADR 0027 §9). Gated upstream by
- * `ENABLE_RAW_SESSION_RETENTION` (ADR 0003) — this function does not enforce it.
+ * Read a session for replay, one event at a time in `ts` order (the path behind the
+ * collector's NDJSON replay response, ADR 0015). Rows are read page by page, so a
+ * long session is never held in memory as a whole (ADR 0063). Each payload is
+ * validated again, because one stored by an older version may no longer fit the
+ * schema; such rows are skipped.
+ *
+ * Merges the wide `events` table with the dedicated `node_samples` table (ADR 0027
+ * §9). Gated upstream by `ENABLE_RAW_SESSION_RETENTION` (ADR 0003): this function
+ * does not enforce it.
  */
-export async function getSessionEvents(
+export function streamSessionEvents(
   client: MssqlClient,
   projectId: string,
   sessionId: string,
-): Promise<AnyEvent[]> {
-  const events = await readSessionWideEvents(client, projectId, sessionId);
-  const nodes = await readSessionNodeSamples(client, projectId, sessionId);
-  return nodes.length > 0 ? mergeByTs(events, nodes) : events;
-}
-
-/**
- * Streaming counterpart to {@link getSessionEvents}: yields one validated event
- * at a time in `ts` order (the path behind the collector's NDJSON replay
- * response, ADR 0015). The session is read as one ordered result set; node
- * samples are merged in by `ts` before yielding.
- */
-export async function* streamSessionEvents(
-  client: MssqlClient,
-  projectId: string,
-  sessionId: string,
+  pageRows = SESSION_PAGE_ROWS,
 ): AsyncGenerator<AnyEvent> {
-  const wide = await readSessionWideEvents(client, projectId, sessionId);
-  const nodes = await readSessionNodeSamples(client, projectId, sessionId);
-  const ordered = nodes.length > 0 ? mergeByTs(wide, nodes) : wide;
-  for (const event of ordered) yield event;
+  return readSessionPages(sessionPageSource(client, projectId, sessionId), pageRows);
+}
+
+/** {@link streamSessionEvents}, collected into an array. */
+export function getSessionEvents(
+  client: MssqlClient,
+  projectId: string,
+  sessionId: string,
+): Promise<AnyEvent[]> {
+  return collectEvents(streamSessionEvents(client, projectId, sessionId));
 }
 
 /**

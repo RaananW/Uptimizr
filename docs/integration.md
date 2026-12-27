@@ -1383,8 +1383,10 @@ PlayCanvas and Babylon Lite follow the same shape:
 
 `fetchSessionEventsStream` takes the same options as `fetchSessionEvents` (plus
 `onMalformedLine(count)`) and yields events as they arrive, over NDJSON when the
-collector supports it. `ReplayPlayer`'s third argument also takes
-`onProgress(elapsedMs, durationMs)` and `onComplete()`.
+collector supports it. Prefer it for long sessions: the collector then reads the
+session from its store in pages and never holds all of it in memory (ADR 0063).
+`ReplayPlayer`'s third argument also takes `onProgress(elapsedMs, durationMs)` and
+`onComplete()`.
 
 `ReplayPlayer` is deterministic — seeking backward resets the driver and replays
 from the start. `player.durationMs` gives the total length.

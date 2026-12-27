@@ -1,13 +1,34 @@
 import type { PostgresSettings } from "@uptimizr/db";
-import { assertSafeIdentifier, type PostgresClient } from "./client.js";
+import { assertSafeIdentifier, type PostgresClient, type PostgresExecutor } from "./client.js";
+
+/** One migration. */
+export interface PostgresMigration {
+  id: string;
+  sql: string;
+  /**
+   * Name of the index that `sql` builds, if that can take long on a large table. It then
+   * runs in a transaction of its own, after all other migrations and only if the index is
+   * missing, so that the build keeps no other table locked.
+   */
+  slowIndex?: string;
+}
+
+/** Options of {@link migratePostgres}. */
+export interface MigratePostgresOptions {
+  /**
+   * Called with a line of text before and after each index build that can take long, and
+   * when another instance holds the migration lock.
+   */
+  onProgress?: (message: string) => void;
+}
 
 /**
  * Ordered, forward-only Postgres migrations for the optional single-tenant
  * relational store (ADR 0020 / ADR 0007, #84). Append new statements; never edit
  * a shipped one. All statements are idempotent (`IF NOT EXISTS` /
  * `CREATE OR REPLACE VIEW`), so {@link migratePostgres} is safe to run on every
- * boot — and, because several collector instances may share one database, the
- * whole run is serialized behind a transaction-scoped advisory lock.
+ * boot — and, because several collector instances may share one database, each
+ * transaction is serialized behind a transaction-scoped advisory lock.
  *
  * This store is **single-tenant**: there is no `org_id` and no tenant isolation
  * (those live only in the proprietary scale layer). The schema mirrors the
@@ -32,7 +53,7 @@ import { assertSafeIdentifier, type PostgresClient } from "./client.js";
  *   `(project_id, session_id, ts)` that the ASOF emulation (`LATERAL … LIMIT 1`)
  *   relies on.
  */
-export const POSTGRES_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
+export const POSTGRES_MIGRATIONS: ReadonlyArray<PostgresMigration> = [
   // --- Events ---------------------------------------------------------------
   {
     id: "0001_events",
@@ -404,14 +425,45 @@ export const POSTGRES_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> = [
         ON panel_specs (project_id, created_at);
     `,
   },
+  // A session is read for replay in ranges of `ts` (ADR 0063). `node_samples_session_node_ts_idx`
+  // has `node_id` before `ts`, so each page would walk every sample of the session.
+  {
+    id: "0021_node_samples_session_ts_idx",
+    slowIndex: "node_samples_session_ts_idx",
+    sql: /* sql */ `
+      CREATE INDEX IF NOT EXISTS node_samples_session_ts_idx
+        ON node_samples (project_id, session_id, ts);
+    `,
+  },
 ];
 
 /**
  * Stable advisory-lock key that serializes concurrent boots of several
- * collector instances against one database (DDL is transactional in Postgres,
- * so the migrations either all apply or none do).
+ * collector instances against one database. DDL is transactional in Postgres,
+ * so an interrupted run leaves nothing half done.
  */
 const MIGRATION_LOCK_KEY = 0x7570_7469; // "upti"
+
+/** Run `fn` in a transaction that holds the migration lock and has no statement time limit. */
+async function migrationTransaction(
+  client: PostgresClient,
+  onProgress: MigratePostgresOptions["onProgress"],
+  fn: (tx: PostgresExecutor) => Promise<void>,
+): Promise<void> {
+  await client.transaction(async (tx) => {
+    // A limit set on the role or the database would cancel a long index build, or the wait
+    // for another instance's, on every start.
+    await tx.command("SET LOCAL statement_timeout = 0");
+    const [row] = await tx.query<{ locked: boolean }>(
+      `SELECT pg_try_advisory_xact_lock(${MIGRATION_LOCK_KEY}) AS locked`,
+    );
+    if (!row?.locked) {
+      onProgress?.("Waiting for another instance to finish the database migrations.");
+      await tx.command(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
+    }
+    await fn(tx);
+  });
+}
 
 /**
  * Apply all Postgres migrations in order, creating the configured schema first.
@@ -420,17 +472,43 @@ const MIGRATION_LOCK_KEY = 0x7570_7469; // "upti"
  * The database named in `settings.url` must already exist (creating databases
  * needs a connection to another database and elevated privileges — the
  * docker-compose service and most managed providers create it for you).
+ *
+ * The migrations share one transaction, except for the index builds marked
+ * `slowIndex`. A lock is held until its transaction ends, so a long build in the
+ * shared one would stop running collectors from looking up API keys. During a
+ * build of its own, they only can't write to that index's table. The build isn't
+ * `CONCURRENTLY`: interrupted, that leaves an invalid index, which
+ * `IF NOT EXISTS` then skips.
  */
 export async function migratePostgres(
   client: PostgresClient,
   settings: PostgresSettings,
+  { onProgress }: MigratePostgresOptions = {},
 ): Promise<void> {
   const schema = assertSafeIdentifier(settings.schema);
-  await client.transaction(async (tx) => {
-    await tx.command(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
+  await migrationTransaction(client, onProgress, async (tx) => {
     await tx.command(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
     for (const migration of POSTGRES_MIGRATIONS) {
-      await tx.command(migration.sql);
+      if (!migration.slowIndex) await tx.command(migration.sql);
     }
   });
+
+  for (const { slowIndex, sql } of POSTGRES_MIGRATIONS) {
+    if (!slowIndex) continue;
+    let started: number | undefined;
+    await migrationTransaction(client, onProgress, async (tx) => {
+      // `CREATE INDEX IF NOT EXISTS` locks the table even when there is nothing to do.
+      const [row] = await tx.query<{ found: boolean }>(
+        "SELECT to_regclass($1::text) IS NOT NULL AS found",
+        [`${schema}.${slowIndex}`],
+      );
+      if (row?.found) return;
+      started = Date.now();
+      onProgress?.(`Building the index ${slowIndex}. This can take minutes on a large table.`);
+      await tx.command(sql);
+    });
+    if (started !== undefined) {
+      onProgress?.(`Built the index ${slowIndex} in ${Date.now() - started} ms.`);
+    }
+  }
 }

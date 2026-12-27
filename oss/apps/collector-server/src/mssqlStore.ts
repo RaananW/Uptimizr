@@ -209,7 +209,8 @@ export async function createMssqlStore(): Promise<CollectorStore> {
   const database = resolveMssqlConfig(settings).database ?? settings.database;
   await ensureMssqlDatabase(settings, database);
   const msc: MssqlClient = createMssqlClient(settings);
-  await migrateMssql(msc);
+  // The port opens only after this, and the request logger doesn't exist yet.
+  await migrateMssql(msc, { onProgress: console.error });
 
   const d = mssqlDialect;
   return {

@@ -83,7 +83,8 @@ store-agnostic toolkit.
   entry. This package only renders and runs.
 - **Migrations are forward-only, additive and idempotent** (ADR 0007). Append to
   `MSSQL_MIGRATIONS`; never edit a shipped migration. Keep the `sp_getapplock` serialization so
-  concurrent collector boots stay safe.
+  concurrent collector boots stay safe. Give an index on a table that can be large a `slowIndex` name:
+  it is then built in its own transaction, so running collectors aren't locked out of other tables.
 - `runMssqlQuery` must run `toTsql`, rewrite named params to positional (`toPositionalParams`),
   and call `coerceRows(spec.metric, rows)` at the one point rows leave the driver (ADR 0051 §2).
   `null` stays `null`: an aggregate over an empty set is "no samples", not `0`.

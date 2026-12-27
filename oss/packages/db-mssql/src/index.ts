@@ -22,7 +22,12 @@ export {
 } from "./client.js";
 export type { MssqlClient, MssqlClientOverrides, MssqlExecutor, MssqlRow } from "./client.js";
 
-export { MSSQL_MIGRATIONS, migrateMssql } from "./migrations.js";
+export {
+  MSSQL_MIGRATIONS,
+  migrateMssql,
+  type MigrateMssqlOptions,
+  type MssqlMigration,
+} from "./migrations.js";
 
 export { runMssqlQuery } from "./queries.js";
 

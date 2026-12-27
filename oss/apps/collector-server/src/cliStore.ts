@@ -259,7 +259,7 @@ export async function openCliStore(env: NodeJS.ProcessEnv = process.env): Promis
     }
     case "postgres": {
       const pgc = createPostgresClient(settings.postgres);
-      await migratePostgres(pgc, settings.postgres);
+      await migratePostgres(pgc, settings.postgres, { onProgress: console.error });
       return {
         createProject: (name) => pgCreateProject(pgc, name),
         createApiKey: (projectId, options) => pgCreateApiKey(pgc, projectId, options),
@@ -276,7 +276,7 @@ export async function openCliStore(env: NodeJS.ProcessEnv = process.env): Promis
       const database = resolveMssqlConfig(settings.mssql).database ?? settings.mssql.database;
       await ensureMssqlDatabase(settings.mssql, database);
       const msc = createMssqlClient(settings.mssql);
-      await migrateMssql(msc);
+      await migrateMssql(msc, { onProgress: console.error });
       return {
         createProject: (name) => msCreateProject(msc, name),
         createApiKey: (projectId, options) => msCreateApiKey(msc, projectId, options),

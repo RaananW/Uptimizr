@@ -3,6 +3,13 @@ import { anyEventSchema, type AnyEvent, type NodeTransformEvent } from "@uptimiz
 import { toEventRow, toNodeSampleRow, nodeSampleRowToEvent } from "../events.js";
 import type { DuckdbClient } from "./client.js";
 import { deleteWithoutIndexes, type MigratedIndex } from "./indexes.js";
+import {
+  collectEvents,
+  rangeConditions,
+  readSessionPages,
+  SESSION_PAGE_ROWS,
+  type SessionPageSource,
+} from "../sessionPages.js";
 import type { SessionMeta } from "../events.js";
 
 export type { SessionMeta };
@@ -135,118 +142,109 @@ interface NodeSampleReadRow {
   scale: number[];
 }
 
+/** An epoch-ms value as a DuckDB TIMESTAMP. */
+const timestampAt = (epochMs: number) => `make_timestamp(${Math.trunc(epochMs) * 1000})`;
+
 /**
- * Read a session's stored `node_transform` samples (ADR 0027), reconstructed
- * into replay-complete events in `ts` order. Split from {@link getSessionEvents}
- * because they live in a dedicated table; the two ordered streams are merged by
- * the callers below.
+ * The queries behind a paged session read (ADR 0063), all on the read connection.
+ * `rowid` keeps events of the same millisecond in the order they were stored: DuckDB's
+ * sort isn't stable.
  */
-async function readSessionNodeSamples(
+function sessionPageSource(
   client: DuckdbClient,
   projectId: string,
   sessionId: string,
-): Promise<NodeTransformEvent[]> {
-  const rows = await client.read<NodeSampleReadRow>(
-    `SELECT epoch_ms(ts) AS ts_ms, sdk_version, scene_id, node_id, bone_id,
-            child_path, position, rotation, scale
-     FROM node_samples
-     WHERE project_id = $projectId AND session_id = $sessionId
-     ORDER BY ts ASC`,
-    { projectId, sessionId },
-  );
-  return rows.map((row) =>
-    nodeSampleRowToEvent(
-      {
-        project_id: projectId,
-        session_id: sessionId,
-        sdk_version: row.sdk_version,
-        scene_id: row.scene_id,
-        node_id: row.node_id,
-        bone_id: row.bone_id,
-        child_path: row.child_path,
-        position: row.position ?? [],
-        rotation: row.rotation ?? [],
-        scale: row.scale ?? [],
-      },
-      row.ts_ms,
-    ),
-  );
+): SessionPageSource {
+  const session = { projectId, sessionId };
+  return {
+    async pageEnds(pageRows) {
+      const rows = await client.read<{ ts_ms: number }>(
+        `SELECT epoch_ms(ts) AS ts_ms FROM (
+           SELECT ts, row_number() OVER (ORDER BY ts) AS n FROM (
+             SELECT ts FROM events WHERE project_id = $projectId AND session_id = $sessionId
+             UNION ALL
+             SELECT ts FROM node_samples WHERE project_id = $projectId AND session_id = $sessionId
+           )
+         )
+         WHERE n % $pageRows = 0
+         ORDER BY ts ASC`,
+        { ...session, pageRows },
+      );
+      return rows.map((row) => row.ts_ms);
+    },
+
+    async events(range) {
+      const rows = await client.read<{ payload: string }>(
+        `SELECT payload FROM events
+         WHERE project_id = $projectId AND session_id = $sessionId${rangeConditions(range, timestampAt)}
+         ORDER BY ts, rowid`,
+        session,
+      );
+      const events: AnyEvent[] = [];
+      for (const row of rows) {
+        const parsed = anyEventSchema.safeParse(JSON.parse(row.payload));
+        if (parsed.success) events.push(parsed.data);
+      }
+      return events;
+    },
+
+    async nodeSamples(range) {
+      const rows = await client.read<NodeSampleReadRow>(
+        `SELECT epoch_ms(ts) AS ts_ms, sdk_version, scene_id, node_id, bone_id,
+                child_path, position, rotation, scale
+         FROM node_samples
+         WHERE project_id = $projectId AND session_id = $sessionId${rangeConditions(range, timestampAt)}
+         ORDER BY ts, rowid`,
+        session,
+      );
+      return rows.map((row) =>
+        nodeSampleRowToEvent(
+          {
+            project_id: projectId,
+            session_id: sessionId,
+            sdk_version: row.sdk_version,
+            scene_id: row.scene_id,
+            node_id: row.node_id,
+            bone_id: row.bone_id,
+            child_path: row.child_path,
+            position: row.position ?? [],
+            rotation: row.rotation ?? [],
+            scale: row.scale ?? [],
+          },
+          row.ts_ms,
+        ),
+      );
+    },
+  };
 }
 
 /**
- * Merge two `ts`-ordered event streams into one ascending stream. Stable on
- * ties (wide events before node samples at the same `ts`), so replay sees a
- * single ordered timeline (ADR 0027 §8).
- */
-function mergeByTs(wide: readonly AnyEvent[], nodes: readonly AnyEvent[]): AnyEvent[] {
-  const merged: AnyEvent[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < wide.length && j < nodes.length) {
-    if (nodes[j]!.ts < wide[i]!.ts) merged.push(nodes[j++]!);
-    else merged.push(wide[i++]!);
-  }
-  while (i < wide.length) merged.push(wide[i++]!);
-  while (j < nodes.length) merged.push(nodes[j++]!);
-  return merged;
-}
-
-/**
- * Ordered read of a single session's events for replay/timeline. Returns
- * fully-parsed, schema-validated events in `ts` order. Gated upstream by
- * `ENABLE_RAW_SESSION_RETENTION` (ADR 0003) — this function does not enforce it.
+ * Read a session for replay, one event at a time in `ts` order (the path behind the
+ * collector's NDJSON replay response, ADR 0015). Rows are read page by page, so a
+ * long session is never held in memory as a whole (ADR 0063). Each payload is
+ * validated again, because one stored by an older version may no longer fit the
+ * schema; such rows are skipped.
  *
- * Merges the wide `events` table with the dedicated `node_samples` table
- * (ADR 0027 §9) so scene-actor motion replays alongside the visitor's inputs.
+ * Merges the wide `events` table with the dedicated `node_samples` table (ADR 0027
+ * §9). Gated upstream by `ENABLE_RAW_SESSION_RETENTION` (ADR 0003): this function
+ * does not enforce it.
  */
-export async function getSessionEvents(
+export function streamSessionEvents(
+  client: DuckdbClient,
+  projectId: string,
+  sessionId: string,
+  pageRows = SESSION_PAGE_ROWS,
+): AsyncGenerator<AnyEvent> {
+  return readSessionPages(sessionPageSource(client, projectId, sessionId), pageRows);
+}
+
+/** {@link streamSessionEvents}, collected into an array. */
+export function getSessionEvents(
   client: DuckdbClient,
   projectId: string,
   sessionId: string,
 ): Promise<AnyEvent[]> {
-  const rows = await client.read<{ payload: string }>(
-    `SELECT payload FROM events
-     WHERE project_id = $projectId AND session_id = $sessionId
-     ORDER BY ts ASC`,
-    { projectId, sessionId },
-  );
-  const events: AnyEvent[] = [];
-  for (const row of rows) {
-    const parsed = anyEventSchema.safeParse(JSON.parse(row.payload));
-    if (parsed.success) events.push(parsed.data);
-  }
-  const nodes = await readSessionNodeSamples(client, projectId, sessionId);
-  return nodes.length > 0 ? mergeByTs(events, nodes) : events;
-}
-
-/**
- * Streaming counterpart to {@link getSessionEvents}: yields one validated event
- * at a time in `ts` order. For the self-hosted single-file store a session is
- * read in order and yielded incrementally; malformed/invalid rows are skipped.
- * This is the path behind the collector's NDJSON replay response (ADR 0015).
- *
- * Includes reconstructed `node_samples` (ADR 0027), merged into the wide-event
- * stream by `ts` so the replay timeline stays complete and ordered.
- */
-export async function* streamSessionEvents(
-  client: DuckdbClient,
-  projectId: string,
-  sessionId: string,
-): AsyncGenerator<AnyEvent> {
-  const rows = await client.read<{ payload: string }>(
-    `SELECT payload FROM events
-     WHERE project_id = $projectId AND session_id = $sessionId
-     ORDER BY ts ASC`,
-    { projectId, sessionId },
-  );
-  const wide: AnyEvent[] = [];
-  for (const row of rows) {
-    const parsed = anyEventSchema.safeParse(JSON.parse(row.payload));
-    if (parsed.success) wide.push(parsed.data);
-  }
-  const nodes = await readSessionNodeSamples(client, projectId, sessionId);
-  const ordered = nodes.length > 0 ? mergeByTs(wide, nodes) : wide;
-  for (const event of ordered) yield event;
+  return collectEvents(streamSessionEvents(client, projectId, sessionId));
 }
 
 /**

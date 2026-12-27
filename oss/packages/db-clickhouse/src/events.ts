@@ -1,4 +1,14 @@
-import { nodeSampleRowToEvent, toEventRow, toNodeSampleRow, type SessionMeta } from "@uptimizr/db";
+import {
+  collectEvents,
+  nodeSampleRowToEvent,
+  rangeConditions,
+  readSessionPages,
+  SESSION_PAGE_ROWS,
+  toEventRow,
+  toNodeSampleRow,
+  type SessionMeta,
+  type SessionPageSource,
+} from "@uptimizr/db";
 import { anyEventSchema, type AnyEvent, type NodeTransformEvent } from "@uptimizr/schema";
 import type { ClickhouseClient } from "./client.js";
 
@@ -103,110 +113,105 @@ interface NodeSampleReadRow {
   scale: number[];
 }
 
-/**
- * Read a session's stored `node_transform` samples (ADR 0027), reconstructed
- * into replay-complete events in `ts` order.
- */
-async function readSessionNodeSamples(
+/** An epoch-ms value as a ClickHouse `DateTime64(3)`. */
+const timestampAt = (epochMs: number) =>
+  `fromUnixTimestamp64Milli(toInt64(${Math.trunc(epochMs)}))`;
+
+/** The queries behind a paged session read (ADR 0063). */
+function sessionPageSource(
   client: ClickhouseClient,
   projectId: string,
   sessionId: string,
-): Promise<NodeTransformEvent[]> {
-  const rows = await client.query<NodeSampleReadRow>(
-    `SELECT toUnixTimestamp64Milli(ts) AS ts_ms, sdk_version, scene_id, node_id, bone_id,
-            child_path, position, rotation, scale
-     FROM node_samples
-     WHERE project_id = {projectId:String} AND session_id = {sessionId:String}
-     ORDER BY ts ASC`,
-    { projectId, sessionId },
-  );
-  return rows.map((row) =>
-    nodeSampleRowToEvent(
-      {
-        project_id: projectId,
-        session_id: sessionId,
-        sdk_version: row.sdk_version,
-        scene_id: row.scene_id,
-        node_id: row.node_id,
-        bone_id: row.bone_id,
-        child_path: row.child_path,
-        position: row.position ?? [],
-        rotation: row.rotation ?? [],
-        scale: row.scale ?? [],
-      },
-      row.ts_ms,
-    ),
-  );
+): SessionPageSource {
+  return {
+    async pageEnds(pageRows) {
+      const rows = await client.query<{ ts_ms: number }>(
+        `SELECT toUnixTimestamp64Milli(ts) AS ts_ms FROM (
+           SELECT ts, row_number() OVER (ORDER BY ts) AS n FROM (
+             SELECT ts FROM events WHERE project_id = {projectId:String} AND session_id = {sessionId:String}
+             UNION ALL
+             SELECT ts FROM node_samples WHERE project_id = {projectId:String} AND session_id = {sessionId:String}
+           ) AS stored
+         ) AS numbered
+         WHERE n % {pageRows:UInt32} = 0
+         ORDER BY ts ASC`,
+        { projectId, sessionId, pageRows },
+      );
+      return rows.map((row) => row.ts_ms);
+    },
+
+    async events(range) {
+      const rows = await client.query<{ payload: string }>(
+        `SELECT payload FROM events
+         WHERE project_id = {projectId:String} AND session_id = {sessionId:String}${rangeConditions(range, timestampAt)}
+         ORDER BY ts ASC`,
+        { projectId, sessionId },
+      );
+      const events: AnyEvent[] = [];
+      for (const row of rows) {
+        const parsed = anyEventSchema.safeParse(JSON.parse(row.payload));
+        if (parsed.success) events.push(parsed.data);
+      }
+      return events;
+    },
+
+    async nodeSamples(range) {
+      const rows = await client.query<NodeSampleReadRow>(
+        `SELECT toUnixTimestamp64Milli(ts) AS ts_ms, sdk_version, scene_id, node_id, bone_id,
+                child_path, position, rotation, scale
+         FROM node_samples
+         WHERE project_id = {projectId:String} AND session_id = {sessionId:String}${rangeConditions(range, timestampAt)}
+         ORDER BY ts ASC`,
+        { projectId, sessionId },
+      );
+      return rows.map((row) =>
+        nodeSampleRowToEvent(
+          {
+            project_id: projectId,
+            session_id: sessionId,
+            sdk_version: row.sdk_version,
+            scene_id: row.scene_id,
+            node_id: row.node_id,
+            bone_id: row.bone_id,
+            child_path: row.child_path,
+            position: row.position ?? [],
+            rotation: row.rotation ?? [],
+            scale: row.scale ?? [],
+          },
+          row.ts_ms,
+        ),
+      );
+    },
+  };
 }
 
 /**
- * Merge two `ts`-ordered event streams into one ascending stream. Stable on ties
- * (wide events before node samples at the same `ts`), so replay sees a single
- * ordered timeline (ADR 0027 §8).
+ * Read a session for replay, one event at a time in `ts` order (the path behind the
+ * collector's NDJSON replay response, ADR 0015). Rows are read page by page, so a
+ * long session is never held in memory as a whole (ADR 0063). Each payload is
+ * validated again, because one stored by an older version may no longer fit the
+ * schema; such rows are skipped.
+ *
+ * Merges the wide `events` table with the dedicated `node_samples` table (ADR 0027
+ * §9). Gated upstream by `ENABLE_RAW_SESSION_RETENTION` (ADR 0003): this function
+ * does not enforce it.
  */
-function mergeByTs(wide: readonly AnyEvent[], nodes: readonly AnyEvent[]): AnyEvent[] {
-  const merged: AnyEvent[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < wide.length && j < nodes.length) {
-    if (nodes[j]!.ts < wide[i]!.ts) merged.push(nodes[j++]!);
-    else merged.push(wide[i++]!);
-  }
-  while (i < wide.length) merged.push(wide[i++]!);
-  while (j < nodes.length) merged.push(nodes[j++]!);
-  return merged;
-}
-
-async function readSessionWideEvents(
+export function streamSessionEvents(
   client: ClickhouseClient,
   projectId: string,
   sessionId: string,
-): Promise<AnyEvent[]> {
-  const rows = await client.query<{ payload: string }>(
-    `SELECT payload FROM events
-     WHERE project_id = {projectId:String} AND session_id = {sessionId:String}
-     ORDER BY ts ASC`,
-    { projectId, sessionId },
-  );
-  const events: AnyEvent[] = [];
-  for (const row of rows) {
-    const parsed = anyEventSchema.safeParse(JSON.parse(row.payload));
-    if (parsed.success) events.push(parsed.data);
-  }
-  return events;
-}
-
-/**
- * Ordered read of a single session's events for replay/timeline. Returns
- * fully-parsed, schema-validated events in `ts` order, merging the wide `events`
- * table with the dedicated `node_samples` table (ADR 0027 §9). Gated upstream by
- * `ENABLE_RAW_SESSION_RETENTION` (ADR 0003) — this function does not enforce it.
- */
-export async function getSessionEvents(
-  client: ClickhouseClient,
-  projectId: string,
-  sessionId: string,
-): Promise<AnyEvent[]> {
-  const events = await readSessionWideEvents(client, projectId, sessionId);
-  const nodes = await readSessionNodeSamples(client, projectId, sessionId);
-  return nodes.length > 0 ? mergeByTs(events, nodes) : events;
-}
-
-/**
- * Streaming counterpart to {@link getSessionEvents}: yields one validated event
- * at a time in `ts` order (the path behind the collector's NDJSON replay
- * response, ADR 0015). ClickHouse returns the session in one ordered result set;
- * node samples are merged in by `ts` before yielding.
- */
-export async function* streamSessionEvents(
-  client: ClickhouseClient,
-  projectId: string,
-  sessionId: string,
+  pageRows = SESSION_PAGE_ROWS,
 ): AsyncGenerator<AnyEvent> {
-  const wide = await readSessionWideEvents(client, projectId, sessionId);
-  const nodes = await readSessionNodeSamples(client, projectId, sessionId);
-  const ordered = nodes.length > 0 ? mergeByTs(wide, nodes) : wide;
-  for (const event of ordered) yield event;
+  return readSessionPages(sessionPageSource(client, projectId, sessionId), pageRows);
+}
+
+/** {@link streamSessionEvents}, collected into an array. */
+export function getSessionEvents(
+  client: ClickhouseClient,
+  projectId: string,
+  sessionId: string,
+): Promise<AnyEvent[]> {
+  return collectEvents(streamSessionEvents(client, projectId, sessionId));
 }
 
 /**

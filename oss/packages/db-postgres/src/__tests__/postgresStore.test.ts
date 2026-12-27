@@ -12,7 +12,7 @@
  * throwaway schema dropped on teardown.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnyEvent, PanelSpecV1, SceneProxy } from "@uptimizr/schema";
 // The aggregation module specifically, not the package barrel: the barrel also
 // re-exports pure helpers whose names begin with `build` but which emit no
@@ -223,6 +223,61 @@ describe.skipIf(!available)("postgres store", () => {
     ]);
   });
 
+  it("tells a second starting instance that it waits for the first", async () => {
+    const log: string[] = [];
+    let second: Promise<void> | undefined;
+    const first: PostgresClient = {
+      ...pg,
+      transaction: (fn) =>
+        pg.transaction(async (tx) => {
+          const result = await fn(tx);
+          // Start the second one while the first still holds the lock, until it says so.
+          second ??= migratePostgres(pg, SETTINGS, { onProgress: (line) => void log.push(line) });
+          await vi.waitFor(() => expect(log).not.toEqual([]), { timeout: 5000 });
+          return result;
+        }),
+    };
+    await migratePostgres(first, SETTINGS);
+    await second;
+    expect(log[0]).toContain("Waiting for another instance");
+  });
+
+  it("lets a running collector work while the index on node samples is built (#407)", async () => {
+    const { key } = await createApiKey(pg, (await createProject(pg, "Demo")).id);
+    await pg.command("DROP INDEX node_samples_session_ts_idx");
+
+    // What another collector does, giving up when a table is locked.
+    const other = <T>(work: (client: PostgresClient) => Promise<T>) =>
+      pg.transaction(async (tx) => {
+        await tx.command("SET LOCAL lock_timeout = '2s'");
+        return work({ ...pg, ...tx, transaction: (fn) => fn(tx) });
+      });
+    let checked = false;
+    // The locks of the build are held until its transaction ends, so this is the state during it.
+    const migrating: PostgresClient = {
+      ...pg,
+      transaction: (fn) =>
+        pg.transaction(async (tx) => {
+          // As if it were set on the role. The build must not be cancelled by it.
+          await tx.command("SET LOCAL statement_timeout = '100ms'");
+          return fn({
+            ...tx,
+            command: async (sql) => {
+              await tx.command(sql);
+              if (!/CREATE INDEX[^;]*node_samples_session_ts_idx/.test(sql)) return;
+              await tx.command("SELECT pg_sleep(0.3)");
+              expect(await other((client) => resolveApiKey(client, key))).not.toBeNull();
+              await other((client) => insertEvents(client, [ev("frame_perf", T0, { fps: 60 })]));
+              await other((client) => client.query("SELECT * FROM perf_daily"));
+              checked = true;
+            },
+          });
+        }),
+    };
+    await migratePostgres(migrating, SETTINGS);
+    expect(checked).toBe(true);
+  });
+
   it("issues and resolves API keys (hashed, never plaintext)", async () => {
     const project = await createProject(pg, "Demo");
     expect(project.orgId).toBeNull();
@@ -409,6 +464,49 @@ describe.skipIf(!available)("postgres store", () => {
     expect(sessions.map((s) => s.session_id).sort()).toEqual(["s1", "s2"]);
     expect(typeof sessions[0]?.events).toBe("number");
   });
+
+  it(
+    "pages a session without losing or repeating events that share a timestamp (#407)",
+    { timeout: 30_000 },
+    async () => {
+      const base = T0 + 123;
+      const wide = Array.from({ length: 30 }, (_, i) =>
+        ev("frame_perf", base + Math.floor(i / 7) * 10, { fps: i }),
+      );
+      const nodes = Array.from({ length: 20 }, (_, i) =>
+        ev("node_transform", base + Math.floor(i / 3) * 10, {
+          nodeId: `n${i}`,
+          position: [i, 0, 0],
+          rotation: [0, 0, 0, 1],
+        }),
+      );
+      await insertEvents(pg, [
+        ...wide,
+        ...nodes,
+        ev("frame_perf", base, { sessionId: "s2", fps: 99 }),
+      ]);
+
+      const summary = (events: readonly AnyEvent[]) => events.map((e) => [e.ts, e.type]);
+      const whole = await getSessionEvents(pg, PID, "s1");
+      expect(whole).toHaveLength(50);
+      expect(whole.map((e) => e.ts)).toEqual(whole.map((e) => e.ts).sort((a, b) => a - b));
+      // The rows end on 7 timestamps. Each page takes two queries, after one for its bounds.
+      for (const [pageRows, pages] of [
+        [1, 8],
+        [3, 7],
+        [10, 6],
+        [50, 2],
+      ] as const) {
+        const query = vi.spyOn(pg, "query");
+        const paged: AnyEvent[] = [];
+        for await (const event of streamSessionEvents(pg, PID, "s1", pageRows)) paged.push(event);
+        expect(query).toHaveBeenCalledTimes(1 + 2 * pages);
+        query.mockRestore();
+        expect(summary(paged)).toEqual(summary(whole));
+        expect(new Set(paged.map((e) => JSON.stringify(e))).size).toBe(50);
+      }
+    },
+  );
 
   it("returns a replay-complete session timeline (read + stream) with exact payloads", async () => {
     await insertEvents(pg, PARITY_EVENTS);

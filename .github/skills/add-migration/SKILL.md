@@ -82,11 +82,13 @@ before the template literal, matching the surrounding entries.
   indexes after, each as its own migration entry. Best avoid that on these three tables: migrations
   run on every boot, so the index is rebuilt every time, which took 0.3 to 1 s per million `events`
   rows. Leaving the old rows in place, or filtering them on read, costs nothing at boot.
-- **Postgres:** the same guards. The whole run is one transaction behind an advisory lock, so
-  several collector instances can boot at once.
+- **Postgres:** the same guards. The run is one transaction behind an advisory lock, so several
+  collector instances can boot at once. Its locks are held until it ends, so give an index on a table
+  that can be large a `slowIndex` name: it is then built in its own transaction. The same goes for SQL
+  Server.
 - **SQL Server:** `IF OBJECT_ID` (tables), `IF NOT EXISTS` over `sys.indexes`, `IF COL_LENGTH`
   (columns), `CREATE OR ALTER` (views and functions). Vectors are JSON arrays in `nvarchar`, not an
-  array type. The run is one transaction behind an application lock.
+  array type. The run is one transaction behind an application lock, apart from `slowIndex` entries.
 - **ClickHouse:** `IF NOT EXISTS`. `events` is an append-only `MergeTree`; metadata tables are
   `ReplacingMergeTree`, deduped on read with `FINAL`. Daily rollups are plain views, not
   materialized views.
