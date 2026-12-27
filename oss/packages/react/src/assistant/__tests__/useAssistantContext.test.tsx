@@ -459,6 +459,16 @@ describe("useAssistant — project context", () => {
       expect(systems[0]).not.toContain("scene-of-a");
     });
 
+    it("tells projects apart by URL when a proxy adds the API key", async () => {
+      const read = vi.fn(() => new Promise<unknown>(() => {}));
+      read.mockResolvedValueOnce(documentOf("a"));
+      vi.spyOn(CollectorApi.prototype, "read").mockImplementation(read);
+      const { result, rerender } = hook(new CollectorApi("http://proxy/a", "", "assistant"));
+      await waitFor(() => expect(result.current.projectContext).toEqual(documentOf("a")));
+      rerender({ api: new CollectorApi("http://proxy/b", "", "assistant") });
+      expect(result.current.projectContext).toBeNull();
+    });
+
     it("does the same for a host that passes collectorUrl and apiKey", async () => {
       const read = vi
         .spyOn(CollectorApi.prototype, "read")

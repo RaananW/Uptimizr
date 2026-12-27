@@ -392,7 +392,10 @@ async function timesOut(work: Promise<void>, ms: number, signal: AbortSignal): P
  */
 function connectionOf(api: CollectorApi): string | null {
   const [baseUrl, apiKey] = [api["baseUrl"], api["apiKey"]];
-  return baseUrl && apiKey ? JSON.stringify([baseUrl, apiKey]) : null;
+  // An empty key counts: a proxy that adds the key may have one URL per project.
+  return typeof baseUrl === "string" && typeof apiKey === "string"
+    ? JSON.stringify([baseUrl, apiKey])
+    : null;
 }
 
 /** Whether two clients are known to read from the same collector and project. */
@@ -838,7 +841,9 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
         setError(err instanceof Error ? err : new Error(String(err)));
         setStatus("error");
       } finally {
-        if (isLatestTurn()) {
+        // Not while a later turn is running, whose progress this would clear. One that
+        // was sent later may also have finished first; then nothing is running.
+        if (isLatestTurn() || abortRef.current === null) {
           setInitProgress(null);
           // Batched with the `setMessages` above on success, so the streamed
           // bubble and the final assistant turn never render together.
