@@ -91,6 +91,7 @@ import {
 } from "@uptimizr/schema";
 import { DEMO_PROJECT_ID } from "./constants.js";
 import { DemoMetadataLimitError, type WasmDb } from "./db.js";
+import { readProjectContext } from "./projectContext.js";
 
 /** A minimal HTTP request as forwarded from the service worker. */
 export interface DemoRequest {
@@ -346,6 +347,8 @@ export const DEMO_SPECIAL_GET_ROUTES = [
   // — there is no key whose activity could be attributed.
   "/api/v1/whoami",
   "/api/v1/audit",
+  // Project context document (ADR 0051 §5), assembled in `projectContext.ts`.
+  "/api/v1/context",
   "/api/v1/sessions/:sessionId/trajectory",
   "/api/v1/sessions/:id/events",
   "/api/v1/sessions/:id/meta",
@@ -463,6 +466,10 @@ export const READ_ROUTES: Record<string, BuilderRoute> = {
   "/api/v1/paths": (pid, o) => buildAggregateTrajectories(pid, o, duckdbDialect),
   "/api/v1/scene-retention": (pid, o) => buildSceneRetention(pid, o, duckdbDialect),
 };
+
+/** Whether the demo answers a collector read route, given in its `:param` form. */
+const servesRoute = (path: string): boolean =>
+  path in READ_ROUTES || (DEMO_SPECIAL_GET_ROUTES as readonly string[]).includes(path);
 
 /**
  * Parse the optional `bands` query param (ascending positive ms boundaries) for
@@ -618,6 +625,11 @@ export async function handleRequest(db: WasmDb, req: DemoRequest): Promise<DemoR
     });
   }
   if (req.method === "GET" && path === "/api/v1/audit") return ok([]);
+
+  // Project context (ADR 0051 §5): the names an agent reads before it asks anything.
+  if (req.method === "GET" && path === "/api/v1/context") {
+    return ok(await readProjectContext(db, servesRoute));
+  }
 
   // Conditional subscriptions (#311, ADR 0051 §6). The demo runs entirely in the
   // browser with no scheduler, no timers and no way to make an outbound request,

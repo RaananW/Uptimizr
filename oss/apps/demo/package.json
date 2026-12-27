@@ -21,6 +21,7 @@
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "@uptimizr/db": "workspace:*",
+    "@uptimizr/metrics": "workspace:*",
     "@uptimizr/schema": "workspace:*",
     "@vercel/analytics": "^2.0.1",
     "react": "19.3.1",

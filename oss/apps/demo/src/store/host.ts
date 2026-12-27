@@ -1,5 +1,6 @@
 import { handleRequest, type DemoRequest, type DemoResponse } from "./collectorStore.js";
 import { WasmDb } from "./db.js";
+import { forgetProjectContext } from "./projectContext.js";
 
 /**
  * The page-side "store host". DuckDB-Wasm runs here (in the top demo page, which
@@ -64,6 +65,7 @@ export function startHost(): void {
 export async function resetData(): Promise<void> {
   const db = await ensureDb();
   await db.reset();
+  forgetProjectContext(db);
 }
 
 /** Proactively tear down the database + worker (last-tab teardown / leaving the demo). */

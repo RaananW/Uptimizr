@@ -14,16 +14,18 @@ import { DEMO_SPECIAL_GET_ROUTES, READ_ROUTES } from "./collectorStore.js";
  * diffs the demo's coverage against the collector's GET routes so any new — or
  * removed — read endpoint fails CI until the demo is updated to match.
  *
- * The collector's `query.ts` is the source of truth: we read it as text (a sibling
- * file in the monorepo, not a package dependency, so the backend-less demo keeps
- * its clean dep graph) and extract every `r.get("/api/v1/…")` registration.
+ * The collector's `query.ts`, plus `context.ts` for the project context document, is
+ * the source of truth: we read both as text (sibling files in the monorepo, not a
+ * package dependency, so the backend-less demo keeps its clean dep graph) and extract
+ * every `r.get("/api/v1/…")` registration.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const QUERY_ROUTES_SRC = resolve(here, "../../../collector-server/src/routes/query.ts");
+const COLLECTOR_ROUTES = resolve(here, "../../../collector-server/src/routes");
+const ROUTE_SOURCES = ["query.ts", "context.ts"].map((file) => resolve(COLLECTOR_ROUTES, file));
 
-/** Every `*.get("/api/v1/…")` route path registered in the collector's query API. */
+/** Every `*.get("/api/v1/…")` route path registered in the collector's read API. */
 function collectorGetRoutes(): Set<string> {
-  const src = readFileSync(QUERY_ROUTES_SRC, "utf8");
+  const src = ROUTE_SOURCES.map((file) => readFileSync(file, "utf8")).join("\n");
   const re = /\.get\(\s*["'`](\/api\/v1\/[^"'`]+)["'`]/g;
   const routes = new Set<string>();
   for (const match of src.matchAll(re)) routes.add(match[1]!);
@@ -33,7 +35,7 @@ function collectorGetRoutes(): Set<string> {
 /** Routes the demo serves: builder table + the hand-rolled session/scene handlers. */
 const demoCovered = new Set<string>([...Object.keys(READ_ROUTES), ...DEMO_SPECIAL_GET_ROUTES]);
 
-describe("demo collector route parity (vs collector-server query.ts)", () => {
+describe("demo collector route parity (vs collector-server routes)", () => {
   const collector = collectorGetRoutes();
 
   it("parses a sane number of collector read routes (guards the extractor)", () => {

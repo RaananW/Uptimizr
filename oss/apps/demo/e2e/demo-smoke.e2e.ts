@@ -75,6 +75,21 @@ async function stored(page: Page, sessionId: string): Promise<StoredEvent[]> {
   );
 }
 
+/** The project context the demo's assistant reads (ADR 0051 §5). */
+async function projectContext(
+  page: Page,
+): Promise<{ scenes: { id: string; proxy: boolean }[]; meshes: string[] }> {
+  return playgroundFrame(page).evaluate(async (key) => {
+    const res = await fetch("/api/v1/context", { headers: { "x-api-key": key } });
+    if (!res.ok) throw new Error(`context answered ${res.status}`);
+    const document = (await res.json()) as {
+      scenes: { id: string; proxy: boolean }[];
+      vocabulary: { meshes: { top: string[] } };
+    };
+    return { scenes: document.scenes, meshes: document.vocabulary.meshes.top };
+  }, DEMO_KEY);
+}
+
 const clicksIn = (events: StoredEvent[]): number =>
   events.filter((e) => e.type === "pointer_click").length;
 
@@ -167,6 +182,12 @@ for (const engine of ["three", "babylon"] as const) {
       await page.waitForTimeout(220);
     }
     await expectStoredClicks(page, sessionId, 6);
+
+    // The assistant learns the scene and the clicked mesh from the context document.
+    const context = await projectContext(page);
+    expect(context.scenes).toContainEqual(expect.objectContaining({ id: "lobby" }));
+    expect(context.meshes.length).toBeGreaterThan(0);
+
     await expectSessionViewFollows(page, sessionId, box, 7);
   });
 }
