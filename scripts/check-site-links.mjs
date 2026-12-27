@@ -10,7 +10,7 @@
  *
  * Run `pnpm build` (or build both sites) first, then `pnpm site:links:check`.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -42,9 +42,43 @@ const OPENING_TAG = /<([a-z][\w:-]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/iy;
 /** Where the text of a `<script>` or `<style>` ends: its closing tag, or the end of the page. */
 function endOfRawText(html, tag, from) {
   for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 2)) {
-    if (html.slice(at + 2, at + 2 + tag.length).toLowerCase() === tag) return at;
+    const nameEnd = at + 2 + tag.length;
+    // `</scripty>` doesn't close a script.
+    if (html.slice(at + 2, nameEnd).toLowerCase() === tag && /[\s/>]/.test(html[nameEnd] ?? "")) {
+      return at;
+    }
   }
   return html.length;
+}
+
+/** Where the comment starting at `at` ends, or -1 when it is never closed. */
+function endOfComment(html, at) {
+  // `<!-->` and `<!--->` are complete comments, so the dashes may overlap the start.
+  const plain = html.indexOf("-->", at + 2);
+  const bang = html.indexOf("--!>", at + 4);
+  if (bang !== -1 && (plain === -1 || bang < plain)) return bang + 4;
+  return plain === -1 ? -1 : plain + 3;
+}
+
+/**
+ * The URLs of a `srcset`, read as a browser does: a URL runs to the next whitespace, so
+ * it may contain commas, and its descriptor runs to the next comma.
+ */
+function srcsetUrls(srcset) {
+  const urls = [];
+  let rest = srcset;
+  while ((rest = rest.replace(/^[\s,]+/, "")) !== "") {
+    let [url] = /^\S+/.exec(rest);
+    rest = rest.slice(url.length);
+    if (url.endsWith(",")) {
+      while (url.endsWith(",")) url = url.slice(0, -1);
+    } else {
+      const comma = rest.indexOf(",");
+      rest = comma === -1 ? "" : rest.slice(comma + 1);
+    }
+    urls.push(url);
+  }
+  return urls;
 }
 
 /**
@@ -54,9 +88,8 @@ function endOfRawText(html, tag, from) {
 function* openingTags(html) {
   for (let at = html.indexOf("<"); at !== -1; at = html.indexOf("<", at)) {
     if (html.startsWith("<!--", at)) {
-      const end = html.indexOf("-->", at + 2);
-      if (end === -1) return;
-      at = end + 3;
+      at = endOfComment(html, at);
+      if (at === -1) return;
       continue;
     }
     OPENING_TAG.lastIndex = at;
@@ -87,10 +120,7 @@ export function parsePage(html) {
     // doesn't exist.
     if (attrs.rel === "canonical") continue;
     for (const name of ["href", "src", "poster"]) if (attrs[name]) links.push(attrs[name]);
-    for (const candidate of attrs.srcset?.split(/,\s+/) ?? []) {
-      const [url] = candidate.trim().split(/\s+/);
-      if (url) links.push(url);
-    }
+    links.push(...srcsetUrls(attrs.srcset ?? ""));
     // Social-card images are absolute URLs in <meta content>.
     if (/^(og|twitter):image$/.test(attrs.property ?? attrs.name ?? "") && attrs.content) {
       links.push(attrs.content);
@@ -123,6 +153,8 @@ function urlPathOf(site, file) {
 export function checkSites(sites) {
   // The most specific mount wins: `/docs/x` belongs to the docs, not the root site.
   const mounts = [...sites].sort((a, b) => b.base.length - a.base.length);
+  const mountOf = (pathname) =>
+    mounts.find((s) => pathname === s.base || pathname.startsWith(`${s.base}/`));
   const parsed = new Map();
   const pageAt = (file) => {
     if (!parsed.has(file)) parsed.set(file, parsePage(readFileSync(file, "utf8")));
@@ -130,7 +162,7 @@ export function checkSites(sites) {
   };
 
   const fileFor = (pathname) => {
-    const site = mounts.find((s) => pathname === s.base || pathname.startsWith(`${s.base}/`));
+    const site = mountOf(pathname);
     if (!site) return null;
     const path = join(site.dir, decodePercent(pathname.slice(site.base.length)));
     return (
@@ -146,8 +178,11 @@ export function checkSites(sites) {
   for (const site of sites) {
     for (const file of walk(site.dir)) {
       if (extname(file) !== ".html") continue;
-      pages += 1;
       const page = urlPathOf(site, file);
+      // `pnpm build:site` leaves a copy of the docs in the web build. The docs build itself
+      // is what gets checked; the copy may be from an older one.
+      if (mountOf(page) !== site) continue;
+      pages += 1;
       for (const link of new Set(pageAt(file).links)) {
         if (!URL.canParse(link, BASE + page)) {
           problems.push({ page, link, reason: "not a valid URL" });
@@ -161,7 +196,8 @@ export function checkSites(sites) {
           problems.push({ page, link, reason: "no such page or file" });
           continue;
         }
-        const fragment = decodePercent(url.hash.slice(1));
+        // `:~:` starts a text fragment, which names words on the page and not an element.
+        const fragment = decodePercent(url.hash.slice(1).split(":~:")[0]);
         // `#` and `#top` scroll to the top of any page.
         if (fragment === "" || fragment === "top" || extname(target) !== ".html") continue;
         if (!pageAt(target).ids.has(fragment)) {
@@ -195,4 +231,8 @@ function main() {
   console.log(`${links} internal links in ${pages} pages, none broken.`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+// Node reports the script's real path, but `argv` has it as typed, perhaps through a link.
+const invoked = process.argv[1];
+if (invoked && existsSync(invoked) && realpathSync(invoked) === fileURLToPath(import.meta.url)) {
+  main();
+}

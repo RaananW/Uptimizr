@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { checkSites, parsePage } from "./check-site-links.mjs";
 
 let root;
@@ -100,4 +102,75 @@ test("a broken link in a comment or script doesn't fail the check", () => {
     "web/index.html": `<!-- <a href="/gone"> --><script>const s = '<a href="#gone">';</script>`,
   });
   assert.deepEqual(problems, []);
+});
+
+test("checks every kind of link, on both of the site's hosts", () => {
+  const problems = check({
+    "web/index.html": `<img srcset="/ok.png 1x, /srcset.png 2x"><video poster="/poster.png"></video>
+      <meta property="og:image" content="https://www.uptimizr.com/og.png">
+      <meta name="twitter:image" content="https://www.uptimizr.com/twitter.png">
+      <a href="https://uptimizr.com/apex/">a</a><a href="https://www.uptimizr.com/www/">b</a>
+      <a href="https://[">c</a>`,
+    "web/ok.png": "",
+  });
+  assert.deepEqual(
+    problems.map(({ link, reason }) => [link, reason]),
+    [
+      ["/srcset.png", "no such page or file"],
+      ["/poster.png", "no such page or file"],
+      ["https://www.uptimizr.com/og.png", "no such page or file"],
+      ["https://www.uptimizr.com/twitter.png", "no such page or file"],
+      ["https://uptimizr.com/apex/", "no such page or file"],
+      ["https://www.uptimizr.com/www/", "no such page or file"],
+      ["https://[", "not a valid URL"],
+    ],
+  );
+});
+
+test("reads the end of a comment, a script and a srcset candidate as a browser does", () => {
+  const { links } = parsePage(`<!-- <a href="/no"> --!><a href="/1">a</a>
+    <!--!> <a href="/no"> --><a href="/2">b</a><!---><a href="/3">c</a>
+    <script>"</scripty>"; "<a href='/no'>"</script
+    ><a href="/4">d</a><style></styles><a href="/no"></style/><a href="/5">e</a>
+    <img srcset="/6.png 1x,/7.png 2x"><img srcset=" /8.png?w=1,h=2 100w , /9.png, /10.png">`);
+  assert.deepEqual(links, [
+    ...["/1", "/2", "/3", "/4", "/5", "/6.png", "/7.png"],
+    ...["/8.png?w=1,h=2", "/9.png", "/10.png"],
+  ]);
+});
+
+test("checks the id before a text fragment, and nothing without one", () => {
+  const problems = check({
+    "web/index.html": `<h2 id="a">A</h2><a href="#:~:text=words">x</a><a href="#a:~:text=words">y</a>
+      <a href="/docs/#gone:~:text=words">z</a>`,
+    "docs/index.html": "",
+  });
+  assert.deepEqual(
+    problems.map(({ reason }) => reason),
+    ['no element with id "gone"'],
+  );
+});
+
+test("skips a copy of the docs inside the web build", () => {
+  const problems = check({
+    "web/index.html": `<a href="/docs/">docs</a><a href="/docs-about/">about</a>`,
+    "web/docs/index.html": `<a href="/docs/fixed-since/">old</a>`,
+    "web/docs-about/index.html": `<a href="/gone/">x</a>`,
+    "docs/index.html": "",
+  });
+  assert.deepEqual(
+    problems.map(({ page, link }) => [page, link]),
+    [["/docs-about/", "/gone/"]],
+  );
+});
+
+test("runs when it is started through a linked folder", () => {
+  mkdirSync(join(root, "repo/scripts"), { recursive: true });
+  const script = fileURLToPath(new URL("check-site-links.mjs", import.meta.url));
+  copyFileSync(script, join(root, "repo/scripts/check-site-links.mjs"));
+  symlinkSync(join(root, "repo"), join(root, "link"), "junction");
+  const run = spawnSync(process.execPath, [join(root, "link/scripts/check-site-links.mjs")]);
+  // Nothing is built there, which it only finds out by running.
+  assert.equal(run.status, 1);
+  assert.match(run.stderr.toString(), /Not built/);
 });
