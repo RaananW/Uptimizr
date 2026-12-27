@@ -36,3 +36,19 @@ it.each([1, 2])("releases the file when opening connection %i fails", async (fai
   expect(await db.all("SELECT 1 AS n")).toEqual([{ n: 1 }]);
   await db.close();
 });
+
+it("reports the original error when closing fails too, and still closes the rest", async () => {
+  const connect = DuckDBInstance.prototype.connect;
+  vi.spyOn(DuckDBInstance.prototype, "connect")
+    .mockImplementationOnce(function (this: DuckDBInstance) {
+      return connect.call(this);
+    })
+    .mockRejectedValueOnce(new Error("no connection"));
+  vi.spyOn(DuckDBConnection.prototype, "closeSync").mockImplementationOnce(() => {
+    throw new Error("can't close");
+  });
+  const closeInstance = vi.spyOn(DuckDBInstance.prototype, "closeSync");
+
+  await expect(createDuckdbClient(":memory:")).rejects.toThrow("no connection");
+  expect(closeInstance).toHaveBeenCalledTimes(1);
+});

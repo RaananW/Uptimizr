@@ -212,6 +212,7 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
 });
 
 const clickhouse = (url: string) => ({ COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL: url });
+const postgres = (url: string) => ({ COLLECTOR_STORE: "postgres", POSTGRES_URL: url });
 const mssql = (url: string) => ({ COLLECTOR_STORE: "mssql", MSSQL_URL: url });
 
 /** Everything the CLI prints for a setting that holds a password in the wrong place. */
@@ -239,7 +240,17 @@ describe("a malformed store setting", { timeout: 60_000 }, () => {
         ["list-keys", mssql("Server=127.0.0.1,1;Database=d,Password=SECRETPW")],
         ["list-keys", mssql("Server=u:SECRETPW@127.0.0.1;Database=d")],
         ["list-keys", mssql("Server=127.0.0.1 Password=SECRETPW;Database=d")],
+        ["list-keys", mssql("Server=127.0.0.1,1;Database=d;User Id=sa,Password=SECRETPW")],
         ["serve", mssql("Server=127.0.0.1,1;Database=d,Password=SECRETPW")],
+      ],
+    ],
+    [
+      "the Postgres address",
+      "Invalid Postgres address",
+      [
+        ["list-keys", postgres("//u:SECRETPW@127.0.0.1:1/db")],
+        ["list-keys", postgres("postgres://127.0.0.1;user=u;password=SECRETPW")],
+        ["serve", postgres("//u:SECRETPW@127.0.0.1:1/db")],
       ],
     ],
   ] as const)("never prints the password in %s", async (_setting, message, calls) => {

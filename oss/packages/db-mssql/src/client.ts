@@ -20,6 +20,7 @@
  * arrive as numbers.
  */
 
+import { isIP } from "node:net";
 import sql from "mssql";
 import type { MssqlSettings } from "@uptimizr/db";
 
@@ -190,6 +191,21 @@ function makeExecutor(parent: RequestParent): MssqlExecutor {
 }
 
 /**
+ * Refuse a host or login that holds more than its name, as after a wrong separator in the
+ * connection string. The driver's and the server's errors would repeat it, password included.
+ */
+function refuseMalformedConfig({ server = "", user = "" }: sql.config): void {
+  const isIpv6 = isIP(server.replace(/^\[(.*)\]$/, "$1")) === 6;
+  if ((!isIpv6 && /[\s@=:;&/|]/.test(server)) || /(password|pwd)\s*[=:]/i.test(user)) {
+    throw new Error(
+      "Invalid SQL Server host name or login. In the connection string, separate the settings " +
+        "with ;, write a port after a comma (Server=host,1433), and give the login as User Id " +
+        "and Password.",
+    );
+  }
+}
+
+/**
  * Create a pooled SQL Server client from {@link MssqlSettings}. Connections are
  * established lazily on first use; a dropped connection is replaced by the
  * pool. The schema (tables in `dbo`) is created by `migrateMssql` on first
@@ -200,13 +216,7 @@ export function createMssqlClient(
   overrides: MssqlClientOverrides = {},
 ): MssqlClient {
   const config = resolveMssqlConfig(settings, overrides);
-  // The driver's connection error would repeat such a name, password included.
-  if (/[\s@=]/.test(config.server ?? "")) {
-    throw new Error(
-      "Invalid SQL Server host name. Separate the settings in the connection string with ; " +
-        "and give the login as User Id and Password.",
-    );
-  }
+  refuseMalformedConfig(config);
   const pool = new sql.ConnectionPool(config);
   // A connection dropped by the server would otherwise surface as an unhandled
   // 'error' event and crash the process; the pool replaces it lazily.

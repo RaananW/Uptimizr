@@ -206,8 +206,10 @@ export function renderEnv(
   return `${lines.join("\n")}\n`;
 }
 
-/** A host or database name. In a malformed setting it can hold more, such as a password. */
+/** A database or schema name. In a malformed setting it can hold more, such as a password. */
 const plainName = /^[\w.%-]*$/;
+/** The same for a host, which may be an IPv6 address and have a port. */
+const plainHost = /^([\w.%-]*|\[[\da-f:.]+\])(:\d+)?$/i;
 
 /**
  * The URL, if its host can be shown. A password with an unescaped `/`, `?` or `#`
@@ -217,7 +219,7 @@ const plainName = /^[\w.%-]*$/;
 function displayableUrl(value: string, protocols: readonly string[]): URL | null {
   if (!URL.canParse(value)) return null;
   const url = new URL(value);
-  if (!protocols.includes(url.protocol)) return null;
+  if (!protocols.includes(url.protocol) || !plainHost.test(url.host)) return null;
   return `${url.pathname}${url.search}${url.hash}`.includes("@") ? null : url;
 }
 
@@ -232,9 +234,10 @@ export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
     case "duckdb":
       return `duckdb (${resolve(settings.duckdb.path)})`;
     case "postgres": {
+      const { schema } = settings.postgres;
       const url = displayableUrl(settings.postgres.url, ["postgres:", "postgresql:"]);
-      return url && plainName.test(url.pathname.slice(1))
-        ? `postgres (${url.host}${url.pathname}, schema ${settings.postgres.schema})`
+      return url && plainName.test(url.pathname.slice(1)) && plainName.test(schema)
+        ? `postgres (${url.host}${url.pathname}, schema ${schema})`
         : kind;
     }
     case "mssql": {
@@ -245,7 +248,8 @@ export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
     }
     case "clickhouse": {
       const url = displayableUrl(settings.clickhouse.url, ["http:", "https:"]);
-      return url ? `clickhouse (${url.host}/${settings.clickhouse.database})` : kind;
+      const { database } = settings.clickhouse;
+      return url && plainName.test(database) ? `clickhouse (${url.host}/${database})` : kind;
     }
   }
 }

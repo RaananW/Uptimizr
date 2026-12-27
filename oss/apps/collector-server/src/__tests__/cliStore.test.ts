@@ -76,6 +76,9 @@ describe("describeCliStore", () => {
     "localhost:5432:db:u:SECRETPW",
     "postgres://u:x@host/db&password=SECRETPW",
     "postgres://u:x@host/db;password=SECRETPW",
+    "//u:SECRETPW@host:5432/db",
+    "postgres://127.0.0.1;user=u;password=SECRETPW",
+    "postgres://u:x@host&password=SECRETPW/db",
   ])("prints only the kind for the malformed Postgres URL %s", (url) => {
     expect(describeCliStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL: url })).toBe("postgres");
   });
@@ -87,6 +90,27 @@ describe("describeCliStore", () => {
     "Server=u:SECRETPW@host;Database=d",
   ])("prints only the kind for the malformed SQL Server string %s", (url) => {
     expect(describeCliStore({ COLLECTOR_STORE: "mssql", MSSQL_URL: url })).toBe("mssql");
+  });
+
+  it("prints only the kind when a schema or another setting isn't a plain name", () => {
+    const described = [
+      { COLLECTOR_STORE: "postgres", POSTGRES_SCHEMA: "public;password=SECRETPW" },
+      { COLLECTOR_STORE: "clickhouse", CLICKHOUSE_DATABASE: "stats;password=SECRETPW" },
+      { COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL: "http://host;password=SECRETPW" },
+    ].map((env) => describeCliStore(env));
+    expect(described).toEqual(["postgres", "clickhouse", "clickhouse"]);
+  });
+
+  it("shows an IPv6 address", () => {
+    expect(
+      describeCliStore({
+        COLLECTOR_STORE: "postgres",
+        POSTGRES_URL: "postgres://u:p@[::1]:5432/db",
+      }),
+    ).toBe("postgres ([::1]:5432/db, schema public)");
+    expect(
+      describeCliStore({ COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL: "http://[::1]:8123" }),
+    ).toBe("clickhouse ([::1]:8123/uptimizr)");
   });
 });
 

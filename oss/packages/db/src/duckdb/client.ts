@@ -108,8 +108,13 @@ async function openConnections(instance: DuckDBInstance) {
     const readConnection = await instance.connect();
     return { connection, readConnection };
   } catch (error) {
-    for (const connection of opened) connection.closeSync();
-    instance.closeSync();
+    for (const resource of [...opened, instance]) {
+      try {
+        resource.closeSync();
+      } catch {
+        // The error that made opening fail says more, and the rest still has to be closed.
+      }
+    }
     throw error;
   }
 }

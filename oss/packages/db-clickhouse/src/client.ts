@@ -55,6 +55,8 @@ export interface ClickhouseClient {
 export function createClickhouseClient(settings: ClickhouseSettings): ClickhouseClient {
   let client: ClickHouseClient;
   try {
+    // A failed lookup would repeat such a host, and with it settings that belong elsewhere.
+    if (/[=;&]/.test(new URL(settings.url).host)) throw new Error("Invalid host");
     client = createClient({
       url: settings.url,
       username: settings.username,
@@ -75,8 +77,9 @@ export function createClickhouseClient(settings: ClickhouseSettings): Clickhouse
   } catch {
     // The original error repeats the URL, password included, and errors end up in logs.
     throw new Error(
-      "The ClickHouse settings are not valid. The URL must start with http:// or https://, " +
-        "and special characters in its password, such as / ? # and \\, must be percent-encoded.",
+      "The ClickHouse settings are not valid. The URL must start with http:// or https://. " +
+        "Check its host and port, and that the client knows every parameter after the ?. Special " +
+        "characters in its password, such as / ? # % and \\, must be percent-encoded.",
     );
   }
 
