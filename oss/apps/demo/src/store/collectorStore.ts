@@ -90,8 +90,8 @@ import {
   type AnyEvent,
 } from "@uptimizr/schema";
 import { DEMO_PROJECT_ID } from "./constants.js";
+import { readProjectContext } from "./contextCache.js";
 import { DemoMetadataLimitError, type WasmDb } from "./db.js";
-import { readProjectContext } from "./projectContext.js";
 
 /** A minimal HTTP request as forwarded from the service worker. */
 export interface DemoRequest {

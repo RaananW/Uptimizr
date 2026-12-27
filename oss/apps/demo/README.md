@@ -39,7 +39,7 @@ demo.uptimizr.com  (one origin)
 The project context document (`GET /api/v1/context`), which gives the dashboard's assistant the
 real scene, mesh and event names, is assembled in
 [src/store/projectContext.ts](src/store/projectContext.ts). It mirrors the collector's
-`routes/context.ts`, and its test checks the result against the collector's response schema.
+`routes/context.ts`, and its test compares the two over the same data.
 
 The only other demo-specific logic is the Wasm execution layer, the Arrow→rows adapter
 ([src/store/arrow.ts](src/store/arrow.ts)), and a single-tenant fold that normalizes every collected

@@ -24,16 +24,10 @@ import type { WasmDb } from "./db.js";
  * names instead of guessing them.
  *
  * A mirror of the collector's `buildContext` (`collector-server/src/routes/context.ts`),
- * which is private to that app, over the same query builders. The windows, caps and
- * shape must match it; `projectContext.test.ts` checks the shape against the
- * collector's own response schema.
+ * which is private to that app, over the same query builders. The two must agree:
+ * `projectContext.test.ts` compares this document with the collector's own over the
+ * same data. `contextCache.ts` is the way in; it loads this module on demand.
  */
-
-/**
- * How long a built document is reused, as on the collector. The assistant depends on
- * it: a repeated read has to return the same document for its fetch to settle.
- */
-const CACHE_TTL_MS = 30_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The window the scenes, vocabulary and channels are computed over. */
@@ -60,28 +54,6 @@ function toEpochMs(value: string | null): number | null {
   if (value == null) return null;
   const parsed = Date.parse(`${value.replace(" ", "T")}Z`);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-type ProjectContext = Awaited<ReturnType<typeof buildProjectContext>>;
-
-const cache = new WeakMap<ContextStore, { expiresAt: number; document: ProjectContext }>();
-
-/** {@link buildProjectContext}, reusing a recent document of the same store. */
-export async function readProjectContext(
-  db: ContextStore,
-  servesRoute: (path: string) => boolean,
-  now: number = Date.now(),
-): Promise<ProjectContext> {
-  const cached = cache.get(db);
-  if (cached && cached.expiresAt > now) return cached.document;
-  const document = await buildProjectContext(db, servesRoute, now);
-  cache.set(db, { expiresAt: now + CACHE_TTL_MS, document });
-  return document;
-}
-
-/** Forget the store's document, for when its data has been cleared. */
-export function forgetProjectContext(db: ContextStore): void {
-  cache.delete(db);
 }
 
 /**
@@ -199,14 +171,10 @@ export async function buildProjectContext(
     },
     metrics: {
       available: served.map((metric) => metric.id),
-      // Every channel the metric reads was silent, so it is empty by configuration.
-      disabledByCapture: served
-        .filter(
-          (metric) =>
-            metric.sourceChannels.length > 0 &&
-            !metric.sourceChannels.some((type) => channels[type]?.seen),
-        )
-        .map((metric) => metric.id),
+      // Unlike the collector, never "disabled". An agent is told that a metric listed
+      // here has its channel off and will return empty. A real project's silent channel
+      // probably is off, but the demo's visitor just hasn't used it yet.
+      disabledByCapture: [] as string[],
     },
     window,
     generatedAt: now,

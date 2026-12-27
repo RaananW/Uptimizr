@@ -276,7 +276,8 @@ The [live demo](https://demo.uptimizr.com) embeds this same dashboard build, and
 reads are served entirely in the browser by a service worker backed by DuckDB-Wasm (no server, no
 account). The assistant works there too: connect your own provider and key, and the tool calls read
 from the in-browser store. It also gets the project context block described below, built from what
-you have done in the demo's scene so far. It is the one part of the demo that sends anything out — when you use it,
+you had done in the demo's scene when you opened the assistant. Close and reopen it to pick up
+scenes and meshes you visited since. It is the one part of the demo that sends anything out — when you use it,
 your questions and the aggregated results it reads go to the provider you connected, and your key
 stays in the tab. A visitor who never opens the assistant sends nothing.
 
