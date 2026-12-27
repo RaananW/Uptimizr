@@ -90,11 +90,17 @@ describe("panel limits stay within what the collector accepts", () => {
     }
   });
 
-  it("sees the limits the panels send", async () => {
+  // Collectors released before the trend route's cap rose to 2000 refuse more than 1000.
+  it("keeps the leaderboard within what older collectors accept", async () => {
     const leaderboard = panels.find((panel) => panel.id === "mesh-leaderboard")!;
-    const limited = (await requestsOf(leaderboard))
-      .filter((url) => url.searchParams.has("limit"))
-      .map((url) => url.pathname);
-    expect(new Set(limited)).toEqual(new Set(["/api/v1/meshes/sources", "/api/v1/meshes/trend"]));
+    const urls = await requestsOf(leaderboard);
+    for (const path of ["/api/v1/meshes/sources", "/api/v1/meshes/trend"]) {
+      const limits = urls
+        .filter((url) => url.pathname === path)
+        .map((url) => Number(url.searchParams.get("limit")));
+      expect(limits.length, path).toBeGreaterThan(0);
+      expect(Math.min(...limits), `${path} without a limit`).toBeGreaterThan(0);
+      expect(Math.max(...limits), path).toBeLessThanOrEqual(1000);
+    }
   });
 });

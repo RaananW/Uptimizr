@@ -89,10 +89,6 @@ describe("loadMeshTrend", () => {
     expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual([]);
   });
 
-  it("asks for no more rows than collectors before the raised cap accept", () => {
-    expect(TREND_PAGE_ROWS).toBeLessThanOrEqual(1000);
-  });
-
   it("stops reading once the load is aborted", async () => {
     const { api, topMeshesTrend } = collector(grid(150, 24));
     const controller = new AbortController();

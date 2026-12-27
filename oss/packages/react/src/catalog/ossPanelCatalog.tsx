@@ -1041,6 +1041,9 @@ export const reachabilityPanel = definePanel<ReachabilityBin[]>({
   ),
 });
 
+/** (mesh, source) rows the leaderboard reads: the most every collector version accepts. */
+const MESH_SOURCE_ROWS = 1000;
+
 /** Part-popularity leaderboard (#74) data: per-mesh source split + trend buckets. */
 interface MeshLeaderboardData {
   sources: MeshSourceCount[];
@@ -1063,13 +1066,17 @@ export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [sources, trend] = await Promise.all([
-      ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: 1000 }),
+      ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: MESH_SOURCE_ROWS }),
       loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
     ]);
     return { sources, trend };
   },
   render: ({ data }) => (
-    <MeshLeaderboardView sources={data.sources ?? []} trend={data.trend ?? []} />
+    <MeshLeaderboardView
+      sources={data.sources ?? []}
+      trend={data.trend ?? []}
+      incomplete={(data.sources ?? []).length >= MESH_SOURCE_ROWS}
+    />
   ),
 });
 
