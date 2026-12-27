@@ -218,9 +218,10 @@ export interface UseAssistantResult {
   /**
    * The project context document this collector served (ADR 0051 §5), or `null`
    * while it is loading, when the collector is too old to serve
-   * `GET /api/v1/context`, or when the read failed. Exposed so a UI can show what
-   * the assistant knows about the project; the hook injects it into the system
-   * prompt either way.
+   * `GET /api/v1/context`, or when the first read failed. It is read again on every
+   * `send`; if that read fails, the previous document stays. Exposed so a UI can
+   * show what the assistant knows about the project; the hook injects it into the
+   * system prompt either way.
    */
   projectContext: PromptContextDocument | null;
   /** True when a backend and a collector client are both available. */
@@ -349,6 +350,72 @@ export function panelSpecForQuery(
   return panelSpecV1Schema.safeParse(candidate).success ? candidate : null;
 }
 
+/**
+ * The longest a turn waits for the project context to be re-read, in ms. The
+ * collector usually answers from its cache; when it doesn't, the turn starts with
+ * the document we already have and the new one serves the next turn.
+ */
+const CONTEXT_WAIT_MS = 500;
+/**
+ * The same limit while there is no document yet, as when a question is asked right
+ * after opening the panel. Longer, because that turn would have no names at all. It
+ * is spent once: a collector that let it pass gets {@link CONTEXT_WAIT_MS} from then
+ * on, or a request that hangs would hold up every message.
+ */
+const FIRST_CONTEXT_WAIT_MS = 2000;
+
+/**
+ * Resolve once `work` settles, `ms` pass or `signal` aborts, whichever is first.
+ * `true` means the time ran out. `work` must not reject.
+ */
+async function timesOut(work: Promise<void>, ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort = () => {};
+  const limit = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(true), ms);
+    onAbort = () => resolve(false);
+    signal.addEventListener("abort", onAbort);
+  });
+  try {
+    return await Promise.race([work.then(() => false), limit]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
+ * The collector and project a client reads from, or `null` when it doesn't say (a
+ * host's own client). Hosts often build the client inline, so that it is a new object
+ * on every render; its identity alone doesn't tell that apart from another project.
+ */
+function connectionOf(api: CollectorApi): string | null {
+  const [baseUrl, apiKey] = [api["baseUrl"], api["apiKey"]];
+  // An empty key counts: a proxy that adds the key may have one URL per project.
+  return typeof baseUrl === "string" && typeof apiKey === "string"
+    ? JSON.stringify([baseUrl, apiKey])
+    : null;
+}
+
+/** Whether two clients are known to read from the same collector and project. */
+function sameConnection(a: CollectorApi, b: CollectorApi): boolean {
+  if (a === b) return true;
+  const connection = connectionOf(a);
+  return connection != null && connection === connectionOf(b);
+}
+
+/** Whether two clients are known to read from different collectors or projects. */
+function otherConnection(a: CollectorApi, b: CollectorApi): boolean {
+  return connectionOf(a) != null && connectionOf(b) != null && !sameConnection(a, b);
+}
+
+/** A project context document, with the client it was read through. */
+interface LoadedContext {
+  api: CollectorApi;
+  document: PromptContextDocument;
+}
+
 /** True when a provider exposes a GPU-releasing `unload()` (WebLLM does). */
 interface Unloadable {
   unload: () => Promise<void>;
@@ -451,9 +518,14 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
   const [partialText, setPartialText] = useState<string | null>(null);
   // The collector's project context document (ADR 0051 §5, design sketch §E.1):
   // the scene ids, region ids and custom-event names this project really uses.
-  // Fetched once per collector connection; the collector caches it server-side,
-  // so a remount is cheap.
-  const [projectContext, setProjectContext] = useState<PromptContextDocument | null>(null);
+  // Read when the collector connection is made and again before every turn; the
+  // collector caches it server-side, so that is cheap.
+  const [loadedContext, setLoadedContext] = useState<LoadedContext | null>(null);
+  // A document of the previous project is no use to this one, not even until this
+  // one's has been read.
+  const contextFor = (loaded: LoadedContext | null, client: CollectorApi | null) =>
+    loaded && client && !otherConnection(loaded.api, client) ? loaded.document : null;
+  const projectContext = contextFor(loadedContext, api);
 
   // Refs so `send` reads fresh values without being re-created every render.
   const messagesRef = useRef(messages);
@@ -463,10 +535,14 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
   const nowRef = useRef(now);
   nowRef.current = now;
   // Read inside `send` without making the context a dependency of it: a document
-  // that lands mid-conversation reaches the next turn, and a turn already in
-  // flight is not disturbed.
-  const projectContextRef = useRef(projectContext);
-  projectContextRef.current = projectContext;
+  // that lands mid-turn reaches the next turn, and the one in flight is not
+  // disturbed.
+  const loadedContextRef = useRef(loadedContext);
+  loadedContextRef.current = loadedContext;
+  const apiRef = useRef(api);
+  apiRef.current = api;
+  /** The client whose first context read took too long. */
+  const slowContextRef = useRef<CollectorApi | null>(null);
   const onCacheEvictedRef = useRef(onCacheEvicted);
   onCacheEvictedRef.current = onCacheEvicted;
   const providerRef = useRef<{ key: string; provider: LlmProvider } | null>(null);
@@ -482,53 +558,59 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
     };
   }, []);
 
-  // Serialised form of the document currently in state, so an identical refetch
-  // does not produce a new object — see the effect below.
-  const contextJsonRef = useRef<string | null>(null);
+  // Reads of the document are numbered, so one that answers late never replaces
+  // the result of a read started after it.
+  const contextReadsRef = useRef({ started: 0, stored: 0 });
+
+  /**
+   * Read the project context, store it and return it. Never rejects: a collector
+   * that predates `GET /api/v1/context` answers 404, and that just means the
+   * assistant runs with the prompt it has always had. `onFailure` says whether
+   * the document we already have still describes this collector.
+   *
+   * A read that answers after the connection changed is returned to the turn that
+   * asked for it, but not stored: it may describe the previous project.
+   */
+  const refreshContext = useCallback(
+    async (onFailure: "keep" | "clear"): Promise<PromptContextDocument | null> => {
+      const read = ++contextReadsRef.current.started;
+      let document: PromptContextDocument | null = null;
+      try {
+        const body = api ? await api.read("api/v1/context") : null;
+        if (body != null && typeof body === "object") document = body as PromptContextDocument;
+      } catch {
+        if (onFailure === "keep") return null;
+      }
+      if (api !== apiRef.current || read < contextReadsRef.current.stored) return document;
+      contextReadsRef.current.stored = read;
+      const next = api && document ? { api, document } : null;
+      const previous = loadedContextRef.current;
+      const unchanged =
+        next && previous
+          ? !otherConnection(next.api, previous.api) &&
+            JSON.stringify(next.document) === JSON.stringify(previous.document)
+          : next === previous;
+      if (unchanged) return document;
+      loadedContextRef.current = next;
+      setLoadedContext(next);
+      return document;
+    },
+    [api],
+  );
 
   // Fetch the project context whenever the collector connection changes — a new
-  // project, a new key, a new `api`.
+  // project, a new key, a new `api`. A failure clears the document: the one we
+  // have may describe another project. `send` reads it again before every turn.
   //
-  // Two deliberate properties:
-  //
-  // 1. **Failure is silent.** A collector that predates `GET /api/v1/context`
-  //    answers 404. That is not an error the user should see; it just means the
-  //    assistant runs with exactly the prompt it has always had. Both paths are
-  //    tested.
-  // 2. **An identical document does not re-render.** `api` is often built inline
-  //    by the caller (`api={new CollectorApi(url, key)}`), so its identity
-  //    changes on every render; storing a fresh object here would then feed a
-  //    render→effect→setState loop. Comparing the serialised document makes the
-  //    second pass a no-op, which settles it — and the collector caches the
-  //    document server-side, so the extra read is nearly free.
+  // An identical document does not re-render. `api` is often built inline by the
+  // caller (`api={new CollectorApi(url, key)}`), so its identity changes on every
+  // render; storing a fresh object here would then feed a render→effect→setState
+  // loop. Comparing the serialised document makes the second pass a no-op, which
+  // settles it — and the collector caches the document server-side, so the extra
+  // read is nearly free.
   useEffect(() => {
-    if (!api) {
-      contextJsonRef.current = null;
-      setProjectContext(null);
-      return;
-    }
-    let cancelled = false;
-    const settle = (document: PromptContextDocument | null) => {
-      if (cancelled) return;
-      const json = JSON.stringify(document) ?? "null";
-      if (contextJsonRef.current === json) return;
-      contextJsonRef.current = json;
-      setProjectContext(document);
-    };
-    void api
-      .read("api/v1/context")
-      .then((document) => {
-        settle(
-          document != null && typeof document === "object"
-            ? (document as PromptContextDocument)
-            : null,
-        );
-      })
-      .catch(() => settle(null));
-    return () => {
-      cancelled = true;
-    };
-  }, [api]);
+    void refreshContext("clear");
+  }, [refreshContext]);
 
   const setBackend = useCallback(
     (config: AssistantBackendConfig) => {
@@ -618,15 +700,22 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
       // a second system turn is never appended.
       //
       // The project context block (ADR 0051 §5) is re-rendered on every send for
-      // the same reason: a document that arrived after the conversation started
-      // still reaches the model, and the block is `""` — leaving the prompt
-      // byte-identical to before — when there is no context to inject.
-      const contextBlock = renderContextForPrompt(projectContextRef.current, nowRef.current());
-      const outgoing: AgentMessage[] = [
-        ...refreshSystemPrompt(history, systemPrompt, nowRef.current(), contextBlock),
-        userMessage,
-      ];
-      setMessages(outgoing);
+      // the same reason: scenes and meshes recorded since the last turn reach the
+      // model, and the block is `""` — leaving the prompt byte-identical to
+      // before — when there is no context to inject.
+      // It is always the context of the project the turn's tools read, also when the
+      // connection changes before the turn starts.
+      let context = contextFor(loadedContextRef.current, collector);
+      const compose = (): AgentMessage[] => {
+        const contextBlock = renderContextForPrompt(context, nowRef.current());
+        return [
+          ...refreshSystemPrompt(history, systemPrompt, nowRef.current(), contextBlock),
+          userMessage,
+        ];
+      };
+      // Shown at once. The model gets it composed again, below, with the context
+      // re-read for this turn.
+      setMessages(compose());
       setToolActivity([]);
       setLastReads([]);
       setError(null);
@@ -636,6 +725,7 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
 
       const controller = new AbortController();
       abortRef.current = controller;
+      const isLatestTurn = () => abortRef.current === controller;
 
       // Mark the earliest still-running tool with a terminal status. runAgent
       // executes tool calls sequentially, so order is preserved.
@@ -650,7 +740,21 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
         });
 
       try {
-        const provider = await ensureProvider(cfg);
+        const slow = slowContextRef.current;
+        const waitLess = context != null || (slow != null && !otherConnection(slow, collector));
+        const reading = refreshContext("keep").then((document) => {
+          if (document) context = document;
+        });
+        const [provider, timedOut] = await Promise.all([
+          ensureProvider(cfg),
+          timesOut(reading, waitLess ? CONTEXT_WAIT_MS : FIRST_CONTEXT_WAIT_MS, controller.signal),
+        ]);
+        // The read made on connecting may have answered instead.
+        const loaded = loadedContextRef.current;
+        if (!context && loaded && sameConnection(loaded.api, collector)) context = loaded.document;
+        if (timedOut && !context) slowContextRef.current = collector;
+        // Stopped or reset while waiting: send nothing to the provider.
+        controller.signal.throwIfAborted();
         setStatus("thinking");
         setPartialText(null);
 
@@ -698,7 +802,7 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
         const result = await runAgent({
           provider: trackingProvider,
           client: trackingClient,
-          messages: outgoing,
+          messages: compose(),
           // A caller-pinned list wins. Otherwise small local models get the
           // focused core tool subset and hosted/frontier models the full
           // catalog. All three are views of the same tool definitions.
@@ -730,20 +834,25 @@ export function useAssistant(options: UseAssistantOptions = {}): UseAssistantRes
         setStatus("idle");
       } catch (err) {
         if (controller.signal.aborted) {
-          setStatus("idle");
+          // After a reset, the next turn may already be running.
+          if (isLatestTurn()) setStatus("idle");
           return;
         }
         setError(err instanceof Error ? err : new Error(String(err)));
         setStatus("error");
       } finally {
-        setInitProgress(null);
-        // Batched with the `setMessages` above on success, so the streamed
-        // bubble and the final assistant turn never render together.
-        setPartialText(null);
+        // Not while a later turn is running, whose progress this would clear. One that
+        // was sent later may also have finished first; then nothing is running.
+        if (isLatestTurn() || abortRef.current === null) {
+          setInitProgress(null);
+          // Batched with the `setMessages` above on success, so the streamed
+          // bubble and the final assistant turn never render together.
+          setPartialText(null);
+        }
         if (abortRef.current === controller) abortRef.current = null;
       }
     },
-    [api, systemPrompt, maxSteps, pinnedTools, ensureProvider],
+    [api, systemPrompt, maxSteps, pinnedTools, ensureProvider, refreshContext],
   );
 
   /**

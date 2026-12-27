@@ -183,6 +183,55 @@ describe("useAssistant — streaming", () => {
     expect(result.current.partialText).toBeNull();
   });
 
+  describe("with two turns", () => {
+    /** Send twice, calling `between` first, with a provider that answers each on demand. */
+    const sendTwo = async (between: (reset: () => void) => void = () => {}) => {
+      const turns: { push: (delta: string) => void; finish: () => Promise<void> }[] = [];
+      nextProvider = {
+        complete: (request) =>
+          new Promise((resolve) => {
+            turns.push({
+              push: (delta) => act(() => request.onToken?.(delta)),
+              finish: () =>
+                act(async () => {
+                  resolve({ kind: "final", content: "done" });
+                  await new Promise((r) => setTimeout(r, 0));
+                }),
+            });
+          }),
+      };
+      const { result } = renderHook(() => useAssistant({ api: fakeApi(), backend: HOSTED }));
+      const send = (text: string) =>
+        act(async () => {
+          void result.current.send(text);
+          await new Promise((r) => setTimeout(r, 0));
+        });
+      await send("first");
+      act(() => between(result.current.reset));
+      await send("second");
+      expect(turns).toHaveLength(2);
+      return { result, first: turns[0]!, second: turns[1]! };
+    };
+
+    it("clears partial text when the one sent first finishes last", async () => {
+      const { result, first, second } = await sendTwo();
+      await second.finish();
+      first.push("late");
+      expect(result.current.partialText).toBe("late");
+      await first.finish();
+      expect(result.current.partialText).toBeNull();
+    });
+
+    it("keeps the running turn's partial text when a reset one ends", async () => {
+      const { result, first, second } = await sendTwo((reset) => reset());
+      second.push("so far");
+      await first.finish();
+      expect(result.current.partialText).toBe("so far");
+      await second.finish();
+      expect(result.current.partialText).toBeNull();
+    });
+  });
+
   it("clears partial text on reset (and on cancel)", async () => {
     const stream = controlledProvider();
     nextProvider = stream.provider;
