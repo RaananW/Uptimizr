@@ -365,8 +365,11 @@ collector; see
 A flush sends the queue as one or more batches, one at a time and in order. Each
 batch holds at most 1,000 events (`LIMITS.maxBatchEvents`) and about 60 KB of
 JSON, so it fits under the browser's `sendBeacon` quota (64 KiB in Chromium). With
-`offload: "worker"` the worker posts with `fetch`, which has no such quota, so only
-the event cap applies there. A custom `transport` receives the same bounded batches;
+`offload: "worker"` the worker posts with `fetch`, which has no such quota, so it
+sends up to about 900 KB of JSON per request, under the collector's default 1 MiB body
+limit (`COLLECTOR_BODY_LIMIT`). It splits a larger batch itself, off the main thread,
+and posts the parts in order. If a part fails, only that part and what follows it are
+retried; the parts already accepted are not sent again. A custom `transport` receives the same bounded batches;
 its `send(batch, options)` gets `options.unload === true` on the page-exit flush.
 
 When `sendBeacon` refuses a batch outside the page-exit flush (beacons still in flight

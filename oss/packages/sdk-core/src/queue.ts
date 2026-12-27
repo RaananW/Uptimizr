@@ -1,5 +1,7 @@
 import type { AnyEvent } from "@uptimizr/schema";
 
+import { utf8Length } from "./utf8.js";
+
 /** A queued event plus the bookkeeping that keeps chunked delivery in order. */
 export interface QueuedEvent {
   readonly event: AnyEvent;
@@ -152,25 +154,12 @@ export class EventQueue {
   }
 }
 
-/** UTF-8 byte length of an event's JSON, the unit the beacon quota counts. */
+/** UTF-8 byte length of an event's JSON. */
 function serializedBytes(event: AnyEvent): number {
-  let json: string;
   try {
-    json = JSON.stringify(event);
+    return utf8Length(JSON.stringify(event));
   } catch {
     // Not serializable: count it as small and let the transport report the failure.
     return 0;
   }
-  let bytes = json.length;
-  for (let i = 0; i < json.length; i++) {
-    const code = json.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdfff) {
-      bytes += 1; // each half of a surrogate pair: 4 bytes per pair
-    } else if (code >= 0x800) {
-      bytes += 2;
-    } else if (code >= 0x80) {
-      bytes += 1;
-    }
-  }
-  return bytes;
 }
