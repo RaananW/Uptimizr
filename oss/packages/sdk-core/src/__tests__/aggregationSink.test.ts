@@ -338,13 +338,22 @@ describe("createWorkerAggregationSink", () => {
       error.mockRestore();
     });
 
-    it("keeps poses, hovers and gestures however many per-frame snapshots came first", () => {
-      const { fake, sink, received } = start();
-      for (let i = 0; i < 2000; i++) sink.ingest(tick(), i);
-      sink.ingest(cameraSnapshot(), 2000);
-      sink.ingest(hover("Cube"), 2001);
-      fake.emitError();
-      expect(received.map((e) => e.type)).toEqual(["camera_sample", "hover_dwell"]);
+    it("keeps poses, hovers and gestures however many per-frame snapshots came with them", () => {
+      const node: Snapshot = {
+        channel: "node",
+        nodeId: "n1",
+        decomposed: { position: [0, 0, 0], rotation: [0, 0, 0, 1] },
+        scaleEps: 1e-3,
+      };
+      for (const perFrame of [tick(), node]) {
+        const { fake, sink, received } = start();
+        sink.ingest(cameraSnapshot(), 0);
+        for (let i = 1; i < 2000; i++) sink.ingest(perFrame, i);
+        sink.ingest(hover("Cube"), 2000);
+        fake.emitError();
+        const discrete = received.filter((e) => e.type !== "node_transform");
+        expect(discrete.map((e) => e.type)).toEqual(["camera_sample", "hover_dwell"]);
+      }
     });
 
     it("bounds what it keeps", () => {

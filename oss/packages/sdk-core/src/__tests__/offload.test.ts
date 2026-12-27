@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { anyEventSchema, LIMITS, SCHEMA_VERSION, type CollectRequest } from "@uptimizr/schema";
 import { UptimizrClient } from "../client.js";
 import type { WorkerLike } from "../processor.js";
-import type { CollectorContext } from "../types.js";
+import type { CollectorContext, UptimizrConfig } from "../types.js";
 
 /**
  * In-memory stand-in for a dedicated `Worker`, auto-replying success to each
@@ -534,5 +534,168 @@ describe("offload: a worker that fails to load", () => {
     await client.stop(); // used to hang on the drain
     const poses = bodies.flatMap((b) => b.events).filter((e) => e.type === "camera_sample");
     expect(poses).toHaveLength(3);
+  });
+});
+
+describe("offload: stop() and a later start()", () => {
+  /** Workers that answer a batch only when told to; the main thread's requests are recorded. */
+  function boot(config: Partial<UptimizrConfig> = {}) {
+    const names = (batch: { events: Array<{ type: string; name?: string }> }) =>
+      batch.events.map((e) => e.name ?? e.type);
+    const onMain: string[][] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      onMain.push(names(JSON.parse(String(init!.body))));
+      return { ok: true, status: 202 } as Response;
+    });
+    const workers: Array<{
+      batches: Array<{ names: string[]; answer(ok: boolean): void }>;
+      fail(): void;
+      terminate: ReturnType<typeof vi.fn>;
+    }> = [];
+    const createWorker = () => {
+      const onMessage: Array<(event: { data: unknown }) => void> = [];
+      const onError: Array<(event: unknown) => void> = [];
+      const batches: (typeof workers)[number]["batches"] = [];
+      const terminate = vi.fn();
+      workers.push({ batches, fail: () => onError.forEach((l) => l({})), terminate });
+      return {
+        postMessage(message: { type: string; id: number; batch: CollectRequest }) {
+          if (message.type !== "batch") return;
+          const { id, batch } = message;
+          batches.push({
+            names: names(batch as never),
+            answer: (ok) => onMessage.forEach((l) => l({ data: { type: "result", id, ok } })),
+          });
+        },
+        addEventListener(type: string, listener: (event: never) => void) {
+          (type === "message" ? onMessage : onError).push(listener as never);
+        },
+        terminate,
+      } as unknown as Worker;
+    };
+    const client = new UptimizrClient({
+      ...baseConfig,
+      captureLifecycle: false,
+      offload: "worker",
+      createWorker,
+      ...config,
+    });
+    return { client, workers, onMain };
+  }
+
+  it("lets the worker finish the batch it is sending", async () => {
+    const { client, workers, onMain } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    await vi.waitFor(() => expect(onMain).toEqual([["session_end"]])); // does not wait for it
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(workers[0]!.terminate).not.toHaveBeenCalled();
+
+    workers[0]!.batches[0]!.answer(true);
+    await stopped;
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+    expect(onMain).toEqual([["session_end"]]); // delivered by the worker: not sent again
+  });
+
+  it("sends that batch on the main thread when the worker cannot", async () => {
+    for (const end of ["fail", "refuse"] as const) {
+      const { client, workers, onMain } = boot();
+      client.start();
+      void client.flush();
+      const stopped = client.stop();
+      if (end === "fail") workers[0]!.fail();
+      else workers[0]!.batches[0]!.answer(false);
+      await stopped;
+      expect(onMain).toEqual([["session_end"], ["session_start"]]);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("does not wait for a worker that never answers", async () => {
+    vi.useFakeTimers();
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    let done = false;
+    const stopped = client.stop().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await stopped;
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves no timer behind once the worker has answered", async () => {
+    vi.useFakeTimers();
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    await vi.advanceTimersByTimeAsync(10);
+    workers[0]!.batches[0]!.answer(true);
+    await stopped;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does not wait when nothing is in flight", async () => {
+    vi.useFakeTimers();
+    const { client, workers } = boot();
+    client.start();
+    await client.stop(); // no timer advances here
+    expect(workers[0]!.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers through a new worker after a restart", async () => {
+    const { client, workers, onMain } = boot();
+    client.start();
+    await client.stop();
+    onMain.length = 0;
+
+    client.start();
+    client.track("again");
+    const flushed = client.flush();
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.batches[0]!.names).toEqual(["session_start", "again"]);
+    workers[1]!.batches[0]!.answer(true);
+    await flushed;
+    expect(workers[0]!.batches).toEqual([]);
+    expect(onMain).toEqual([]);
+  });
+
+  it("leaves a client restarted during stop() its own worker", async () => {
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    const stopped = client.stop();
+    client.start(); // stop() still waits for the first worker
+    expect(workers).toHaveLength(2);
+    workers[0]!.fail();
+    await stopped;
+    expect(workers[0]!.terminate).toHaveBeenCalled();
+    expect(workers[1]!.terminate).not.toHaveBeenCalled();
+
+    void client.flush();
+    await vi.waitFor(() => expect(workers[1]!.batches).toHaveLength(1));
+    expect(workers[1]!.batches[0]!.names).toContain("session_start");
+  });
+
+  it("does not try a worker again after one has failed", async () => {
+    for (const when of ["before stop()", "during stop()"] as const) {
+      const { client, workers, onMain } = boot();
+      client.start();
+      if (when === "before stop()") workers[0]!.fail();
+      else void client.flush();
+      const stopped = client.stop();
+      workers[0]!.fail();
+      await stopped;
+      onMain.length = 0;
+      client.start();
+      await client.flush();
+      expect(workers).toHaveLength(1);
+      expect(onMain).toEqual([["session_start"]]);
+      vi.restoreAllMocks();
+    }
   });
 });

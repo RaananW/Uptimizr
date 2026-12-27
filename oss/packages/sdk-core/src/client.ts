@@ -56,6 +56,23 @@ const RETRY_MAX_MS = 60_000;
  * scene well under the collector's default ingest limit (300 requests a minute).
  */
 const MIN_BATCH_FLUSH_GAP_MS = 1000;
+/** Longest `stop()` waits for a batch the offload worker is still sending. */
+const STOP_WAIT_MS = 3000;
+
+/** Whether `work` settled, either way, within `ms`. */
+async function settlesWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  const settled = work.then(
+    () => true,
+    () => true,
+  );
+  const result = await Promise.race([settled, timeout]);
+  clearTimeout(timer);
+  return result;
+}
 
 function resolveConfig(config: UptimizrConfig): ResolvedConfig {
   return {
@@ -141,8 +158,12 @@ export class UptimizrClient {
    * applies its own, larger one after serializing (#417).
    */
   private steadyStateMaxBytes = MAX_BATCH_BYTES;
-  /** Set when an offload worker failed: later aggregation sinks do not try another. */
+  /** Set when an offload worker failed: the client does not try another. */
   private workerFailed = false;
+  /** The processor in use, when it is a worker. */
+  private workerProcessor: Processor | undefined;
+  /** Set when {@link stop} has let go of the worker: {@link start} opens a new one. */
+  private workerReleased = false;
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The last `viewport_resize` sent, so {@link resume} can tell whether it is stale. */
   private lastViewport: string | undefined;
@@ -175,7 +196,7 @@ export class UptimizrClient {
     this.transport = config.transport ?? createBeaconTransport(this.config.endpoint);
     this.customTransport = config.transport;
     this.createWorkerFn = config.createWorker;
-    this.processor = this.createProcessor(config);
+    this.processor = this.createProcessor();
     this.beforeSend = config.beforeSend;
   }
 
@@ -194,6 +215,10 @@ export class UptimizrClient {
       return;
     }
     this.started = true;
+    if (this.workerReleased) {
+      this.workerReleased = false;
+      this.processor = this.createProcessor();
+    }
     this.startedAt = this.now();
     this.url = meta.url ?? this.defaultUrl();
     this.pageMeta = meta.pageMeta;
@@ -694,15 +719,32 @@ export class UptimizrClient {
     this.started = false;
     this.paused = false;
     this.clearRetryTimer();
-    // Terminal flush on the main thread (beacon-reliable), then release the
-    // worker(s) if any were running (ADR 0031).
-    await this.flush({ unload: true });
-    for (const sink of [...this.aggSinks, ...this.drainingSinks]) {
-      sink.dispose();
+    // Let go of the worker(s) now and dispose of them below, so that a `start()` made
+    // while this waits gets its own.
+    const worker = this.workerProcessor;
+    if (worker) {
+      this.useMainProcessor();
+      this.workerReleased = true;
     }
+    const openSinks = [...this.aggSinks, ...this.drainingSinks];
     this.aggSinks.clear();
     this.drainingSinks.clear();
-    this.processor.dispose();
+    // Terminal flush on the main thread (beacon-reliable, ADR 0031). It cannot include
+    // a batch the worker is still sending, and terminating the worker would cut that
+    // one off. So it goes first, in case the page is closing, and the worker then gets
+    // a moment to finish. What it could not deliver is back in the queue by then.
+    const sending = worker ? this.flushing : undefined;
+    try {
+      await this.flush({ unload: true });
+      if (sending && (await settlesWithin(sending, STOP_WAIT_MS)) && !this.started) {
+        await this.flush({ unload: true });
+      }
+    } finally {
+      for (const sink of openSinks) {
+        sink.dispose();
+      }
+      worker?.dispose();
+    }
   }
 
   /** Current time in epoch ms. Isolated for test overrides. */
@@ -717,32 +759,41 @@ export class UptimizrClient {
    * main-thread closure the worker cannot run) and a worker can actually be
    * constructed; otherwise it transparently falls back to the main thread.
    */
-  private createProcessor(config: UptimizrConfig): Processor {
-    if (this.config.offload === "worker") {
-      if (config.transport) {
+  private createProcessor(): Processor {
+    if (this.config.offload === "worker" && !this.workerFailed) {
+      if (this.customTransport) {
         this.log("custom transport set; worker offload disabled (transport runs on main thread)");
       } else {
-        const worker = createWorkerProcessor({
+        const worker: Processor | null = createWorkerProcessor({
           endpoint: this.config.endpoint,
           unloadTransport: this.transport,
           onFailure: () => {
             this.workerFailed = true;
             this.log("offload worker failed; delivering on the main thread");
-            this.steadyStateMaxBytes = MAX_BATCH_BYTES;
-            this.processor = createMainProcessor(this.transport);
+            // Not if `stop()` let go of it: a restarted client has a processor of its own.
+            if (this.workerProcessor === worker) {
+              this.useMainProcessor();
+            }
           },
-          ...(config.createWorker
-            ? { workerFactory: config.createWorker as unknown as WorkerFactory }
+          ...(this.createWorkerFn
+            ? { workerFactory: this.createWorkerFn as unknown as WorkerFactory }
             : {}),
         });
         if (worker) {
           this.steadyStateMaxBytes = Infinity;
+          this.workerProcessor = worker;
           return worker;
         }
         this.log("worker offload unavailable; falling back to main-thread processor");
       }
     }
     return createMainProcessor(this.transport);
+  }
+
+  private useMainProcessor(): void {
+    this.workerProcessor = undefined;
+    this.steadyStateMaxBytes = MAX_BATCH_BYTES;
+    this.processor = createMainProcessor(this.transport);
   }
 
   /**

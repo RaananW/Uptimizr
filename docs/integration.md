@@ -374,9 +374,14 @@ its `send(batch, options)` gets `options.unload === true` on the page-exit flush
 
 If the worker cannot be created, or its file does not load (a wrong URL, a `worker-src`
 policy), the client moves the work to the main thread and keeps the events already in the
-queue. Performance and bone samples captured before the failure may be lost. A worker file
+queue. Performance and bone samples captured before the failure may be lost, and if it takes more
+than about 5 seconds to show, so may later visibility time and node movement. A worker file
 you host yourself and pass through `createWorker` must come from the same SDK version as
 the page.
+
+`stop()` sends what is queued at once, then gives a batch the worker is still sending up to
+3 seconds to finish. Await it before you tear the page down. A later `start()` opens a new
+worker.
 
 When `sendBeacon` refuses a batch outside the page-exit flush (beacons still in flight
 use up the quota, or one event is bigger than it), the default transport sends it with
