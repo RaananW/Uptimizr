@@ -229,6 +229,35 @@ describe("liteCollector — gaze", () => {
     handle.stop();
   });
 
+  it("starts, and warns once, with a picker that throws right away", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { ctx, events } = makeCtx();
+    const picker: LitePickProbe = {
+      pick: vi.fn(() => {
+        throw new Error("no picker");
+      }),
+      dispose: vi.fn(),
+    };
+    const handle = liteCollector({
+      scene: emptyScene,
+      camera: makeCamera(),
+      canvas: makeCanvas() as unknown as HTMLCanvasElement,
+      picker,
+      capture: { ...gazeCapture, gaze: true },
+      sampleCameraMs: 1000,
+      suppressIdleSamples: false,
+    }).start(ctx);
+    await vi.advanceTimersByTimeAsync(3000);
+    handle.stop();
+
+    const samples = events.filter((e) => e.type === "camera_sample");
+    expect(samples.length).toBeGreaterThan(1);
+    expect(samples.at(-1)).not.toHaveProperty("hitPoint");
+    expect(vi.mocked(picker.pick).mock.calls.length).toBeGreaterThan(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it("leaves gaze fields unset on a center-pixel miss", async () => {
     const picker = makePicker(); // resolves to undefined (no hit)
     const { ctx, events } = makeCtx();
@@ -1184,7 +1213,18 @@ describe("liteCollector — hover_dwell (#48)", () => {
     // A pick can reject: the GPU device is lost, or a custom picker fails. Vitest also
     // fails the run for a rejection that nothing handles, which is what the host page saw.
     describe("when a pick fails", () => {
-      /** Hover the cube from t=1000, let one more pick fail, then rest until t=2000. */
+      let warn: ReturnType<typeof vi.spyOn>;
+      beforeEach(() => {
+        warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      });
+      afterEach(() => warn.mockRestore());
+
+      const hovers = (events: AnyEvent[]) => events.filter((e) => e.type === "hover_dwell");
+
+      /**
+       * Hover the cube from t=1000, let one more pick fail, then rest until t=2000. Nobody
+       * knows where the pointer was, or what it pressed, so no hover may be reported.
+       */
       async function hoverThrough(
         next: (h: ReturnType<typeof startThrottled>) => Promise<void>,
         capture?: Parameters<typeof startThrottled>[1],
@@ -1198,14 +1238,11 @@ describe("liteCollector — hover_dwell (#48)", () => {
         await fail(1);
         await h.advance(2000 - h.now.value);
         h.handle.stop();
-        // It says nothing about where the pointer is, so the hover goes on.
-        expect(h.events.filter((e) => e.type === "hover_dwell")).toMatchObject([
-          { mesh: "Cube", dwellMs: 1000 },
-        ]);
+        expect(hovers(h.events)).toEqual([]);
         return h.events;
       }
 
-      it("keeps the hover when it was the trailing pick", async () => {
+      it("leaves out the hover when it was the trailing pick", async () => {
         await hoverThrough(async (h) => {
           await h.advance(50);
           h.move(); // waits
@@ -1213,7 +1250,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
         });
       });
 
-      it("keeps the hover and the move's position when it was a move's pick", async () => {
+      it("leaves out the hover but sends the move when it was a move's pick", async () => {
         const events = await hoverThrough(
           async (h) => {
             await h.advance(300);
@@ -1227,14 +1264,14 @@ describe("liteCollector — hover_dwell (#48)", () => {
         expect(moves[1]).not.toHaveProperty("hitMesh");
       });
 
-      it("keeps the hover when it was a press's pick", async () => {
+      it("counts a press as an action when it was a press's pick", async () => {
         await hoverThrough(async (h) => {
           await h.advance(300);
           h.act("pointerdown");
         });
       });
 
-      it("keeps the hover and the click's position when it was a click's pick", async () => {
+      it("counts a click as an action and sends it when it was a click's pick", async () => {
         const events = await hoverThrough(
           async (h) => {
             await h.advance(300);
@@ -1269,6 +1306,167 @@ describe("liteCollector — hover_dwell (#48)", () => {
         ]);
       });
 
+      it("leaves out a hover that ends somewhere else after a failed move", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, advance } = startThrottled(picker);
+
+        move(); // t=1000
+        await land(0, "Cube");
+        await advance(1000);
+        move(); // t=2000, off the cube or not: unknown
+        await fail(1);
+        await advance(60_000);
+        move(); // t=62000
+        await land(2, "Sphere");
+        await advance(1000);
+        handle.stop();
+
+        expect(hovers(events)).toMatchObject([{ mesh: "Sphere", dwellMs: 1000 }]);
+      });
+
+      it("counts only the time after the gap when the pointer is on the same mesh again", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, advance } = startThrottled(picker);
+
+        move(); // t=1000
+        await land(0, "Cube");
+        await advance(1000);
+        for (const n of [1, 2]) {
+          move(); // t=2000 and t=32000
+          await fail(n);
+          await advance(30_000);
+        }
+        move(); // t=62000
+        await land(3, "Cube");
+        await advance(1000);
+        handle.stop();
+
+        expect(hovers(events)).toMatchObject([{ mesh: "Cube", dwellMs: 1000 }]);
+      });
+
+      it("reports a later hover as usual after a failed move and empty space", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, advance } = startThrottled(picker);
+
+        move(); // t=1000
+        await fail(0);
+        await advance(300);
+        move(); // t=1300
+        await land(1);
+        await advance(300);
+        move(); // t=1600
+        await land(2, "Cube");
+        await advance(800);
+        handle.stop();
+
+        expect(hovers(events)).toMatchObject([{ mesh: "Cube", dwellMs: 800 }]);
+      });
+
+      it.each(["pointerdown", "click"] as const)(
+        "counts a failed %s as an action on the mesh its waiting move lands on",
+        async (action) => {
+          const { picker, land, fail } = manualPicker();
+          const { handle, events, move, act, advance } = startThrottled(picker);
+
+          move(); // t=1000: pick 0
+          await land(0);
+          await advance(50);
+          move(); // t=1050, onto the cube: waits
+          act(action); // pick 1
+          await fail(1);
+          await advance(200); // t=1250: the trailing pick, pick 2
+          await land(2, "Cube");
+          await advance(1000);
+          handle.stop();
+
+          expect(picker.pick).toHaveBeenCalledTimes(3);
+          expect(hovers(events)).toEqual([]);
+        },
+      );
+
+      it("does not count a failed press as an action on a mesh reached after it", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, act, advance } = startThrottled(picker);
+
+        move(); // t=1000: pick 0
+        await land(0);
+        act("pointerdown"); // on empty space: pick 1, slow
+        await advance(300);
+        move(); // t=1300: pick 2
+        await land(2, "Cube");
+        await fail(1);
+        await advance(1000);
+        handle.stop();
+
+        expect(hovers(events)).toMatchObject([{ mesh: "Cube", dwellMs: 1000 }]);
+      });
+
+      it("leaves out the hover when only the last of two failed moves is settled later", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, act, advance } = startThrottled(picker);
+
+        move(); // t=1000
+        await land(0, "Cube");
+        for (const n of [1, 2]) {
+          await advance(1000);
+          move(); // t=2000 and t=3000
+          await fail(n);
+        }
+        act("pointerdown"); // settles the move at t=3000, not the one at t=2000
+        await land(3, "Sphere");
+        handle.stop();
+
+        expect(hovers(events)).toEqual([]);
+      });
+
+      // A custom picker may run several picks at once, so they can finish in any order.
+      it("ignores the failed pick of a move older than the last one resolved", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, advance } = startThrottled(picker);
+
+        move(); // t=1000: pick 0, slow
+        await advance(300);
+        move(); // t=1300: pick 1
+        await land(1, "Cube");
+        await fail(0);
+        await advance(1000);
+        handle.stop();
+
+        expect(hovers(events)).toMatchObject([{ mesh: "Cube", dwellMs: 1000 }]);
+      });
+
+      it("does not carry a failed press over to the hover of a newer move", async () => {
+        const { picker, land, fail } = manualPicker();
+        const { handle, events, move, act, advance } = startThrottled(picker);
+
+        move(); // t=1000: pick 0, slow
+        act("pointerdown"); // pick 1
+        await fail(1);
+        await advance(300);
+        move(); // t=1300: pick 2
+        await land(2, "Sphere");
+        await land(0, "Cube"); // too late to count
+        await advance(1000);
+        handle.stop();
+
+        expect(hovers(events)).toMatchObject([{ mesh: "Sphere", dwellMs: 1000 }]);
+      });
+
+      it("warns once per start, with the error", async () => {
+        const { picker, fail } = manualPicker();
+        const { handle, act } = startThrottled(picker);
+        act("click");
+        act("click");
+        await fail(0);
+        await fail(1);
+        handle.stop();
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringMatching(/^\[uptimizr\] a pick failed/),
+          expect.objectContaining({ message: "pick failed" }),
+        );
+      });
+
       it("sends nothing, and stays quiet, when stop() came first", async () => {
         const { picker, fail } = manualPicker();
         const { handle, events, move, act, advance } = startThrottled(picker, {
@@ -1282,6 +1480,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
         for (const n of [0, 1, 2]) await fail(n);
         await advance(1000);
         expect(events).toEqual([]);
+        expect(warn).not.toHaveBeenCalled();
       });
     });
 
