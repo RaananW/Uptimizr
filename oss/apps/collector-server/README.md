@@ -428,8 +428,8 @@ Environment-driven (see [`.env.example`](../../../.env.example)):
   six hours. Aggregates are computed from those rows, so this also removes those days from every
   aggregate, permanently. It does not shrink a DuckDB file until that is compacted
   ([details](https://www.uptimizr.com/docs/deploy/privacy/#event-retention)).
-- Agent audit: `AUDIT_RETENTION_DAYS` (default `30`, `0` = keep forever; a non-numeric value stops the
-  collector at startup),
+- Agent audit: `AUDIT_RETENTION_DAYS` (default `30`, `0` or blank = keep forever; a non-numeric or
+  negative value stops the collector at startup),
   `AUDIT_DASHBOARD_REQUESTS` (default off).
 - All-in-one dashboard: `COLLECTOR_DASHBOARD_DIR` (optional; see
   [above](#all-in-one-serve-the-dashboard-too)), `COLLECTOR_CSP` (`strict` or `off`).

@@ -174,14 +174,15 @@ function parseTrustProxy(value: string | undefined): boolean | string {
 }
 
 /**
- * Parse a retention window (`EVENT_RETENTION_DAYS`, `AUDIT_RETENTION_DAYS`); unset
- * or blank means `fallback`. A value that is not a number stops the collector
+ * Parse a retention window (`EVENT_RETENTION_DAYS`, `AUDIT_RETENTION_DAYS`). Unset
+ * means `fallback`. Blank means `0`, keep forever: Compose files often pass
+ * `${AUDIT_RETENTION_DAYS:-}`, and that must never start deleting history. A value that is not a number stops the collector
  * rather than reading as `0`: an operator who set it believes old rows are being
  * deleted, so a typo such as `30d` must not silently keep them forever.
  */
 function parseRetentionDays(name: string, value: string | undefined, fallback: number): number {
-  const trimmed = value?.trim();
-  if (!trimmed) return fallback;
+  if (value === undefined) return fallback;
+  const trimmed = value.trim();
   const days = Number(trimmed);
   if (!Number.isFinite(days) || days < 0) {
     throw new Error(`${name} must be a number of days, 0 or more (got "${trimmed}").`);
