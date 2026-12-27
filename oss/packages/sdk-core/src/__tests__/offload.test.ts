@@ -433,6 +433,38 @@ describe("offload: worker body size bound (#417)", () => {
   });
 });
 
+// An uncaught error in the worker reaches the page as an `error` event, which means "this
+// worker is gone". One bad snapshot must not do that, nor cost the open window.
+describe("offload: a snapshot the worker cannot aggregate", () => {
+  it("is dropped, and the window it fell into goes on", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { worker } = await bootRealWorker([202]);
+    const events: Array<Record<string, unknown>> = [];
+    worker.addEventListener("message", (event) => {
+      const data = event.data as { type: string; events?: Array<Record<string, unknown>> };
+      if (data.type === "events") events.push(...data.events!);
+    });
+    const send = (snapshot: unknown) =>
+      worker.postMessage({ type: "snapshot", capturedAt: 1, snapshot });
+    const tick = {
+      channel: "visibilityTick",
+      stepMs: 1000,
+      camPos: [0, 0, 0],
+      forward: [0, 0, 1],
+      fov: 0.8,
+      meshes: [{ mesh: "Cube", center: [0, 0, 5], radius: 1 }],
+    };
+    worker.postMessage({ type: "aggInit", config: {} });
+    for (let i = 0; i < 5; i++) send(tick);
+    expect(() => send({ channel: "visibilityTick", stepMs: 1000 })).not.toThrow();
+    send(tick);
+    send({ channel: "visibilityFlush" });
+    await Promise.resolve();
+    expect(events).toMatchObject([{ type: "mesh_visibility", visibleMs: 6000 }]);
+    expect(error).toHaveBeenCalledTimes(1); // dropped, but not silently
+  });
+});
+
 // A worker file that is missing, or blocked by a `worker-src` policy, does not make
 // `new Worker()` throw: the browser reports it later, with an `error` event.
 describe("offload: a worker that fails to load", () => {

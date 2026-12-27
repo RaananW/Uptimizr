@@ -177,7 +177,8 @@ This is fully optional and safe by default:
 - **Default is `"main"`** — identical to the behaviour without this option.
 - **Never required for correctness.** If a worker cannot be created (no `Worker`, server-side
   rendering), or its file does not load (a wrong URL, a restrictive CSP), the client falls back to
-  the main thread and keeps the events that were waiting.
+  the main thread and keeps the events already in the queue. Performance and bone samples captured
+  before the failure may be lost.
 - **The final flush on page unload always runs on the main thread**, where `navigator.sendBeacon`
   is reliable — so no events are lost when the tab closes.
 - **Same retry rule as the default transport.** The worker treats a 2xx or a definitive 4xx

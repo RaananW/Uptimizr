@@ -212,8 +212,11 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
     if (disposed) {
       return;
     }
-    options.onFailure?.();
-    shutDown();
+    try {
+      options.onFailure?.();
+    } finally {
+      shutDown();
+    }
   });
 
   try {

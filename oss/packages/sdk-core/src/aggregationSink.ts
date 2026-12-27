@@ -77,8 +77,16 @@ export interface WorkerAggregationSinkOptions {
   onFailure?: () => void;
 }
 
-/** Most snapshots kept for replay while the worker has not answered yet. */
-const MAX_UNCONFIRMED = 100;
+/**
+ * Most snapshots kept for replay while the worker has not answered yet. The ones taken
+ * every frame have a limit of their own, so that they cannot crowd out a camera pose, a
+ * hover or a gesture, which are sent only once.
+ */
+const MAX_UNCONFIRMED_PER_FRAME = 300;
+const MAX_UNCONFIRMED_DISCRETE = 1000;
+
+const isPerFrame = ({ channel }: Snapshot): boolean =>
+  channel === "visibilityTick" || channel === "node";
 
 /**
  * Create a worker-backed aggregation sink (ADR 0031 follow-up, #10). Returns
@@ -116,6 +124,23 @@ export function createWorkerAggregationSink(
    * Snapshots that carry buffers are not kept: posting them gave the buffers away.
    */
   let unconfirmed: Array<{ snapshot: Snapshot; capturedAt: number }> | undefined = [];
+  let unconfirmedPerFrame = 0;
+
+  const keepForReplay = (snapshot: Snapshot, capturedAt: number): void => {
+    if (!unconfirmed) {
+      return;
+    }
+    if (isPerFrame(snapshot)) {
+      if (unconfirmedPerFrame >= MAX_UNCONFIRMED_PER_FRAME) {
+        return;
+      }
+      unconfirmedPerFrame++;
+    } else if (unconfirmed.length - unconfirmedPerFrame >= MAX_UNCONFIRMED_DISCRETE) {
+      const oldest = unconfirmed.findIndex((kept) => !isPerFrame(kept.snapshot));
+      unconfirmed.splice(oldest, 1);
+    }
+    unconfirmed.push({ snapshot, capturedAt });
+  };
 
   const releaseDrains = (): void => {
     for (const resolve of pendingDrains.values()) {
@@ -126,8 +151,8 @@ export function createWorkerAggregationSink(
 
   worker.addEventListener("message", (event) => {
     const data = event.data as WorkerOutbound | undefined;
-    if (!data) {
-      return;
+    if (!data || disposed || fallback) {
+      return; // late: what it reports has been replayed, or nobody wants it any more
     }
     unconfirmed = undefined;
     if (data.type === "events") {
@@ -156,13 +181,21 @@ export function createWorkerAggregationSink(
     });
     fallback = (snapshot, capturedAt) => {
       ts = capturedAt;
-      aggregator.ingest(snapshot);
+      try {
+        aggregator.ingest(snapshot);
+      } catch (error) {
+        // As in the worker: drop the one snapshot, and keep it out of the render loop.
+        console.error("[uptimizr] snapshot dropped", error);
+      }
     };
-    for (const { snapshot, capturedAt } of unconfirmed ?? []) {
-      fallback(snapshot, capturedAt);
+    try {
+      for (const { snapshot, capturedAt } of unconfirmed ?? []) {
+        fallback(snapshot, capturedAt);
+      }
+    } finally {
+      unconfirmed = undefined;
+      releaseDrains();
     }
-    unconfirmed = undefined;
-    releaseDrains();
   });
 
   try {
@@ -187,8 +220,8 @@ export function createWorkerAggregationSink(
           { type: "snapshot", capturedAt, snapshot } satisfies WorkerSnapshotMessage,
           transfer,
         );
-        if (unconfirmed && transfer.length === 0 && unconfirmed.length < MAX_UNCONFIRMED) {
-          unconfirmed.push({ snapshot, capturedAt });
+        if (transfer.length === 0) {
+          keepForReplay(snapshot, capturedAt);
         }
       } catch {
         /* drop a single snapshot rather than throw into the render loop */
