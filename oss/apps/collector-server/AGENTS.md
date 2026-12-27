@@ -337,7 +337,8 @@ ADR 0041's remote-panel trust decision is not widened.
 - Event retention: **`EVENT_RETENTION_DAYS`** (default `0` = keep forever). When positive, a sweep
   at startup and every six hours deletes older events, including `node_transform` samples, and so
   those days' aggregates (ADR 0052). A DuckDB file does not shrink until it is compacted.
-- Agent audit: **`AUDIT_RETENTION_DAYS`** (default `30`; `0` = keep forever),
+- Agent audit: **`AUDIT_RETENTION_DAYS`** (default `30`; `0` or blank = keep forever;
+  like `EVENT_RETENTION_DAYS`, a non-numeric or negative value stops the collector at startup),
   `AUDIT_DASHBOARD_REQUESTS` (default off — requests carrying `x-uptimizr-client: dashboard` are
   skipped as a volume filter, **not** a security boundary).
 - Hosted MCP: `COLLECTOR_MCP_HTTP` (off by default), `COLLECTOR_MCP_MAX_SESSIONS` (`50`),
