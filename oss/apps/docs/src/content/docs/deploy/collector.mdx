@@ -395,10 +395,19 @@ npx -p @uptimizr/collector-server uptimizr revoke-key <keyId>
   once the collector starts again.
 - **Postgres, SQL Server, ClickHouse:** run it while the collector is up. The key is refused from the
   next request.
-- A live token the key already minted works until it expires (`LIVE_TOKEN_TTL_MS`, 15 minutes by
-  default), and a live stream that is already open stays open. Restart the collector to close open
-  streams.
 - Revoking can't be undone. Mint a new key with `new-key` instead.
+
+To cut off a leaked key at once, close its live access too. A live token the key already minted works
+until it expires (`LIVE_TOKEN_TTL_MS`, 15 minutes by default), even after a restart, and an open live
+stream stays open. So:
+
+1. Revoke the key.
+2. Set `LIVE_TOKEN_SECRET` to a new value. This invalidates every live token.
+3. Restart the collector, which also closes every open stream. Reload any dashboard that is open.
+
+Don't change `VISITOR_HASH_SECRET` for this. It also makes the visitor hashes, so everyone who
+already visited that day would be counted again. If you never set `LIVE_TOKEN_SECRET`, live tokens are signed with
+`VISITOR_HASH_SECRET`; setting it now is enough.
 
 **Per-key rate limits.** `--rate-limit-max` / `--rate-limit-window-ms` give a key its own budget,
 bucketed on the key id instead of the client IP. Keys without one fall back to

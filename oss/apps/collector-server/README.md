@@ -368,7 +368,7 @@ uptimizr new-key <projectId> --capabilities query,annotate --label "weekly-repor
 
 List keys with `uptimizr list-keys [projectId]` and revoke one with `uptimizr revoke-key <keyId>`. The
 list shows ids and prefixes, never the keys. On DuckDB, stop the collector first; on the other stores
-a revoked key is refused from the next request
+a revoked key is refused from the next request. Live tokens it already minted need one more step
 ([details](https://www.uptimizr.com/docs/deploy/collector/)).
 
 `--rate-limit-max` / `--rate-limit-window-ms` give a key its own request budget, bucketed on the

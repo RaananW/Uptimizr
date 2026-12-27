@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { SceneRegion } from "@uptimizr/schema";
 import {
   createDuckdbClient,
@@ -203,6 +204,30 @@ export function renderEnv(
   }
   lines.push(`COLLECTOR_PORT=${env.COLLECTOR_PORT ?? 4318}`);
   return `${lines.join("\n")}\n`;
+}
+
+/** Which store the CLI is about to open, without its credentials, so a wrong one is noticed. */
+export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
+  const kind = resolveCliStoreKind(env);
+  const settings = readDbSettings(env);
+  switch (kind) {
+    case "duckdb":
+      return `duckdb (${resolve(settings.duckdb.path)})`;
+    case "postgres": {
+      const url = URL.parse(settings.postgres.url);
+      return url
+        ? `postgres (${url.host}${url.pathname}, schema ${settings.postgres.schema})`
+        : kind;
+    }
+    case "mssql": {
+      const { server, database } = resolveMssqlConfig(settings.mssql);
+      return `mssql (${server}/${database ?? settings.mssql.database})`;
+    }
+    case "clickhouse": {
+      const url = URL.parse(settings.clickhouse.url);
+      return url ? `clickhouse (${url.host}/${settings.clickhouse.database})` : kind;
+    }
+  }
 }
 
 /**

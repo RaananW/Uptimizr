@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createOwnerApiKey,
+  describeCliStore,
   openCliStore,
   OWNER_KEY_CAPABILITIES,
   OWNER_KEY_LABEL,
@@ -31,6 +32,32 @@ describe("resolveCliStoreKind", () => {
     expect(() => resolveCliStoreKind({ COLLECTOR_STORE: "sqlite" })).toThrow(
       /Unknown COLLECTOR_STORE "sqlite"/,
     );
+  });
+});
+
+describe("describeCliStore", () => {
+  it("names each store without its credentials", () => {
+    const secret = { user: "admin", password: "hunter2" };
+    const described = [
+      describeCliStore({
+        COLLECTOR_STORE: "postgres",
+        POSTGRES_URL: `postgresql://${secret.user}:${secret.password}@db.local:5432/stats`,
+      }),
+      describeCliStore({
+        COLLECTOR_STORE: "mssql",
+        MSSQL_URL: `Server=sql.local,1433;Database=stats;User Id=${secret.user};Password=${secret.password}`,
+      }),
+      describeCliStore({
+        COLLECTOR_STORE: "clickhouse",
+        CLICKHOUSE_URL: `http://${secret.user}:${secret.password}@ch.local:8123`,
+        CLICKHOUSE_DATABASE: "stats",
+      }),
+    ];
+    expect(described).toEqual([
+      "postgres (db.local:5432/stats, schema public)",
+      "mssql (sql.local/stats)",
+      "clickhouse (ch.local:8123/stats)",
+    ]);
   });
 });
 
