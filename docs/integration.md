@@ -851,9 +851,10 @@ matching one):
 | `samplePerfMs`          | `2000`  | Perf (FPS) sampling interval.               |
 | `pointerMoveThrottleMs` | `250`   | Minimum gap between `pointer_move` samples. |
 
-On Babylon, a pointer move the throttle drops costs no ray cast: the connector
-picks only for the moves it records (and for hover, when `hoverDwell` is on), and
-while the pointer is locked it reuses one viewport-centre pick per frame.
+On Babylon, three.js and PlayCanvas, a pointer move the throttle drops costs no ray
+cast: the connector picks only for the moves it records (and for hover, when
+`hoverDwell` is on, at most once per `pickIntervalMs`). While the pointer is locked,
+Babylon reuses one viewport-centre pick per frame.
 
 ### Idle suppression & dedupe
 
@@ -939,7 +940,7 @@ button to return focus to the default framing.
 
 ### Hover hesitation (`hoverDwell`) — opt-in
 
-Off by default (ADR 0003). When `capture.hoverDwell` is enabled, the Babylon
+Off by default (ADR 0003). When `capture.hoverDwell` is enabled, the
 connector watches the object under the pointer and emits one **bucketed**
 `hover_dwell` summary per hover _episode_ (ADR 0012) — never per frame. An
 episode ends when the pointer moves to a different object (or off all geometry);
@@ -967,7 +968,7 @@ client.use(
     hoverDwell: {
       minDwellMs: 500, // ignore pass-overs shorter than this (default)
       meshes: ["product-hero"], // allowlist; omit to track every hovered mesh
-      pickIntervalMs: 100, // Babylon: min gap between hover picks (default)
+      pickIntervalMs: 100, // min gap between hover picks (default); not on Babylon Lite
     },
   }),
 );
@@ -981,10 +982,15 @@ The Babylon connector finds the object under the pointer with its own read-only
 and enabled, or whatever your `scene.pointerDownPredicate` admits. You do not
 need `mesh.enablePointerMoveEvents`, an action manager, or
 `scene.constantlyUpdateMeshUnderPointer` (Babylon's own pointer-move pick skips
-meshes without one of those), and the connector never changes them. Hover picks
-are bounded: at most one per `pickIntervalMs` while the pointer moves, plus one on
-the next frame once it comes to rest, so `dwellMs` is timed to within about
-`pickIntervalMs`. The same pick fills `pointer_move.hitMesh` / `hitPoint`.
+meshes without one of those), and the connector never changes them. The same pick
+fills `pointer_move.hitMesh` / `hitPoint`.
+
+On Babylon, three.js and PlayCanvas, hover picks are bounded: at most one per
+`pickIntervalMs` while the pointer moves, plus one on the next frame once it comes
+to rest, so no hover is missed and `dwellMs` is timed to within about
+`pickIntervalMs`. react-three-fiber and A-Frame capture through the three.js
+connector and always use the default. Babylon Lite has no `pickIntervalMs`: its hover
+picks follow `pointerMoveThrottleMs`.
 
 ### GPU / memory footprint (`resourceSample`) — opt-in
 

@@ -59,8 +59,9 @@ client.use(playcanvasCollector({ app, camera: cameraEntity }));
 client.start({ device: readDeviceCaps(app) });
 ```
 
-Use `playcanvasCollector` directly for collector-only tuning: `meshVisibility`, `hoverDwell`,
-`resourceSample`, `raycast`, `cameraGestureSensitivity`.
+Use `playcanvasCollector` directly for collector-only tuning: `meshVisibility`, `hoverDwell`
+(`minDwellMs`, `meshes`, `pickIntervalMs`), `resourceSample`, `raycast`,
+`cameraGestureSensitivity`.
 
 ## Capture knobs
 

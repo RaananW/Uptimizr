@@ -580,6 +580,15 @@ export interface HoverDwellOptions {
    * When omitted, hover over any picked mesh is tracked.
    */
   meshes?: string[];
+  /**
+   * Minimum gap in ms between hover raycasts (#416). The connector resolves the
+   * object under the pointer at most once per interval instead of on every pointer
+   * move; when moves arrive faster, the latest pointer position is resolved on the
+   * next frame once the interval has elapsed, so a pointer that comes to rest is
+   * always resolved. Lower values time hover episodes more finely at the cost of
+   * more raycasts. Default 100.
+   */
+  pickIntervalMs?: number;
 }
 
 /** GPU / memory footprint capture options (`resource_sample`, #44) — mirrors Babylon. */
@@ -847,6 +856,12 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
   const hoverMinDwellMs = hoverOpts.minDwellMs ?? 500;
   const hoverMeshAllowlist =
     hoverOpts.meshes && hoverOpts.meshes.length > 0 ? new Set(hoverOpts.meshes) : undefined;
+  const hoverPickIntervalMs =
+    typeof hoverOpts.pickIntervalMs === "number" &&
+    Number.isFinite(hoverOpts.pickIntervalMs) &&
+    hoverOpts.pickIntervalMs >= 0
+      ? hoverOpts.pickIntervalMs
+      : 100;
 
   // GPU/memory footprint (`resource_sample`, #44) tuning.
   const resourceOpts = options.resourceSample ?? {};
@@ -1281,6 +1296,11 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       let hoverStartMs = 0;
       let hoverActed = false;
       let hoverSource: InputSource | undefined;
+      // Hover raycast cadence (#416): when hover was last resolved, and the latest
+      // move since then that still awaits a raycast (resolved on the next frame once
+      // the interval elapses).
+      let lastHoverPick = Number.NEGATIVE_INFINITY;
+      let pendingHoverMove: PointerEventView | undefined;
 
       const flushHover = (now: number) => {
         if (hoverMesh !== undefined && !hoverActed) {
@@ -1304,6 +1324,8 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         mesh: string | undefined,
         source: InputSource | undefined,
       ) => {
+        lastHoverPick = now;
+        pendingHoverMove = undefined;
         // Only track allowlisted meshes (or all, when no allowlist is given).
         const target =
           mesh !== undefined && (!hoverMeshAllowlist || hoverMeshAllowlist.has(mesh))
@@ -1319,33 +1341,36 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         }
       };
 
+      // A move that arrives before the hover interval has elapsed is only remembered;
+      // it is resolved here on the next frame once the interval allows, so a pointer
+      // that comes to rest is always resolved (#416).
+      if (want.hoverDwell) {
+        frameCallbacks.push(() => {
+          if (!pendingHoverMove) return;
+          const now = ctx.now();
+          if (now - lastHoverPick < hoverPickIntervalMs) return;
+          const { hitMesh, source } = buildBase(pendingHoverMove);
+          trackHover(now, hitMesh, source);
+        });
+        ensureFrameendBound();
+      }
+
       const onPointerMove = (raw: unknown) => {
         const ev = raw as PointerEventView;
-        // Hover tracking needs a per-move pick and runs before the pointer-move
-        // throttle so an episode boundary is never missed.
-        if (want.hoverDwell) {
-          const base = buildBase(ev);
-          trackHover(ctx.now(), base.hitMesh, base.source);
-          if (want.pointerMove) {
-            const now = ctx.now();
-            if (now - lastPointerMove >= pointerThrottleMs) {
-              lastPointerMove = now;
-              ctx.emit({
-                type: "pointer_move",
-                screen: base.screen,
-                ...(base.hitPoint ? { hitPoint: base.hitPoint } : {}),
-                ...(base.hitMesh ? { hitMesh: base.hitMesh } : {}),
-                ...(base.source ? { source: base.source } : {}),
-              });
-            }
-          }
+        // Raycast budget (#416): a move that will neither emit a `pointer_move`
+        // (throttled) nor resolve a due hover does not raycast at all.
+        const now = ctx.now();
+        const emitMove = want.pointerMove && now - lastPointerMove >= pointerThrottleMs;
+        const hoverDue = want.hoverDwell && now - lastHoverPick >= hoverPickIntervalMs;
+        if (!emitMove && !hoverDue) {
+          if (want.hoverDwell) pendingHoverMove = ev;
           return;
         }
-        if (!want.pointerMove) return;
-        const now = ctx.now();
-        if (now - lastPointerMove < pointerThrottleMs) return;
-        lastPointerMove = now;
         const { screen, hitPoint, hitMesh, source } = buildBase(ev);
+        // Any move raycast also serves hover, even when only the move was due.
+        if (want.hoverDwell) trackHover(now, hitMesh, source);
+        if (!emitMove) return;
+        lastPointerMove = now;
         ctx.emit({
           type: "pointer_move",
           screen,
@@ -1358,7 +1383,10 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       const emitButton = (type: "pointer_down" | "pointer_up", raw: unknown) => {
         const ev = raw as PointerEventView;
         if (type === "pointer_down" && want.hoverDwell) {
-          const { hitMesh } = buildBase(ev);
+          const { hitMesh, source } = buildBase(ev);
+          // The press resolves a move still waiting for its raycast, so pressing an
+          // object right after moving onto it still counts as acting on it.
+          if (pendingHoverMove) trackHover(ctx.now(), hitMesh, source);
           if (hitMesh !== undefined && hitMesh === hoverMesh) hoverActed = true;
         }
         if (!want.buttons) return;

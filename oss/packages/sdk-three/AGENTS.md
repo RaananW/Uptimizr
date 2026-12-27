@@ -59,8 +59,9 @@ client.use(threeCollector({ scene, camera, renderer }));
 client.start({ device: readDeviceCaps(renderer) });
 ```
 
-Use `threeCollector` directly for collector-only tuning: `meshVisibility`, `hoverDwell`,
-`resourceSample`, `raycast`, `cameraGestureSensitivity`.
+Use `threeCollector` directly for collector-only tuning: `meshVisibility`, `hoverDwell`
+(`minDwellMs`, `meshes`, `pickIntervalMs`), `resourceSample`, `raycast`,
+`cameraGestureSensitivity`.
 
 ## Capture knobs
 
