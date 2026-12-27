@@ -276,10 +276,9 @@ The [live demo](https://demo.uptimizr.com) embeds this same dashboard build, and
 reads are served entirely in the browser by a service worker backed by DuckDB-Wasm (no server, no
 account). The assistant works there too: connect your own provider and key, and the tool calls read
 from the in-browser store. It also gets the project context block described below, built from what
-you had done in the demo's scene when you opened the assistant. Close and reopen it to pick up
-scenes and meshes you visited since. It is the one part of the demo that sends anything out — when you use it,
-your questions and the aggregated results it reads go to the provider you connected, and your key
-stays in the tab. A visitor who never opens the assistant sends nothing.
+you have done in the demo's scene so far. It is the one part of the demo that sends anything out —
+when you use it, your questions and the aggregated results it reads go to the provider you
+connected, and your key stays in the tab. A visitor who never opens the assistant sends nothing.
 
 The demo **updates itself automatically**: its service worker serves the app shell network-first, so
 reloading the page always picks up the latest deploy (and its latest assistant build) while staying
@@ -288,7 +287,7 @@ force a clean copy via your browser's **Clear site data** / a hard refresh / an 
 
 ## Project context in the system prompt
 
-Before its first answer the assistant reads the collector's
+Before every answer the assistant reads the collector's
 [project context document](/docs/api/context/) and folds a compact rendering of it into the system
 prompt. That is what lets the model use **your** names instead of plausible ones:
 
@@ -312,13 +311,16 @@ Raw session access is OFF on this collector: session timelines and replay cannot
 ```
 
 The block is deliberately short (≈1.5 k characters at most, truncated on a line boundary if a
-project is unusually large), because the same prompt also carries the tool schemas. It is
-re-stamped on **every** send, so a context that arrives mid-conversation still reaches the model,
-and it sits after the current-time line so the original prompt is unchanged.
+project is unusually large), because the same prompt also carries the tool schemas. The document is
+read again on **every** send, so scenes, meshes and events recorded while you chat reach the model
+with your next question. The block sits after the current-time line, so the original prompt is
+unchanged.
 
-The document is fetched once per collector connection and cached server-side for ~30 s, so it costs
-almost nothing. A collector **too old to serve `/api/v1/context`** is not an error: the read fails
-silently and the assistant runs with exactly the prompt it had before.
+The collector caches the document for ~30 s, so the extra reads cost almost nothing, and the model
+can be that far behind. A send waits at most half a second for it, or two seconds while it has none
+yet. If the read is slower or fails, that turn uses the previous document. A collector **too old to
+serve `/api/v1/context`** is not an error: the read fails silently and the assistant runs with
+exactly the prompt it had before.
 
 `useAssistant` also returns the raw document as `projectContext` (`null` while loading, or when the
 endpoint is unavailable), so a host UI can show what the assistant knows:

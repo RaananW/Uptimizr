@@ -7,7 +7,7 @@
  * before it picks tool arguments. Two outcomes have to hold:
  *
  * - **with** a context: the names are in the system message, on every send,
- *   including one continued after the document arrived;
+ *   read again each time so they include what was recorded since the last turn;
  * - **without** one — a collector too old to serve the endpoint, or a failing
  *   read — the assistant works exactly as it did before, with no error surfaced
  *   to the user.
@@ -168,6 +168,106 @@ describe("useAssistant — project context", () => {
     expect(result.current.status).toBe("idle");
     expect(systems[0]).toContain("epoch milliseconds:");
     expect(systems[0]).not.toContain("Project context");
+  });
+
+  /** A second document, as the collector serves it once another scene has events. */
+  const LATER = { ...CONTEXT, scenes: [...CONTEXT.scenes, { id: "arena", label: null }] };
+
+  it("reads the context again on every send, so new scenes reach the model", async () => {
+    const { provider, systems } = capturingProvider();
+    nextProvider = provider;
+    const api = fakeApi({ context: CONTEXT });
+    const { result } = renderHook(() => useAssistant({ api, backend: HOSTED }));
+    await waitFor(() => expect(result.current.projectContext).not.toBeNull());
+
+    await act(() => result.current.send("first"));
+    api.read.mockImplementation(async (path) => (path === "api/v1/context" ? LATER : []));
+    await act(() => result.current.send("second"));
+
+    expect(systems[0]).not.toContain("arena");
+    expect(systems[1]).toContain("arena");
+    expect(result.current.projectContext).toEqual(LATER);
+  });
+
+  it("keeps the previous context when a later read fails", async () => {
+    const { provider, systems } = capturingProvider();
+    nextProvider = provider;
+    const api = fakeApi({ context: CONTEXT });
+    const { result } = renderHook(() => useAssistant({ api, backend: HOSTED }));
+    await waitFor(() => expect(result.current.projectContext).not.toBeNull());
+
+    api.read.mockRejectedValue(new Error("offline"));
+    await act(() => result.current.send("what sells best?"));
+
+    expect(systems[0]).toContain("main-hall");
+    expect(result.current.projectContext).toEqual(CONTEXT);
+    expect(result.current.error).toBeNull();
+  });
+
+  it("doesn't hold a turn for a slow read, and uses its result on the next one", async () => {
+    const { provider, systems } = capturingProvider();
+    nextProvider = provider;
+    const api = fakeApi({ context: CONTEXT });
+    const { result } = renderHook(() => useAssistant({ api, backend: HOSTED }));
+    await waitFor(() => expect(result.current.projectContext).not.toBeNull());
+
+    const answers: ((document: unknown) => void)[] = [];
+    api.read.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const before = performance.now();
+    await act(() => result.current.send("first"));
+    expect(performance.now() - before).toBeLessThan(1500);
+    expect(systems[0]).toContain("main-hall");
+    expect(systems[0]).not.toContain("arena");
+
+    await act(async () => answers[0]!(LATER));
+    await act(() => result.current.send("second"));
+    expect(systems[1]).toContain("arena");
+
+    // The second turn's read answers after a third one started and finished.
+    api.read.mockImplementation(async () => LATER);
+    await act(() => result.current.send("third"));
+    await act(async () => answers[1]!(CONTEXT));
+    expect(result.current.projectContext).toEqual(LATER);
+  });
+
+  it("waits longer for the first document, which a turn has no substitute for", async () => {
+    const { provider, systems } = capturingProvider();
+    nextProvider = provider;
+    const api = fakeApi();
+    api.read.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(CONTEXT), 800)),
+    );
+    const { result } = renderHook(() => useAssistant({ api, backend: HOSTED }));
+    await act(() => result.current.send("what sells best?"));
+    expect(systems[0]).toContain("main-hall");
+  });
+
+  it("sends nothing to the provider when the conversation is reset during the read", async () => {
+    const { provider, systems } = capturingProvider();
+    nextProvider = provider;
+    const api = fakeApi({ context: CONTEXT });
+    const { result } = renderHook(() => useAssistant({ api, backend: HOSTED }));
+    await waitFor(() => expect(result.current.projectContext).not.toBeNull());
+
+    api.read.mockImplementation(() => new Promise(() => {}));
+    await act(async () => {
+      const turn = result.current.send("never mind");
+      result.current.reset();
+      await turn;
+    });
+    expect(systems).toEqual([]);
+    expect(result.current.messages).toEqual([]);
+    expect(result.current.status).toBe("idle");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("drops the context when a new connection can't serve one", async () => {
+    const { result, rerender } = renderHook(({ api }) => useAssistant({ api, backend: HOSTED }), {
+      initialProps: { api: fakeApi({ context: CONTEXT }) },
+    });
+    await waitFor(() => expect(result.current.projectContext).not.toBeNull());
+    rerender({ api: fakeApi({ error: new Error("Not Found") }) });
+    await waitFor(() => expect(result.current.projectContext).toBeNull());
   });
 
   it("leaves the context null with no collector connection", () => {

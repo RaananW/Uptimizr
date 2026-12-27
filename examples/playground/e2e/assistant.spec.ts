@@ -170,11 +170,15 @@ test("assistant answers a grounded question end to end", async ({ page, request 
   await driveInteractions(page, { keyboard: true });
   await waitForEventTypes(request, sessionId, ["mesh_interaction", "pointer_click"]);
 
+  // The first system message the provider gets, which carries the project context.
+  let systemMessage = "";
+
   // 2) Deterministic LLM: fulfil the hosted endpoint ourselves (no real weights).
   await page.route("**/mock-llm/**", async (route: Route) => {
     const body = route.request().postDataJSON() as { messages?: OpenAiRequestMessage[] };
     const messages = body.messages ?? [];
     const toolResult = latestToolResult(messages);
+    systemMessage ||= messages.find((m) => m.role === "system")?.content ?? "";
 
     if (toolResult === null) {
       // Turn 1: ask the loop to run the shared `top_meshes` tool.
@@ -219,7 +223,11 @@ test("assistant answers a grounded question end to end", async ({ page, request 
   // 4) Open the assistant and connect the (mocked) provider. On first open the
   //    panel asks for a provider by API key and offers nothing else (ADR 0053):
   //    no local model, no download.
+  const readsContext = () =>
+    page.waitForResponse((r) => r.url().includes("/api/v1/context") && r.ok());
+  const firstContextRead = readsContext();
   await page.getByRole("button", { name: "Ask the assistant" }).click();
+  await firstContextRead;
   const assistant = page.getByRole("region", { name: "Analytics assistant" });
 
   await expect(assistant.getByText(/sent to that provider/i)).toBeVisible();
@@ -229,9 +237,12 @@ test("assistant answers a grounded question end to end", async ({ page, request 
   await assistant.getByLabel("Hosted model").fill("mock-model");
   await assistant.getByRole("button", { name: "Use this provider" }).click();
 
-  // 5) Ask a grounded question and send it.
+  // 5) Ask a grounded question and send it. Sending re-reads the project context, so
+  //    the model is told what the project holds now, not when the panel opened.
+  const contextRead = readsContext();
   await assistant.getByLabel("Message").fill("What was the most-interacted mesh?");
   await assistant.getByRole("button", { name: "Send" }).click();
+  await contextRead;
 
   // 5a) The panel makes it obvious the assistant is working: a live status region
   //     shows a spinner + label (Running analytics… / Thinking…) for the whole
@@ -253,7 +264,11 @@ test("assistant answers a grounded question end to end", async ({ page, request 
   const answer = assistant.locator('[data-role="assistant"]');
   await expect(answer).toContainText(expectedTopMesh, { timeout: 20_000 });
 
-  // 7a) Once the turn completes the working indicator clears (idle, no spinner).
+  // 7a) The system prompt named that mesh before any tool ran.
+  expect(systemMessage).toContain("Project context");
+  expect(systemMessage).toContain(expectedTopMesh);
+
+  // 7b) Once the turn completes the working indicator clears (idle, no spinner).
   await expect(assistant.getByRole("status")).toHaveText("");
 
   // 8) The provider form is reachable at any time: "Change provider" reopens it

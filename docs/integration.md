@@ -2998,7 +2998,8 @@ each), 10 top meshes, 25 input actions, 10 annotations, 50 glossary entries.
 until the metadata write path stores any.
 
 MCP clients read the same document as the `uptimizr://context` resource; the
-in-browser assistant injects a compact rendering of it into its system prompt.
+in-browser assistant re-reads it on every message and injects a compact rendering
+of it into its system prompt.
 
 #### Custom-event vocabulary (`/api/v1/vocabulary/custom-events`)
 

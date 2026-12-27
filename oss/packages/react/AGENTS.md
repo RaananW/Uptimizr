@@ -158,6 +158,10 @@ holds the `annotate` capability — the hook asks `GET /api/v1/whoami` once and 
 `<AssistantPanel annotationTarget={annotationTargetFor(filters)} />` so a note inherits what the view
 is filtered to.
 
+The hook reads the project context (`GET /api/v1/context`) on connecting and again on every `send`,
+and puts a compact rendering of it in the system prompt. A send waits at most 500 ms for it (2 s
+while there is no document yet) and otherwise uses the previous one. `projectContext` exposes the current one.
+
 A third action, "Pin as panel" (ADR 0051 §7), keeps the question itself rather than the answer.
 `useAssistant()` exposes `pinnableQuery` — the query behind the last answer, or `null` — and
 `pinPanel(title, note?)`, which builds a spec with `panelSpecForQuery(query, title, note?)` and

@@ -1,7 +1,7 @@
 ---
 title: Project context
 description: GET /api/v1/context — the one read that tells an agent what your project's scenes, regions, custom events and capture channels actually are.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-27
 ---
 
 An agent that has never seen your project knows the _shape_ of this API — every metric, every
@@ -126,8 +126,8 @@ than one JSON kind is reported as `"mixed"`; `"null"` means every sampled value 
 
 - **MCP** — the same document is the `uptimizr://context` resource. Every curated prompt tells the
   agent to read it first.
-- **The in-browser assistant** — `useAssistant` fetches it when the collector connection is
-  established and injects a compact rendering into the system prompt. A collector too old to serve
-  the endpoint is not an error: the assistant simply runs without it.
+- **The in-browser assistant** — `useAssistant` reads it when the collector connection is
+  established and again on every message, and injects a compact rendering into the system prompt. A
+  collector too old to serve the endpoint is not an error: the assistant simply runs without it.
 - **Anything else** — `renderContextForPrompt()` in `@uptimizr/agent-core` turns the document into
   the same short prompt block, if you are building your own loop.
