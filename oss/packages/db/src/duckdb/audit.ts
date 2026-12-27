@@ -7,6 +7,7 @@ import {
   type AuditSurface,
 } from "../metadata.js";
 import type { DuckdbClient } from "./client.js";
+import { deleteWithoutIndexes, type MigratedIndex } from "./indexes.js";
 
 /**
  * Agent audit log for the DuckDB single-file store (#309, ADR 0051 §7).
@@ -101,13 +102,22 @@ export async function listAudit(
   return rows.map(toEntry);
 }
 
+const AUDIT_INDEXES: readonly MigratedIndex[] = [
+  { name: "agent_audit_project_at_idx", migration: "0037_agent_audit_idx" },
+];
+
 /**
  * Delete audit rows older than `cutoffMs` (epoch ms). Idempotent — deleting an
  * already-empty range is a no-op — so the collector can run it on a timer.
  * Returns nothing; the caller only needs to know it did not throw.
+ *
+ * Deletes through {@link deleteWithoutIndexes}: a plain `DELETE` can invalidate the
+ * database after an unclean exit, and this sweep is on by default.
  */
 export async function pruneAudit(client: DuckdbClient, cutoffMs: number): Promise<void> {
-  await client.run(`DELETE FROM agent_audit WHERE "at" < make_timestamp($cutoff)`, {
-    cutoff: Math.trunc(cutoffMs) * 1000,
+  await deleteWithoutIndexes(client, AUDIT_INDEXES, async (con) => {
+    await con.run(`DELETE FROM agent_audit WHERE "at" < make_timestamp($cutoff)`, {
+      cutoff: Math.trunc(cutoffMs) * 1000,
+    });
   });
 }
