@@ -72,6 +72,7 @@ import type {
   BoundaryContactStat,
   TrackingQualityStat,
 } from "../api";
+import { loadMeshTrend } from "./lib/meshTrend";
 import { mergeSceneProxies } from "./lib/sceneProxies";
 import { voxelHoverLabels } from "./lib/spatialLabels";
 
@@ -1040,13 +1041,6 @@ export const reachabilityPanel = definePanel<ReachabilityBin[]>({
   ),
 });
 
-/** Aim the per-mesh trend at ~24 buckets across the active range for a sparkline. */
-function trendInterval(ctx: PanelContext): number {
-  const { since, until } = ctx.params;
-  if (since == null || until == null || until <= since) return 3600;
-  return pickInterval(until - since, 24);
-}
-
 /** Part-popularity leaderboard (#74) data: per-mesh source split + trend buckets. */
 interface MeshLeaderboardData {
   sources: MeshSourceCount[];
@@ -1057,7 +1051,8 @@ interface MeshLeaderboardData {
  * Part-popularity leaderboard (#74) — React/HTML, half width. Ranked meshes with
  * a per-mesh trend sparkline (rising/falling delta) and an expandable input-source
  * split. The total/rank derive from summing the source split, so two reads — the
- * per-(mesh,source) split and the per-(mesh,bucket) trend — power the whole panel.
+ * per-(mesh,source) split and the per-(mesh,bucket) trend, which is read in pages —
+ * power the whole panel.
  */
 export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
   id: "mesh-leaderboard",
@@ -1069,12 +1064,7 @@ export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
   load: async (ctx) => {
     const [sources, trend] = await Promise.all([
       ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: 400 }),
-      ctx.api.topMeshesTrend({
-        ...scoped(ctx),
-        source: undefined,
-        interval: trendInterval(ctx),
-        limit: 2000,
-      }),
+      loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
     ]);
     return { sources, trend };
   },

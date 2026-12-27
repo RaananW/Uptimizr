@@ -1,7 +1,7 @@
 ---
 title: Serve the dashboard
 description: Run the Uptimizr dashboard to visualize heatmaps, mesh rankings, performance, and replay.
-lastUpdated: 2026-12-01
+lastUpdated: 2026-12-27
 ---
 
 The dashboard is a static single-page app built with Next.js. It reads from the collector's query
@@ -150,7 +150,8 @@ The **Part-popularity leaderboard** (#74) ranks meshes by how often people _act 
 two things the plain Mesh-rankings list doesn't: a per-row **trend sparkline** (rising/falling over
 the active range) and an **input-source split** (mouse / touch / keyboard / gamepad / XR) you can
 expand per row. It reads `GET /api/v1/meshes/sources` for the source split and
-`GET /api/v1/meshes/trend` for the sparkline.
+`GET /api/v1/meshes/trend` for the sparkline. In a scene with many meshes the panel reads the trend in
+several requests. If it is still too long to read in full, the rows show a dash instead of a trend.
 
 :::note[Active interactions only — gaze is excluded]
 The leaderboard counts **active** interactions only — `mesh_interaction` events (hover / pick /

@@ -37,6 +37,8 @@ interface RegisteredRoute {
   path: string;
   /** Querystring keys, or `null` when the route declares no querystring schema. */
   querystringKeys: readonly string[] | null;
+  /** The querystring schema itself, or `null` when the route declares none. */
+  querystring: z.ZodObject | null;
 }
 
 /**
@@ -61,13 +63,13 @@ const ROUTES_WITHOUT_METRICS: readonly string[] = [
   "/api/v1/scenes/:sceneId/regions",
 ];
 
-function querystringKeys(schema: unknown): readonly string[] | null {
+function querystringOf(schema: unknown): z.ZodObject | null {
   const querystring = (schema as { querystring?: unknown } | undefined)?.querystring;
   if (querystring == null) return null;
   if (!(querystring instanceof z.ZodObject)) {
     throw new Error("query route querystring is not a ZodObject");
   }
-  return Object.keys(querystring.shape);
+  return querystring;
 }
 
 /** Boot the read-route plugins in-process and capture their route table. */
@@ -80,11 +82,13 @@ async function collectRoutes(): Promise<RegisteredRoute[]> {
     const methods = Array.isArray(routeOptions.method)
       ? routeOptions.method
       : [routeOptions.method];
+    const querystring = querystringOf(routeOptions.schema);
     for (const method of methods) {
       routes.push({
         method,
         path: routeOptions.url,
-        querystringKeys: querystringKeys(routeOptions.schema),
+        querystringKeys: querystring && Object.keys(querystring.shape),
+        querystring,
       });
     }
   });
@@ -146,6 +150,22 @@ describe("metric registry ↔ collector query routes", () => {
       expect(actual, `${metric.id} (${metric.endpoint!.path})`).toEqual(declared);
     });
   }
+
+  // The registry's `maxRows` is what clients size their `limit` by: the agent
+  // tools publish it, and the panel catalog is tested against it in
+  // `@uptimizr/react`. A route that accepts less answers those clients with a 400.
+  // `insight_movers` is the one exception: its `limit` caps risers, fallers and
+  // unmoved metrics separately, so `maxRows` is three times the largest `limit`.
+  it("accepts a `limit` up to the registry's maxRows on every endpoint", () => {
+    const refused = metricsWithEndpoint
+      .filter((metric) => metric.filters.includes("limit") && metric.id !== "insight_movers")
+      .filter((metric) => {
+        const limit = getRoutes.get(metric.endpoint!.path)!.querystring!.shape.limit as z.ZodType;
+        return !limit.safeParse(String(metric.limits.maxRows)).success;
+      })
+      .map((metric) => `${metric.id} (${metric.endpoint!.path}): ${metric.limits.maxRows}`);
+    expect(refused, `routes capped below the registry: ${refused.join(", ")}`).toEqual([]);
+  });
 
   it("declares one pathParam per `:` segment of each endpoint", () => {
     for (const metric of metricsWithEndpoint) {

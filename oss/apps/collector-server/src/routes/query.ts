@@ -295,9 +295,13 @@ const rageClickQueryParams = pointerHeatmapQueryParams.extend({
   minRepeats: z.coerce.number().int().min(2).max(100).optional(),
 });
 
-/** Mesh-trend params (#74): pointer filters + a `bucket` interval in seconds. */
+/**
+ * Mesh-trend params (#74): pointer filters + a `bucket` interval in seconds. Rows
+ * are (mesh, bucket) pairs, so the cap is the registry's 2000, not the shared 1000.
+ */
 const meshTrendQueryParams = pointerHeatmapQueryParams.extend({
   interval: z.coerce.number().int().positive().max(31_536_000).optional(),
+  limit: z.coerce.number().int().positive().max(2000).optional(),
 });
 
 /** Reachability params (#151): pointer filters + a distance-band `bucketSize` (world units). */
