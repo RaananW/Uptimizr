@@ -299,7 +299,10 @@ function createReportingTransport(endpoint: string): Transport {
             `Collector: rejected batch (${res.status})${detail ? `: ${detail}` : ""}`,
           );
           // Match the default transport: a definitive 4xx is handled (dropped), a
-          // transient failure (5xx/408/429) is re-queued by the SDK.
+          // transient failure (5xx/408/429) is re-queued by the SDK. This is a copy:
+          // the source of truth is `isCollectResponseHandled` in
+          // oss/packages/sdk-core/src/collectResponse.ts, which is internal to the SDK.
+          // Change this when that rule changes.
           return res.status >= 400 && res.status < 500 && res.status !== 408 && res.status !== 429;
         }
         const body = (await res.json()) as { accepted?: number };
