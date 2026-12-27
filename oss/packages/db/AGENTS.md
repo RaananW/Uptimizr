@@ -101,6 +101,8 @@ every tool (collector + CLIs) shares one canonical file regardless of cwd.
 - **The audit log records key ids, never keys.** `agent_audit` rows carry `key_id`; serialize
   parameters with `serializeAuditParams()` (drops credential-shaped keys, bounds the document)
   before they reach a store, and clamp the endpoint with `clampAuditTool()`.
+- **Two connections.** `DuckdbClient.read` runs `SELECT`s on a connection of its own, so queries never
+  block ingest (ADR 0062). Writes go through `run`, `all` or `exclusive`, which share one queue.
 - **Single-writer store.** DuckDB allows only one read-write process per file; assume a single
   collector per `.duckdb` file. Back up = copy the file. Multi-writer / horizontal scale is an
   optional Postgres, SQL Server or ClickHouse store, not this package.

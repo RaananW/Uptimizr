@@ -10,6 +10,7 @@ import {
 } from "fastify-type-provider-zod";
 import type { CollectorConfig } from "./config.js";
 import type { CollectorStore } from "./store.js";
+import { withLookupCache } from "./lookupCache.js";
 import { createLiveBus, type LiveBus } from "./liveBus.js";
 import { attachApiKey, normalizeMcpBearer } from "./auth.js";
 import { storeProjectMetadata, type ProjectMetadataProvider } from "./projectMetadata.js";
@@ -87,7 +88,8 @@ function loggerOptions(logger: boolean | undefined): boolean | Record<string, un
  * store/DB stays swappable.
  */
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
-  const { store, config } = deps;
+  const { config } = deps;
+  const store = withLookupCache(deps.store);
   const liveBus = deps.liveBus ?? createLiveBus({ windowMs: config.liveWindowMs });
   const app = Fastify({
     logger: loggerOptions(deps.logger),

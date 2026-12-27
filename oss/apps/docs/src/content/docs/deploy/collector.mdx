@@ -134,7 +134,8 @@ To name places inside a scene (so spatial queries can be drilled with `?region=<
 :::caution[Single-writer constraint]
 DuckDB is an embedded, single-writer store: only **one process** may open the file read-write at a
 time. Run a single collector instance against a given file. Read-only access beside a running
-collector is not guaranteed, so stop the collector or inspect a copy of the file. For multi-writer
+collector is not guaranteed, so stop the collector or inspect a copy of the file. Inside the
+collector, dashboard queries and ingest don't wait for each other. For multi-writer
 / horizontal scale, use the [`postgres` store](#relational-path-postgres), the
 [`mssql` store](#relational-path-sql-server) or the
 [`clickhouse` store](#scale-path-clickhouse).
@@ -399,8 +400,9 @@ npx -p @uptimizr/collector-server uptimizr revoke-key <keyId>
 
 - **DuckDB:** stop the collector first, because only one process can open the file. The key is refused
   once the collector starts again.
-- **Postgres, SQL Server, ClickHouse:** run it while the collector is up. The key is refused from the
-  next request.
+- **Postgres, SQL Server, ClickHouse:** run it while the collector is up. The key is refused within
+  5 seconds, because each collector remembers a valid key for that long instead of looking it up on
+  every request.
 - Revoking can't be undone. Mint a new key with `new-key` instead.
 
 To cut off a leaked key at once, close its live access too. A live token the key already minted works
