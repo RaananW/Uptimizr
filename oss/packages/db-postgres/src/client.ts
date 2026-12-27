@@ -118,9 +118,17 @@ function refuseMalformedUrl(url: string): void {
     ? !url.includes("@")
     : /^(postgres(ql)?:|socket:|[a-z][\w+.-]*:\/\/)/i.test(url);
   if (isAddress) {
-    const { host, user = "", database = "" } = new pg.Client({ connectionString: url });
-    const isHost = host.startsWith("/") || !/[\s@=;&]/.test(host);
-    if (isHost && !/(password|pwd)\s*[=:]/i.test(`${user} ${database}`)) return;
+    try {
+      const { host, user = "", database = "" } = new pg.Client({ connectionString: url });
+      const isHost = host.startsWith("/") || !/[\s@=;&]/.test(host);
+      // With too few slashes, or a raw one in the password, the login is part of the database.
+      const isDatabase = !database.includes("@");
+      if (isHost && isDatabase && !/(password|pwd)\s*[=:]/i.test(`${user} ${database}`)) return;
+    } catch (error) {
+      // Such as a raw `/`, `?` or `#` in the password. Other errors, such as a missing
+      // certificate file, already say what is wrong.
+      if ((error as NodeJS.ErrnoException).code !== "ERR_INVALID_URL") throw error;
+    }
   }
   throw new Error(
     "Invalid Postgres address. POSTGRES_URL (or DATABASE_URL) must look like " +

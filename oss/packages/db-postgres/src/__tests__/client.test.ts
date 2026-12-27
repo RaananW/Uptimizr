@@ -14,6 +14,12 @@ describe("the Postgres address", () => {
     "postgres://u:x@host&password=SECRETPW/db",
     "postgres://u:x@host/db&password=SECRETPW",
     "postgres://u;password=SECRETPW:x@host/db",
+    "postgres:/u:SECRETPW@host/db",
+    "postgres:u:SECRETPW@host/db",
+    "postgres://host:5432/SECRETPW@x/db",
+    "postgres://u:SECRETPW/x@host/db",
+    "postgres://u:SECRETPW?x@host/db",
+    "postgres://u:SECRETPW#x@host/db",
   ])("is refused without being repeated: %s", (url) => {
     expect(() => open(url)).toThrow(/^Invalid Postgres address\. POSTGRES_URL((?!SECRETPW).)*$/);
   });
@@ -31,5 +37,9 @@ describe("the Postgres address", () => {
     "",
   ])("is accepted: %s", async (url) => {
     await open(url).close();
+  });
+
+  it("still reports what else is wrong with it", () => {
+    expect(() => open("postgres://u:p@host/db?sslrootcert=/no/such/file.pem")).toThrow(/ENOENT/);
   });
 });
