@@ -37,6 +37,24 @@ it.each([1, 2])("releases the file when opening connection %i fails", async (fai
   await db.close();
 });
 
+it("releases the file when setting the time zone fails", async () => {
+  const path = join(dir, "store.duckdb");
+  const run = vi
+    .spyOn(DuckDBConnection.prototype, "run")
+    .mockRejectedValueOnce(new Error("no such zone"));
+  const closeInstance = vi.spyOn(DuckDBInstance.prototype, "closeSync");
+  const closeConnection = vi.spyOn(DuckDBConnection.prototype, "closeSync");
+
+  await expect(createDuckdbClient(path)).rejects.toThrow("no such zone");
+  expect(run).toHaveBeenCalledExactlyOnceWith("SET GLOBAL TimeZone = 'UTC'");
+  expect(closeInstance).toHaveBeenCalledTimes(1);
+  expect(closeConnection).toHaveBeenCalledTimes(1);
+
+  const db = await createDuckdbClient(path);
+  expect(await db.all("SELECT 1 AS n")).toEqual([{ n: 1 }]);
+  await db.close();
+});
+
 it("reports the original error when closing fails too, and still closes the rest", async () => {
   const connect = DuckDBInstance.prototype.connect;
   vi.spyOn(DuckDBInstance.prototype, "connect")
