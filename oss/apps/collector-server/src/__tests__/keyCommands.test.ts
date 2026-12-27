@@ -156,6 +156,9 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
       ["revoke-key", "some-id", agent.key],
       ["list-keys", agent.key],
       ["list-keys", `--key=${agent.key}`],
+      // Without a command, the key stands where the command belongs.
+      [agent.key],
+      [` ${agent.key}`],
     ]);
     for (const { status, stdout, stderr } of results) {
       expect(status).toBe(1);
@@ -165,6 +168,12 @@ describe("uptimizr list-keys / revoke-key", { timeout: 60_000 }, () => {
       expect(stderr).not.toContain(agent.key.slice(4));
     }
     expect(await activeKeys()).toBe(3);
+  });
+
+  it("still names an unknown command", async () => {
+    const { status, stderr } = await cli("revoke-keys");
+    expect(status).toBe(1);
+    expect(stderr).toContain("Unknown command: revoke-keys");
   });
 
   it("says to stop the collector when the DuckDB file is in use", async () => {

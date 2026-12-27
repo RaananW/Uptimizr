@@ -59,6 +59,22 @@ describe("describeCliStore", () => {
       "clickhouse (ch.local:8123/stats)",
     ]);
   });
+
+  it.each(["/", "?", "#"])("prints only the kind when a password holds a raw %s", (char) => {
+    const at = `u:1234${char}SECRETPW@host`;
+    expect(
+      describeCliStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL: `postgres://${at}/db` }),
+    ).toBe("postgres");
+    expect(
+      describeCliStore({ COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL: `http://${at}:8123` }),
+    ).toBe("clickhouse");
+  });
+
+  it("prints only the kind when the URL can't be parsed", () => {
+    expect(describeCliStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL: "SECRETPW" })).toBe(
+      "postgres",
+    );
+  });
 });
 
 describe("openCliStore (duckdb)", () => {

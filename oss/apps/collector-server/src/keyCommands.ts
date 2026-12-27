@@ -5,6 +5,9 @@ import { LOOKUP_CACHE_TTL_MS } from "./lookupCache.js";
 const LIST_USAGE = "Usage: uptimizr list-keys [projectId]";
 const REVOKE_USAGE = "Usage: uptimizr revoke-key <keyId> (see: uptimizr list-keys)";
 
+/** Whether an argument holds an API key, pasted where something else belongs. */
+export const looksLikeKey = (arg: string): boolean => arg.includes("utk_");
+
 /**
  * The one id a key command takes, if given. Anything else is refused, because an
  * ignored argument would leave a key active, or revoke one, without a word about it.
@@ -13,7 +16,7 @@ const REVOKE_USAGE = "Usage: uptimizr revoke-key <keyId> (see: uptimizr list-key
  * jobs keep logs.
  */
 function idArgument(args: readonly string[], usage: string): string | undefined {
-  if (args.some((arg) => arg.includes("utk_"))) {
+  if (args.some(looksLikeKey)) {
     throw new Error(
       "That looks like an API key. Pass an id instead: `uptimizr list-keys` prints them.",
     );

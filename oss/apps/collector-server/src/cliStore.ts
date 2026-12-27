@@ -206,6 +206,17 @@ export function renderEnv(
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * The URL, if its host can be shown. A password with an unescaped `/`, `?` or `#`
+ * ends the host early, so `host` and what follows hold parts of the password. The
+ * `@` that belongs before the host then comes after it.
+ */
+function displayableUrl(value: string): URL | null {
+  if (!URL.canParse(value)) return null;
+  const url = new URL(value);
+  return `${url.pathname}${url.search}${url.hash}`.includes("@") ? null : url;
+}
+
 /** Which store the CLI is about to open, without its credentials, so a wrong one is noticed. */
 export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
   const kind = resolveCliStoreKind(env);
@@ -214,7 +225,7 @@ export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
     case "duckdb":
       return `duckdb (${resolve(settings.duckdb.path)})`;
     case "postgres": {
-      const url = URL.parse(settings.postgres.url);
+      const url = displayableUrl(settings.postgres.url);
       return url
         ? `postgres (${url.host}${url.pathname}, schema ${settings.postgres.schema})`
         : kind;
@@ -224,7 +235,7 @@ export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
       return `mssql (${server}/${database ?? settings.mssql.database})`;
     }
     case "clickhouse": {
-      const url = URL.parse(settings.clickhouse.url);
+      const url = displayableUrl(settings.clickhouse.url);
       return url ? `clickhouse (${url.host}/${settings.clickhouse.database})` : kind;
     }
   }

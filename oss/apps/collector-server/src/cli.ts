@@ -11,7 +11,7 @@ import {
   resolveCliStoreKind,
   type CliStoreKind,
 } from "./cliStore.js";
-import { cmdListKeys, cmdRevokeKey } from "./keyCommands.js";
+import { cmdListKeys, cmdRevokeKey, looksLikeKey } from "./keyCommands.js";
 
 /**
  * Unified `uptimizr` CLI (ADR 0029) — collapses the multi-step npm self-host
@@ -593,7 +593,12 @@ async function main(): Promise<void> {
       printUsage();
       return;
     default:
-      console.error(`Unknown command: ${cmd}\n`);
+      // Never repeat a pasted key: terminals and CI jobs keep logs.
+      console.error(
+        looksLikeKey(cmd)
+          ? "Expected a command. That looks like an API key.\n"
+          : `Unknown command: ${cmd}\n`,
+      );
       printUsage();
       process.exit(1);
   }
