@@ -62,6 +62,7 @@ export function VariantLeaderboardView({
   useEffect(() => {
     if (!conversion) {
       setRows(initialRows);
+      setLoading(false);
       setError(false);
       return;
     }

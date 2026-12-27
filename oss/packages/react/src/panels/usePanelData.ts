@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { AsyncState } from "../useAsync";
 import type { PanelContext, PanelDefinition } from "./contract";
+import { panelScope, panelScopeWithoutBounds } from "./scope";
 
 /** What {@link usePanelData} returns. */
 export interface PanelDataState<TData> extends AsyncState<TData> {
@@ -13,24 +14,6 @@ export interface PanelDataState<TData> extends AsyncState<TData> {
    * behind.
    */
   outdated: boolean;
-}
-
-/**
- * What a load is about: everything in the context that a viewer chooses. The time
- * bounds in `params` are left out, because a live refresh moves them on its own (a
- * relative window's `until` advances to now); `filters` has the window that was
- * picked.
- */
-function scopeOf(ctx: PanelContext): string {
-  const { since: _since, until: _until, ...params } = ctx.params;
-  return JSON.stringify({
-    connection: [ctx.baseUrl, ctx.apiKey],
-    surface: ctx.surface,
-    sessionId: ctx.sessionId ?? null,
-    settings: ctx.settings,
-    filters: ctx.filters,
-    params,
-  });
 }
 
 /** Options for {@link usePanelData}. */
@@ -54,8 +37,9 @@ export interface UsePanelDataOptions {
  * `revision` lets the host force a refetch (e.g. throttled live updates) without
  * changing the filters. A refresh is coalesced rather than restarted: when the
  * revision moves while this panel's previous load is still in flight for the
- * same panel, filters, surface, session, settings and collector, that load is allowed to finish
- * and exactly one more load follows it, against the latest context. Restarting
+ * same panel, filters, surface, session, settings and collector, that load is
+ * allowed to finish and exactly one more load follows it, against the latest
+ * context. The time bounds may move along with the revision. Restarting
  * instead would discard every result on a backend slower than the refresh
  * cadence (the panel would never update) and pile aborted queries onto it.
  * Any other change (filters, settings, session) still aborts and reloads at once.
@@ -81,8 +65,9 @@ export function usePanelData<TData>(
   // Per-panel settings (ADR 0039) also key the effect so a settings change
   // (e.g. the floor-plan `cellSize`) re-runs `load` against the new value.
   const key = JSON.stringify({ params: ctx.params, settings: ctx.settings });
-  // What a refresh may coalesce across, and what `outdated` compares.
-  const scope = scopeOf(ctx);
+  // What `outdated` compares, and what a refresh may coalesce across.
+  const scope = panelScope(ctx);
+  const target = panelScopeWithoutBounds(ctx);
 
   // The latest context, for the follow-up load a coalesced refresh runs.
   const ctxRef = useRef(ctx);
@@ -91,7 +76,7 @@ export function usePanelData<TData>(
   activeRef.current = active;
   const runRef = useRef<{
     panel: PanelDefinition<TData>;
-    scope: string;
+    target: string;
     controller: AbortController;
     /** A refresh arrived while this load was in flight. */
     pending: boolean;
@@ -119,7 +104,7 @@ export function usePanelData<TData>(
     if (unchanged) return;
 
     const current = runRef.current;
-    const sameTarget = current?.panel === panel && current.scope === scope;
+    const sameTarget = current?.panel === panel && current.target === target;
 
     if (!active) {
       // Nobody is looking, so load nothing; `loadedRef` still holds the old
@@ -149,7 +134,9 @@ export function usePanelData<TData>(
 
     const start = () => {
       const controller = new AbortController();
-      const run = { panel, scope, controller, pending: false };
+      // Not `scope`: a coalesced refresh may have moved it since.
+      const loadedScope = panelScope(ctxRef.current);
+      const run = { panel, target, controller, pending: false };
       runRef.current = run;
       setState((s) => ({ ...s, loading: true, error: null }));
       const followUp = () => {
@@ -163,7 +150,7 @@ export function usePanelData<TData>(
           if (runRef.current !== run) return;
           runRef.current = null;
           setState({ data, loading: false, error: null });
-          setDataScope(scope);
+          setDataScope(loadedScope);
           followUp();
         },
         (error: unknown) => {
@@ -181,7 +168,7 @@ export function usePanelData<TData>(
     start();
     // ctx is intentionally not a dep: it is rebuilt every render, so we key on
     // the stable, serialized inputs instead (and read the latest via ctxRef).
-  }, [panel, key, scope, revision, active]);
+  }, [panel, key, scope, target, revision, active]);
 
   // Abort whatever is in flight on unmount.
   useEffect(

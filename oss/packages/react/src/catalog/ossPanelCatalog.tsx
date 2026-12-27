@@ -15,6 +15,7 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { definePanel } from "../panels/contract";
+import { panelScope } from "../panels/scope";
 import type {
   PanelContext,
   PanelDataContext,
@@ -929,6 +930,7 @@ export const meshUvHeatmapPanel = definePanel<MeshCount[], typeof MESH_UV_HEATMA
     <MeshUvHeatmapView
       meshes={data ?? []}
       gridSize={ctx.settings.bins}
+      scope={panelScope(ctx)}
       fetchHeatmap={(mesh, signal) =>
         ctx.api.meshUvHeatmap({ ...scoped(ctx), mesh, bins: ctx.settings.bins }, { signal })
       }
@@ -1714,6 +1716,8 @@ interface FlowData {
   proxyMeshes: SceneProxyMesh[];
   /** Resolved base query (no camera mode) the panel re-issues per walk/orbit/all. */
   flowQuery: QueryParams;
+  /** What `flowQuery` is about, to tell a live refresh from a filter change. */
+  scope: string;
 }
 
 /**
@@ -1743,7 +1747,7 @@ export const flowPanel = definePanel<FlowData, typeof FLOW_SANKEY_SETTINGS>({
       ),
       resolveProxyMeshes(ctx),
     ]);
-    return { links, proxyMeshes, flowQuery };
+    return { links, proxyMeshes, flowQuery, scope: panelScope(ctx) };
   },
   render: ({ data, ctx }) => (
     <Lazy3D>
@@ -1754,6 +1758,7 @@ export const flowPanel = definePanel<FlowData, typeof FLOW_SANKEY_SETTINGS>({
         maxLinks={ctx.settings.maxLinks}
         api={ctx.api}
         flowQuery={data.flowQuery}
+        scope={data.scope}
         hasFirstPerson={ctx.capabilities.hasFirstPerson}
       />
     </Lazy3D>

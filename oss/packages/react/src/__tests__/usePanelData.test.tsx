@@ -56,6 +56,39 @@ describe("usePanelData", () => {
     expect(calls).toHaveLength(2);
   });
 
+  it("coalesces refreshes that move the bounds of a custom window, too", async () => {
+    const { panel, calls } = deferredPanel();
+    const at = (until: number) =>
+      ctxWith(until, { filters: { window: "custom", since: 0, until } });
+    const { result, rerender } = renderHook(
+      ({ ctx, revision }) => usePanelData(panel, ctx, revision),
+      { initialProps: { ctx: at(100), revision: 0 } },
+    );
+    for (let i = 1; i <= 4; i += 1) rerender({ ctx: at(100 + i), revision: i });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.ctx.signal.aborted).toBe(false);
+
+    await act(async () => calls[0]!.resolve("first"));
+    expect(result.current).toMatchObject({ data: "first", outdated: true });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.ctx.params.until).toBe(104);
+    // The data belongs to the window its load ran with, not to the first one.
+    await act(async () => calls[1]!.resolve("second"));
+    expect(result.current).toMatchObject({ data: "second", loading: false, outdated: false });
+  });
+
+  it("aborts at once when a brush moves a custom window", async () => {
+    const { panel, calls } = deferredPanel();
+    const at = (until: number) =>
+      ctxWith(until, { filters: { window: "custom", since: 0, until } });
+    const { rerender } = renderHook(({ ctx }) => usePanelData(panel, ctx, 0), {
+      initialProps: { ctx: at(100) },
+    });
+    rerender({ ctx: at(50) });
+    expect(calls).toHaveLength(2);
+    expect(calls[0]!.ctx.signal.aborted).toBe(true);
+  });
+
   it("aborts and reloads at once when the session changes", async () => {
     const { panel, calls } = deferredPanel();
     const { result, rerender } = renderHook(

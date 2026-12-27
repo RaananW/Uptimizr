@@ -67,6 +67,9 @@ export function useSpecPanels(api: CollectorApi | null): SpecPanelsState {
     };
   }, [api, revision]);
 
+  // Another project has other panels: drop these, also while its own are loading.
+  useEffect(() => () => setState(EMPTY), [api]);
+
   const reload = useCallback(() => setRevision((r) => r + 1), []);
 
   const unpin = useCallback(

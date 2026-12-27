@@ -15,18 +15,26 @@ import { PointerHeatmapCanvas } from "../../panels/views";
 export function MeshUvHeatmapView({
   meshes,
   gridSize,
+  scope = "",
   fetchHeatmap,
 }: {
   meshes: MeshCount[];
   gridSize: number;
+  /** Names the filters `meshes` is for. It stays the same across a live refresh. */
+  scope?: string;
   /** Reads one mesh's bins. `signal` aborts when the selection or the data moves on. */
   fetchHeatmap: (mesh: string, signal: AbortSignal) => Promise<HeatmapBin[]>;
 }) {
   const options = useMemo(() => meshes.filter((m) => m.mesh), [meshes]);
   const [selected, setSelected] = useState<string>(options[0]?.mesh ?? "");
-  const [bins, setBins] = useState<HeatmapBin[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** The last answer, with what it was asked for. */
+  const [result, setResult] = useState<{
+    mesh: string;
+    meshes: MeshCount[];
+    scope: string;
+    bins: HeatmapBin[];
+    error: string | null;
+  } | null>(null);
 
   // Hold the fetcher in a ref so its (per-render) identity never drives the
   // fetch effect — otherwise the inline `fetchHeatmap` closure the host passes
@@ -34,10 +42,8 @@ export function MeshUvHeatmapView({
   // live updates.
   const fetchRef = useRef(fetchHeatmap);
   fetchRef.current = fetchHeatmap;
-  // Track the last selection we fetched so we can tell a user-driven mesh switch
-  // (show the loading placeholder) apart from a background data refresh (repaint
-  // in place, keeping the current heatmap on screen).
-  const fetchedForRef = useRef<string | null>(null);
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
 
   // Keep the selection valid as the mesh list changes (filters/range switch).
   useEffect(() => {
@@ -50,36 +56,32 @@ export function MeshUvHeatmapView({
 
   // Fetch the selected mesh's UV bins. Re-runs when the selection changes OR when
   // the mesh list refreshes (`meshes` gets a new reference on each live refetch),
-  // so the heatmap stays current. The "Loading…" placeholder only appears on a
-  // selection change / first load — a background refresh swaps the new bins in
-  // place without tearing the canvas down, so the panel no longer flickers
-  // several times a second on the live dashboard.
+  // so the heatmap stays current.
   useEffect(() => {
-    if (!selected) {
-      setBins([]);
-      setLoading(false);
-      fetchedForRef.current = null;
-      return;
-    }
-    const selectionChanged = fetchedForRef.current !== selected;
-    fetchedForRef.current = selected;
+    if (!selected) return;
+    const asked = { mesh: selected, meshes, scope: scopeRef.current };
     const controller = new AbortController();
     const { signal } = controller;
-    if (selectionChanged) setLoading(true);
-    setError(null);
     fetchRef
       .current(selected, signal)
       .then((rows) => {
-        if (!signal.aborted) setBins(rows);
+        if (!signal.aborted) setResult({ ...asked, bins: rows, error: null });
       })
       .catch((e: unknown) => {
-        if (!signal.aborted) setError(e instanceof Error ? e.message : "Failed to load heatmap");
-      })
-      .finally(() => {
-        if (!signal.aborted) setLoading(false);
+        if (signal.aborted) return;
+        const error = e instanceof Error ? e.message : "Failed to load heatmap";
+        setResult({ ...asked, bins: [], error });
       });
     return () => controller.abort();
   }, [selected, meshes]);
+
+  // The placeholder shows for another mesh, and for a mesh list that belongs to other
+  // filters than the bins do. A live refresh swaps the new bins in place without
+  // tearing the canvas down, so the panel doesn't flicker on the live dashboard.
+  const current =
+    result?.mesh === selected && (result.meshes === meshes || result.scope === scope)
+      ? result
+      : null;
 
   if (options.length === 0) {
     return <p className="text-sm text-muted">No mesh interactions in this range yet.</p>;
@@ -101,14 +103,15 @@ export function MeshUvHeatmapView({
           ))}
         </select>
       </label>
-      <div className="flex min-h-[8rem] justify-center">
-        {error ? (
-          <p className="text-sm text-danger">{error}</p>
-        ) : loading ? (
+      {/* As tall as the canvas, so the panel keeps its height. */}
+      <div className="flex min-h-80 justify-center">
+        {current == null ? (
           <p className="text-sm text-muted">Loading…</p>
+        ) : current.error ? (
+          <p className="text-sm text-danger">{current.error}</p>
         ) : (
           <PointerHeatmapCanvas
-            bins={bins}
+            bins={current.bins}
             gridSize={gridSize}
             className="rounded-lg border border-edge"
           />

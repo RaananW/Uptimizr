@@ -76,6 +76,9 @@ interface Connection {
   apiKey: string;
 }
 
+/** Between picking another project and loading it, the page reads from nowhere. */
+const NO_CONNECTION: Connection = { baseUrl: "", apiKey: "" };
+
 interface ProjectOption {
   id: string;
   name: string;
@@ -91,6 +94,9 @@ export default function Page() {
   // half-typed key never mixes two projects.
   const [connection, setConnection] = useState<Connection>({ baseUrl, apiKey });
   const connectionRef = useRef(connection);
+  // Counts what was opened and closed, so that a session whose metadata answers late
+  // doesn't open after the viewer went elsewhere.
+  const openingRef = useRef(0);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -213,6 +219,8 @@ export default function Page() {
   // Read the page's own data again: the scene list and the first-person signal.
   const load = useCallback(async () => {
     const target = connectionRef.current;
+    // A project was picked and not loaded yet.
+    if (target === NO_CONNECTION) return;
     setStatus("loading");
     setError(null);
     setDetail(null);
@@ -269,7 +277,14 @@ export default function Page() {
       if (next.baseUrl !== current.baseUrl || next.apiKey !== current.apiKey) {
         connectionRef.current = next;
         setConnection(next);
-        // These describe the previous project's visitors.
+        openingRef.current += 1;
+        // All of this describes the previous project.
+        setScenes([]);
+        setHasFirstPerson(false);
+        if (filtersRef.current.scene) {
+          filtersRef.current = { ...filtersRef.current, scene: undefined };
+          setFilters(filtersRef.current);
+        }
         setLiveFeed([]);
         setLiveSceneId(undefined);
         liveSceneIdRef.current = undefined;
@@ -421,13 +436,17 @@ export default function Page() {
       // Jump rather than glide: a smooth scroll would bring every panel on the way
       // into view, and so load them all.
       if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
+      const opening = ++openingRef.current;
       setDetail({ id, meta: null });
       setDetailStatus("loading");
       setHiddenTypes(new Set());
       try {
-        setDetail(await fetchSessionMeta(id));
+        const opened = await fetchSessionMeta(id);
+        if (openingRef.current !== opening) return;
+        setDetail(opened);
         setDetailStatus("ready");
       } catch (err) {
+        if (openingRef.current !== opening) return;
         setDetailStatus("error");
         setError(
           err instanceof ApiError
@@ -444,6 +463,7 @@ export default function Page() {
   const closeSession = useCallback(() => {
     const pid = selectedIdRef.current;
     if (pid) pushPath(projectPath(pid));
+    openingRef.current += 1;
     setDetail(null);
     setDetailStatus("idle");
     setHiddenTypes(new Set());
@@ -460,6 +480,12 @@ export default function Page() {
       const next = projects.find((p) => p.id === id);
       setSelectedId(id);
       if (next) setApiKey(next.apiKey);
+      // Let go of the previous project, so that neither a late answer nor a waiting live
+      // refetch (the effect above drops it) brings it back under the new one's name.
+      connectionRef.current = NO_CONNECTION;
+      setConnection(NO_CONNECTION);
+      openingRef.current += 1;
+      pendingSessionRef.current = null;
       setHasFirstPerson(false);
       setScenes([]);
       setStatus("idle");
