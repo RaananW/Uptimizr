@@ -1,7 +1,7 @@
 ---
 title: Run the collector
 description: Self-host the Uptimizr collector from npm — the OSS default needs no Docker, just a single DuckDB file.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-27
 ---
 
 import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -318,7 +318,7 @@ them with comments):
 | `COLLECTOR_RATE_LIMIT_MAX` / `_WINDOW_MS`          | Default request budget per client (`600` per `60000` ms). A key's own budget overrides it.      |
 | `COLLECTOR_INGEST_RATE_LIMIT_MAX` / `_WINDOW_MS`   | Request budget for `POST /api/v1/collect` (`300` per `60000` ms).                               |
 | `EVENT_RETENTION_DAYS`                             | Must be a number; anything else stops the collector at startup. Delete events older than this many days (default `0`: keep forever). Also removes those days from every aggregate, and does not shrink a DuckDB file ([details](/docs/deploy/privacy/#event-retention)). |
-| `AUDIT_RETENTION_DAYS`                             | How long agent-audit rows are kept (default `30`; `0` keeps them forever).                      |
+| `AUDIT_RETENTION_DAYS`                             | How long agent-audit rows are kept, in days (default `30`, also when left blank; `0` keeps them forever). Must be a number; anything else stops the collector at startup. |
 | `AUDIT_DASHBOARD_REQUESTS`                         | Also audit the dashboard's own requests (default off — see below).                              |
 | `COLLECTOR_MCP_HTTP`                               | Serve MCP over Streamable HTTP at `/mcp` (default **off** — see below).                         |
 | `COLLECTOR_MCP_MAX_SESSIONS`                       | Concurrent MCP sessions (default `50`); one too many is refused with `503`.                     |

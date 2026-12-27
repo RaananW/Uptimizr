@@ -84,3 +84,23 @@ describe("loadConfig — EVENT_RETENTION_DAYS", () => {
     }
   });
 });
+
+describe("loadConfig — AUDIT_RETENTION_DAYS", () => {
+  it("keeps audit rows for 30 days unless it is set", () => {
+    expect(loadConfig({ ...baseEnv }).auditRetentionDays).toBe(30);
+    expect(loadConfig({ ...baseEnv, AUDIT_RETENTION_DAYS: " " }).auditRetentionDays).toBe(30);
+  });
+
+  it("reads a number of days, and 0 as forever", () => {
+    expect(loadConfig({ ...baseEnv, AUDIT_RETENTION_DAYS: " 90 " }).auditRetentionDays).toBe(90);
+    expect(loadConfig({ ...baseEnv, AUDIT_RETENTION_DAYS: "0" }).auditRetentionDays).toBe(0);
+  });
+
+  it("refuses a value that would silently keep audit rows forever", () => {
+    for (const value of ["30d", "forever", "-1", "Infinity"]) {
+      expect(() => loadConfig({ ...baseEnv, AUDIT_RETENTION_DAYS: value })).toThrow(
+        /AUDIT_RETENTION_DAYS must be a number of days/,
+      );
+    }
+  });
+});
