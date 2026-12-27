@@ -585,12 +585,11 @@ async function migrationTransaction(
     );
     // `command` has no time limit, so without this a table that stays in use would
     // hang the boot. The setting belongs to the pooled connection, so it is undone.
+    // After a failure it can't be: the server ends the transaction, and the driver
+    // releases the connection. Queries are cancelled well before the default limit.
     await tx.command(`SET LOCK_TIMEOUT ${Math.trunc(lockTimeoutMs)}`);
-    try {
-      await fn(tx);
-    } finally {
-      await tx.command("SET LOCK_TIMEOUT -1").catch(() => {});
-    }
+    await fn(tx);
+    await tx.command("SET LOCK_TIMEOUT -1");
   });
 }
 

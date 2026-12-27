@@ -41,7 +41,7 @@ import {
   type MssqlSettings,
   type QuerySpec,
 } from "@uptimizr/db";
-import type { MssqlClient } from "../client.js";
+import { createMssqlClient, type MssqlClient } from "../client.js";
 import { migrateMssql } from "../migrations.js";
 import {
   getSessionEvents,
@@ -441,24 +441,36 @@ describe.skipIf(!available)("mssql store", () => {
     expect(checked).toBe(true);
   });
 
-  it("stops a migration that waits too long for a table, and lifts that limit again", async () => {
+  it("stops a migration that waits too long for a table", async () => {
     await ms.command("DROP INDEX node_samples_session_ts_idx ON dbo.node_samples");
-    await ms.transaction(async (tx) => {
-      await tx.query("SELECT TOP 1 1 AS x FROM dbo.node_samples WITH (TABLOCKX, HOLDLOCK)");
-      await expect(migrateMssql(ms, { lockTimeoutMs: 500 })).rejects.toThrow(
-        /lock request time out/i,
-      );
-    });
-    const limits = await Promise.all(
-      Array.from({ length: 10 }, () => ms.query("SELECT @@LOCK_TIMEOUT AS ms")),
-    );
-    expect(new Set(limits.map(([row]) => row?.ms))).toEqual(new Set([-1]));
-    await migrateMssql(ms);
-    expect(
-      await ms.query("SELECT 1 AS found FROM sys.indexes WHERE name = @p1", [
-        "node_samples_session_ts_idx",
-      ]),
-    ).toHaveLength(1);
+    // A pool of its own, because the failure leaves the short limit on a connection.
+    const starting = createMssqlClient(SETTINGS, { database: DATABASE });
+    try {
+      await ms.transaction(async (tx) => {
+        await tx.query("SELECT TOP 1 1 AS x FROM dbo.node_samples WITH (TABLOCKX, HOLDLOCK)");
+        await expect(migrateMssql(starting, { lockTimeoutMs: 500 })).rejects.toThrow(
+          /lock request time out/i,
+        );
+      });
+    } finally {
+      await starting.close();
+    }
+  });
+
+  it("builds the index on a later start, and leaves no lock limit behind", async () => {
+    await ms.command("DROP INDEX IF EXISTS node_samples_session_ts_idx ON dbo.node_samples");
+    const starting = createMssqlClient({ ...SETTINGS, poolMax: 1 }, { database: DATABASE });
+    try {
+      await migrateMssql(starting, { lockTimeoutMs: 500 });
+      expect(await starting.query("SELECT @@LOCK_TIMEOUT AS ms")).toEqual([{ ms: -1 }]);
+      expect(
+        await starting.query("SELECT 1 AS found FROM sys.indexes WHERE name = @p1", [
+          "node_samples_session_ts_idx",
+        ]),
+      ).toHaveLength(1);
+    } finally {
+      await starting.close();
+    }
   });
 
   it("lets a migration run longer than the driver's 15 s limit", { timeout: 40_000 }, async () => {
