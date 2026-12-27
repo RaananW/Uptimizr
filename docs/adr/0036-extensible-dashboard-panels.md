@@ -107,7 +107,12 @@ the result in `Panel` chrome with uniform loading/error states, and places it in
 
 - Per-panel `load()` replaces the single batched `Promise.all`. Distinct queries still run
   concurrently (panels mount together), but identical queries are no longer deduped for free; a
-  shared per-query request cache on the context is a noted future optimization.
+  shared per-query request cache on the context is a noted future optimization. _Update (2026-12-27,
+  #408): panels no longer all load on mount. A panel first loads when it is about to scroll into view,
+  not while it is collapsed, and refetches touch only the panels on screen. A custom panel must
+  therefore not count on its `load` or `render` running when the dashboard opens. A panel that is out of
+  view keeps its last data and gets no new `ctx` until it is back; data for earlier filters or another
+  session is marked as updating until the new data arrives._
 - Migrating all 24 built-ins to the contract is incremental: the host and legacy panels coexist
   during the transition (this iteration ports three representative panels — React/HTML, 2D canvas,
   and 3D Babylon — as proof). _Update (2026-09): the migration is complete — every analytics panel

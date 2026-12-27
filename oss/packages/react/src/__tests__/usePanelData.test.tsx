@@ -93,6 +93,69 @@ describe("usePanelData", () => {
     expect(calls[1]!.ctx.params).toEqual({ since: 0, until: 200 });
   });
 
+  describe("outdated", () => {
+    const base = {
+      baseUrl: "http://c",
+      apiKey: "k1",
+      filters: { window: "1h", scene: "a" },
+    } as unknown as Partial<PanelContext>;
+    const start = async () => {
+      const { panel, calls } = deferredPanel();
+      const view = renderHook(
+        (p: { ctx: PanelContext; revision: number; active: boolean }) =>
+          usePanelData(panel, p.ctx, p.revision, { active: p.active }),
+        { initialProps: { ctx: ctxWith(100, base), revision: 0, active: true } },
+      );
+      // Nothing on screen yet, so nothing to mark.
+      expect(view.result.current.outdated).toBe(false);
+      await act(async () => calls[0]!.resolve("a"));
+      expect(view.result.current).toMatchObject({ data: "a", outdated: false });
+      return { calls, ...view };
+    };
+
+    it.each<[string, Partial<PanelContext>]>([
+      ["the scene", { filters: { window: "1h", scene: "b" } }],
+      ["the time window", { filters: { window: "24h", scene: "a" } }],
+      ["a query param", { params: { since: 0, until: 100, source: "touch" } }],
+      ["the session", { sessionId: "s2" }],
+      ["a setting", { settings: { cellSize: 2 } }],
+      ["the project", { apiKey: "k2" }],
+      ["the collector", { baseUrl: "http://d" }],
+    ])(
+      "marks the data when %s changes, out of view too, until the new data is in",
+      async (_, change) => {
+        const { calls, result, rerender } = await start();
+        const ctx = ctxWith(100, { ...base, ...change });
+        rerender({ ctx, revision: 0, active: false });
+        expect(result.current).toMatchObject({ data: "a", outdated: true });
+        expect(calls).toHaveLength(1);
+
+        rerender({ ctx, revision: 0, active: true });
+        expect(calls).toHaveLength(2);
+        expect(result.current).toMatchObject({ data: "a", outdated: true });
+        await act(async () => calls[1]!.resolve("b"));
+        expect(result.current).toMatchObject({ data: "b", outdated: false });
+      },
+    );
+
+    it("leaves a live refresh unmarked, in view and out of it", async () => {
+      const { calls, result, rerender } = await start();
+      rerender({ ctx: ctxWith(200, base), revision: 1, active: true });
+      expect(calls).toHaveLength(2);
+      expect(result.current).toMatchObject({ data: "a", loading: true, outdated: false });
+      rerender({ ctx: ctxWith(300, base), revision: 2, active: false });
+      expect(result.current.outdated).toBe(false);
+    });
+
+    it("is not outdated when the viewer goes back to what the data is for", async () => {
+      const { result, rerender } = await start();
+      const other = ctxWith(100, { ...base, sessionId: "s2" });
+      rerender({ ctx: other, revision: 0, active: false });
+      rerender({ ctx: ctxWith(100, base), revision: 0, active: false });
+      expect(result.current.outdated).toBe(false);
+    });
+  });
+
   describe("while inactive (#408)", () => {
     const render = (panel: PanelDefinition<string>, active: boolean) =>
       renderHook(
@@ -106,7 +169,12 @@ describe("usePanelData", () => {
       const { result, rerender } = render(panel, false);
       rerender({ ctx: ctxWith(200), revision: 1, active: false });
       expect(calls).toHaveLength(0);
-      expect(result.current).toEqual({ data: null, loading: true, error: null });
+      expect(result.current).toEqual({
+        data: null,
+        loading: true,
+        error: null,
+        outdated: false,
+      });
 
       rerender({ ctx: ctxWith(200), revision: 1, active: true });
       expect(calls).toHaveLength(1);

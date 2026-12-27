@@ -113,7 +113,8 @@ import type { PanelDefinition, PanelContext } from "@uptimizr/react";
 Every `CollectorApi` read takes `{ signal }` (`ReadOptions`) as its last argument, and
 `ossPanelCatalog.test.tsx` fails on a catalog panel that drops it. A shared GET is cancelled only when
 every caller has aborted. A host runs `load` with `usePanelData(panel, ctx, revision, { active })` and
-passes `active: false` while the panel is off screen or collapsed.
+passes `active: false` while the panel is off screen or collapsed. The hook keeps the previous data until
+the new data is in; mark it while `outdated` is `true` (it is for other filters, session, settings or collector).
 
 ### Pinned panel specs (ADR 0051 §7)
 

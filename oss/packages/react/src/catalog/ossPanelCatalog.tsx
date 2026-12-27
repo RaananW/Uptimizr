@@ -356,7 +356,7 @@ function Lazy3D({ children }: { children: ReactNode }) {
   return (
     <Suspense
       fallback={
-        <div className="grid min-h-[12rem] place-items-center text-sm text-fg-muted">
+        <div className="grid aspect-video place-items-center text-sm text-fg-muted">
           Loading 3D view…
         </div>
       }

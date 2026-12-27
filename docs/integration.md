@@ -3666,7 +3666,7 @@ export const myPanel = definePanel<MyData>({
 });
 ```
 
-`load(ctx)` runs when the panel first scrolls into view, and again whenever the filters, surface, or
+`load(ctx)` runs when the panel is about to scroll into view for the first time, and again whenever the filters, surface, or
 inspected session change. The host tracks `loading` / `error` and aborts `ctx.signal` when a load is
 superseded; pass the signal to every read so the request is cancelled too. A panel that is off
 screen or collapsed doesn't load; it catches up when it is visible again. Omit
@@ -3738,9 +3738,10 @@ clamped/validated) and re-runs `load()` whenever a value changes. Every panel al
 per surface in `localStorage` by default; embeds can plug in their own `PanelStateStore`.
 
 Under live traffic, the visible panels with a `load()` auto-refetch on the **overview** surface as
-events arrive, at most every 5 seconds. The **session** drill-down is a frozen snapshot; a panel that should keep updating while
-following an in-progress session subscribes via `ctx.live.subscribe(...)` and reacts to events
-where `event.sessionId === ctx.sessionId`.
+events arrive, at most every 5 seconds. In the **session** drill-down of a session that is still live,
+the visible panels refetch when new events for that session arrive, at most every 2 seconds. A panel
+that needs each event as it happens subscribes via `ctx.live.subscribe(...)` and, in a session, reacts
+to events where `event.sessionId === ctx.sessionId`.
 
 Panels are registered at **build time** by appending to the `builtinPanels` array in
 the dashboard's `src/panels/registry.tsx`; the `PanelHost` filters by surface and each

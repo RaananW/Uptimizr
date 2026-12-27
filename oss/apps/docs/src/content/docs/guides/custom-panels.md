@@ -38,13 +38,16 @@ panel card, title, and grid cell.
 
 ### Loading data
 
-Give the panel a `load(ctx)` that returns a promise. The host runs it when the panel first scrolls
-into view, and again whenever the filters, the surface, or the inspected session change. It tracks
+Give the panel a `load(ctx)` that returns a promise. The host runs it when the panel is about to
+scroll into view for the first time, and again whenever the filters, the surface, or the inspected session change. It tracks
 `loading` / `error` for you, and aborts `ctx.signal` when a load is superseded. Pass that signal to
 every read, as above, so the request is cancelled too.
 
 A panel that is off screen or collapsed doesn't load. It keeps what it last showed and catches up
-when it is visible again.
+when it is visible again. If that was for other filters or another session, the host dims it and
+marks it **Updating…** until the new data is in. While a panel has no data yet, the host holds space
+for it: 16:9 for a full-width `clientOnly` panel, a square map's height for a half-width one, and a
+short table's height for the others.
 
 Panels that self-fetch inside `render` (e.g. a Babylon scene managing its own requests) simply omit
 `load`. The host first renders them when they scroll into view, and gives them no new `ctx` while they
@@ -492,6 +495,10 @@ the same one.
 In your own host, pass `usePanelData` the option `{ active: false }` while a panel is off screen or
 collapsed. It then starts no load, and catches up when `active` turns `true`. The default is
 `true`, so a host that doesn't pass it loads every panel at once.
+
+`usePanelData` returns `{ data, loading, error, outdated }`. `outdated` is `true` while `data` still
+belongs to other filters, another session, other settings or another collector than `ctx` has now, so
+mark it in your host. It stays `false` during a live refresh, which only moves the time window along.
 
 To render the whole set, iterate `ossPanelCatalog` with your own chrome: each entry has `id`, `title`,
 `span` and `surfaces`, and you call `panel.load(ctx)` and `panel.render({ data, ctx })` with a
