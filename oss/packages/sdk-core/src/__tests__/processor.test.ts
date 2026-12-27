@@ -84,6 +84,9 @@ function makeFakeWorker() {
     emitResult: (id: number, ok: boolean) => {
       for (const l of messageListeners) l({ data: { type: "result", id, ok } });
     },
+    emitMessage: (data: unknown) => {
+      for (const l of messageListeners) l({ data });
+    },
     emitError: () => {
       for (const l of errorListeners) l({});
     },
@@ -220,6 +223,68 @@ describe("createWorkerProcessor", () => {
     const pending = processor.process(batchOf(sampleEvent("a")));
     fake.emitError();
     await expect(pending).resolves.toBe(false);
+  });
+
+  it("reports a failed worker once and never leaves a later send hanging", async () => {
+    const fake = makeFakeWorker();
+    fake.setAutoRespond(false);
+    const order: string[] = [];
+    const processor = createWorkerProcessor({
+      endpoint: "https://collect.test",
+      unloadTransport: mockTransport().transport,
+      workerFactory: () => fake.worker,
+      onFailure: () => order.push("failure"),
+    })!;
+
+    const pending = processor.process(batchOf(sampleEvent("a"))).then(() => order.push("settled"));
+    fake.emitError();
+    fake.emitError();
+    await pending;
+    expect(order).toEqual(["failure", "settled"]); // the owner can switch before it re-queues
+    expect(fake.worker.terminate).toHaveBeenCalledTimes(1);
+
+    await expect(processor.process(batchOf(sampleEvent("b")))).resolves.toBe(false);
+    expect(fake.batchMessages()).toHaveLength(1);
+  });
+
+  it("does not report a failure after dispose", () => {
+    const fake = makeFakeWorker();
+    const onFailure = vi.fn();
+    const processor = createWorkerProcessor({
+      endpoint: "https://collect.test",
+      unloadTransport: mockTransport().transport,
+      workerFactory: () => fake.worker,
+      onFailure,
+    })!;
+    processor.dispose();
+    fake.emitError();
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("reports the settled parts of a batch the worker did not finish", async () => {
+    for (const end of ["error", "dispose"] as const) {
+      const fake = makeFakeWorker();
+      fake.setAutoRespond(false);
+      const processor = createWorkerProcessor({
+        endpoint: "https://collect.test",
+        unloadTransport: mockTransport().transport,
+        workerFactory: () => fake.worker,
+      })!;
+      const onPartial = vi.fn();
+      const pending = processor.process(
+        batchOf(sampleEvent("a"), sampleEvent("b"), sampleEvent("c")),
+        onPartial,
+      );
+      const { id } = fake.batchMessages()[0]!.message as { id: number };
+      fake.emitMessage({ type: "progress", id, handled: 1 });
+      fake.emitMessage({ type: "progress", id, handled: 2 });
+      expect(onPartial).not.toHaveBeenCalled(); // progress alone settles nothing
+
+      if (end === "error") fake.emitError();
+      else processor.dispose();
+      await expect(pending).resolves.toBe(false);
+      expect(onPartial.mock.calls).toEqual([[2]]);
+    }
   });
 
   it("passes a transfer list alongside buffer-backed batches", async () => {

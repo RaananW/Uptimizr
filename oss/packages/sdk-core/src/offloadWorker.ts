@@ -7,6 +7,7 @@ import { utf8Length } from "./utf8.js";
 import type {
   WorkerEventsMessage,
   WorkerInbound,
+  WorkerProgressMessage,
   WorkerResultMessage,
   WorkerUnloadDoneMessage,
 } from "./offloadProtocol.js";
@@ -76,7 +77,13 @@ scope.addEventListener("message", (event) => {
     case "snapshot": {
       if (!aggregator) return;
       eventBuffer = [];
-      aggregator.ingest(message.snapshot);
+      try {
+        aggregator.ingest(message.snapshot);
+      } catch (error) {
+        // Uncaught, it would reach the page as an `error` event, which there means the
+        // worker is gone. Drop the one snapshot; what it emitted before still goes out.
+        console.error("[uptimizr] snapshot dropped", error);
+      }
       if (eventBuffer.length > 0) {
         const out: WorkerEventsMessage = {
           type: "events",
@@ -115,6 +122,8 @@ async function dispatch(id: number, batch: CollectRequest): Promise<void> {
           const part = JSON.stringify({ ...batch, events });
           if (!(await post(part, utf8Length(part)))) break;
           handled += events.length;
+          const progress: WorkerProgressMessage = { type: "progress", id, handled };
+          scope.postMessage(progress);
         }
       }
     }

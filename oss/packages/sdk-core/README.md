@@ -175,8 +175,10 @@ const client = new UptimizrClient({
 This is fully optional and safe by default:
 
 - **Default is `"main"`** — identical to the behaviour without this option.
-- **Never required for correctness.** If a worker cannot be created (no `Worker`, a restrictive
-  CSP, server-side rendering), the client transparently falls back to the main thread.
+- **Never required for correctness.** If a worker cannot be created (no `Worker`, server-side
+  rendering), or its file does not load (a wrong URL, a restrictive CSP), the client falls back to
+  the main thread and keeps the events already in the queue. Performance and bone samples captured
+  before the failure may be lost.
 - **The final flush on page unload always runs on the main thread**, where `navigator.sendBeacon`
   is reliable — so no events are lost when the tab closes.
 - **Same retry rule as the default transport.** The worker treats a 2xx or a definitive 4xx
@@ -187,7 +189,8 @@ This is fully optional and safe by default:
 
 If your bundler does not understand the default
 `new Worker(new URL("./offloadWorker.js", import.meta.url))` pattern, supply your own worker via
-the `createWorker` option.
+the `createWorker` option. If you host the worker file yourself, take it from the same SDK version as
+the page and replace both when you upgrade: the messages between them can change in any release.
 
 ## Scripts
 

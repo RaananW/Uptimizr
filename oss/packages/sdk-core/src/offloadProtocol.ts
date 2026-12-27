@@ -89,6 +89,17 @@ export interface WorkerResultMessage {
   handled?: number;
 }
 
+/**
+ * Sent after each settled part of a batch the worker had to split, so that if the
+ * worker goes away part-way, those events are not sent again.
+ */
+export interface WorkerProgressMessage {
+  type: "progress";
+  id: number;
+  /** As {@link WorkerResultMessage.handled}, so far. */
+  handled: number;
+}
+
 /** Finalized events produced by the worker-resident aggregator (#10). */
 export interface WorkerEventsMessage {
   type: "events";
@@ -105,4 +116,5 @@ export interface WorkerUnloadDoneMessage {
 }
 
 /** Messages the worker sends back to the main thread. */
-export type WorkerOutbound = WorkerResultMessage | WorkerEventsMessage | WorkerUnloadDoneMessage;
+export type WorkerOutbound =
+  WorkerResultMessage | WorkerProgressMessage | WorkerEventsMessage | WorkerUnloadDoneMessage;

@@ -1,4 +1,8 @@
-import type { Aggregator, AggregatorConfig } from "./aggregation/aggregator.js";
+import {
+  createAggregator,
+  type Aggregator,
+  type AggregatorConfig,
+} from "./aggregation/aggregator.js";
 import { collectSnapshotTransferables, type Snapshot } from "./aggregation/snapshot.js";
 import { defaultWorkerFactory, type WorkerFactory, type WorkerLike } from "./processor.js";
 import type { EventInput } from "./types.js";
@@ -69,13 +73,29 @@ export interface WorkerAggregationSinkOptions {
    * same asset the transport processor uses.
    */
   workerFactory?: WorkerFactory;
+  /** Called once when the worker fails and the sink carries on without it. */
+  onFailure?: () => void;
 }
+
+/**
+ * Most snapshots kept for replay while the worker has not answered yet. The ones taken
+ * every frame have a limit of their own, so that they cannot crowd out a camera pose, a
+ * hover or a gesture, which are sent only once.
+ */
+const MAX_UNCONFIRMED_PER_FRAME = 300;
+const MAX_UNCONFIRMED_DISCRETE = 1000;
+
+const isPerFrame = ({ channel }: Snapshot): boolean =>
+  channel === "visibilityTick" || channel === "node";
 
 /**
  * Create a worker-backed aggregation sink (ADR 0031 follow-up, #10). Returns
  * `null` when a worker cannot be constructed (no `Worker` global, the bundler did
  * not emit the asset, a restrictive CSP, SSR, or tests) so the caller can fall
  * back to a main-thread sink — worker mode is never required for correctness.
+ *
+ * A worker that cannot load (a missing file, a `worker-src` policy) only says so
+ * later, with an `error` event. The sink then aggregates on the main thread itself.
  *
  * Uses its own dedicated worker instance (separate from the transport
  * processor's) so the existing transport seam stays untouched; each worker only
@@ -96,12 +116,45 @@ export function createWorkerAggregationSink(
   let disposed = false;
   let nextId = 1;
   const pendingDrains = new Map<number, () => void>();
+  /** Set once the worker has failed: aggregates on the main thread from then on. */
+  let fallback: ((snapshot: Snapshot, capturedAt: number) => void) | undefined;
+  /**
+   * What was sent before the worker's first message. Until then it has produced
+   * nothing, so if it fails these can be replayed without repeating an event.
+   * Snapshots that carry buffers are not kept: posting them gave the buffers away.
+   */
+  let unconfirmed: Array<{ snapshot: Snapshot; capturedAt: number }> | undefined = [];
+  let unconfirmedPerFrame = 0;
+
+  const keepForReplay = (snapshot: Snapshot, capturedAt: number): void => {
+    if (!unconfirmed) {
+      return;
+    }
+    if (isPerFrame(snapshot)) {
+      if (unconfirmedPerFrame >= MAX_UNCONFIRMED_PER_FRAME) {
+        return;
+      }
+      unconfirmedPerFrame++;
+    } else if (unconfirmed.length - unconfirmedPerFrame >= MAX_UNCONFIRMED_DISCRETE) {
+      const oldest = unconfirmed.findIndex((kept) => !isPerFrame(kept.snapshot));
+      unconfirmed.splice(oldest, 1);
+    }
+    unconfirmed.push({ snapshot, capturedAt });
+  };
+
+  const releaseDrains = (): void => {
+    for (const resolve of pendingDrains.values()) {
+      resolve();
+    }
+    pendingDrains.clear();
+  };
 
   worker.addEventListener("message", (event) => {
     const data = event.data as WorkerOutbound | undefined;
-    if (!data) {
-      return;
+    if (!data || disposed || fallback) {
+      return; // late: what it reports has been replayed, or nobody wants it any more
     }
+    unconfirmed = undefined;
     if (data.type === "events") {
       options.onEvents(data.events, data.capturedAt);
     } else if (data.type === "unloadDone") {
@@ -113,12 +166,36 @@ export function createWorkerAggregationSink(
     }
   });
 
-  // If the worker errors, unblock any pending drain so unload still completes.
+  // The worker never answers again after this (it did not load, usually): carry on
+  // here, and unblock any pending drain so unload still completes.
   worker.addEventListener("error", () => {
-    for (const resolve of pendingDrains.values()) {
-      resolve();
+    if (disposed || fallback) {
+      return;
     }
-    pendingDrains.clear();
+    worker.terminate?.();
+    options.onFailure?.();
+    let ts = 0;
+    const aggregator = createAggregator({
+      ...options.config,
+      emit: (e) => options.onEvents([e], ts),
+    });
+    fallback = (snapshot, capturedAt) => {
+      ts = capturedAt;
+      try {
+        aggregator.ingest(snapshot);
+      } catch (error) {
+        // As in the worker: drop the one snapshot, and keep it out of the render loop.
+        console.error("[uptimizr] snapshot dropped", error);
+      }
+    };
+    try {
+      for (const { snapshot, capturedAt } of unconfirmed ?? []) {
+        fallback(snapshot, capturedAt);
+      }
+    } finally {
+      unconfirmed = undefined;
+      releaseDrains();
+    }
   });
 
   try {
@@ -133,17 +210,25 @@ export function createWorkerAggregationSink(
       if (disposed) {
         return;
       }
+      if (fallback) {
+        fallback(snapshot, capturedAt);
+        return;
+      }
       try {
+        const transfer = collectSnapshotTransferables(snapshot);
         worker.postMessage(
           { type: "snapshot", capturedAt, snapshot } satisfies WorkerSnapshotMessage,
-          collectSnapshotTransferables(snapshot),
+          transfer,
         );
+        if (transfer.length === 0) {
+          keepForReplay(snapshot, capturedAt);
+        }
       } catch {
         /* drop a single snapshot rather than throw into the render loop */
       }
     },
     drain(): Promise<void> {
-      if (disposed) {
+      if (disposed || fallback) {
         return Promise.resolve();
       }
       const id = nextId++;
@@ -162,10 +247,7 @@ export function createWorkerAggregationSink(
         return;
       }
       disposed = true;
-      for (const resolve of pendingDrains.values()) {
-        resolve();
-      }
-      pendingDrains.clear();
+      releaseDrains();
       worker.terminate?.();
     },
   };

@@ -147,3 +147,88 @@ test("worker offload delivers a backlog larger than the collector's body limit (
     )
     .toEqual(Array.from({ length: COUNT }, (_, i) => i)); // all of them, each once
 });
+
+/**
+ * A worker that never loads. `new Worker()` does not throw for a missing file or for
+ * a `worker-src` policy: the browser reports either as an `error` event later on. The
+ * client must then deliver, aggregate and stop on the main thread, losing no event.
+ */
+for (const [reason, blocked] of [
+  ["its file is missing", "file"],
+  ["a worker-src policy blocks it", "csp"],
+] as const) {
+  test(`worker offload falls back to the main thread when ${reason}`, async ({ page, request }) => {
+    await page.route("**/missing-worker.js", (route) =>
+      route.fulfill({ status: 404, body: "not found" }),
+    );
+    // A script-free file the dev server really serves: Chromium does not let a page that
+    // Playwright fulfills send beacons to a collector on localhost.
+    await page.goto("/package.json");
+    if (blocked === "csp") {
+      await page.evaluate(() => {
+        const policy = document.createElement("meta");
+        policy.httpEquiv = "Content-Security-Policy";
+        policy.content = "worker-src 'none'";
+        document.head.append(policy);
+      });
+    }
+
+    const result = await page.evaluate(
+      async ([endpoint, projectId, missingFile]) => {
+        const specifier = "/@id/@uptimizr/sdk-core";
+        const { UptimizrClient } = (await import(specifier)) as typeof SdkCore;
+        /** Resolves "hung" when `work` has not settled after 5 s. */
+        const settles = (work: Promise<void>) =>
+          Promise.race([
+            work.then(() => "settled"),
+            new Promise<string>((resolve) => setTimeout(() => resolve("hung"), 5000)),
+          ]);
+        const client = new UptimizrClient({
+          projectId,
+          endpoint,
+          offload: "worker",
+          flushIntervalMs: 0,
+          ...(missingFile
+            ? { createWorker: () => new Worker("/missing-worker.js", { type: "module" }) }
+            : {}),
+        });
+        let sample = (_x: number): void => {};
+        client.use({
+          name: "test",
+          start(ctx) {
+            const ingest = ctx.createAggregation({});
+            sample = (x) =>
+              ingest({ channel: "camera", position: [x, 0, 0], direction: [0, 0, 1] });
+            return { stop: () => {} };
+          },
+        });
+        client.start();
+        client.track("before");
+        sample(1);
+        const early = client.flush(); // in flight when the worker fails
+        const inFlight = await settles(early);
+        await new Promise((resolve) => setTimeout(resolve, 500)); // the other worker fails too
+        sample(7);
+        client.track("after");
+        const flush = await settles(client.flush());
+        client.track("last");
+        const stop = await settles(client.stop());
+        return { sessionId: client.sessionId, inFlight, flush, stop };
+      },
+      [COLLECTOR_URL, PROJECT_ID, blocked === "file"] as const,
+    );
+    expect(result).toMatchObject({ inFlight: "settled", flush: "settled", stop: "settled" });
+
+    await waitForEventTypes(request, result.sessionId, ["session_end"]);
+    const events = (await readSessionEvents(request, result.sessionId)) as unknown as Array<{
+      type: string;
+      name?: string;
+    }>;
+    expect(events.filter((e) => e.type === "custom").map((e) => e.name)).toEqual([
+      "before",
+      "after",
+      "last",
+    ]);
+    expect(events.filter((e) => e.type === "camera_sample")).toHaveLength(2);
+  });
+}

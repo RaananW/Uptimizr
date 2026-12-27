@@ -155,8 +155,13 @@ canvas.addEventListener("click", (e) => {
 `offload: "worker"` moves the SDK's **processing** phase off the render thread into a same-origin
 module worker; `offload: "main"` (the default) keeps everything synchronous and is byte-for-byte
 identical. Worker mode is purely a performance valve — correctness never depends on it, and it
-silently falls back to the main thread where workers are unavailable (older embeds, restrictive CSP,
-SSR, tests).
+falls back to the main thread where workers are unavailable (older embeds, SSR, tests) or the worker
+file does not load (a wrong URL, a `worker-src` policy). Events already in the queue are kept;
+performance and bone samples captured before the failure may be lost.
+
+If you host the worker file yourself and pass it through `createWorker`, take it from the same SDK
+version as the page and replace both when you upgrade: the messages between them can change in any
+release.
 
 What moves to the worker when enabled:
 
