@@ -130,6 +130,10 @@ To name places inside a scene (so spatial queries can be drilled with `?region=<
   indexes first, in a separate statement. The next start creates them again.
 
 - **Back up** = copy the `.duckdb` file. **Reset** = delete it and re-run `uptimizr init`.
+- All times in the file are UTC. Collectors up to 2.5.3 stored the created and updated dates of
+  projects, API keys, annotations, saved analyses, glossary terms, panels, scenes and subscriptions in
+  the host's time zone. Dates written then stay off by the host's UTC offset, because the file doesn't
+  record which zone it was. Event times were always UTC.
 
 :::caution[Single-writer constraint]
 DuckDB is an embedded, single-writer store: only **one process** may open the file read-write at a

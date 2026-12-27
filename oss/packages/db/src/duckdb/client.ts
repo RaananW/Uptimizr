@@ -104,6 +104,11 @@ export async function createDuckdbClient(path: string): Promise<DuckdbClient> {
   }
   const instance = await DuckDBInstance.create(path);
   const connection = await instance.connect();
+  // `now()` in a `TIMESTAMP` column is stored in the session's time zone, by default
+  // the host's, and every reader takes it as UTC. `GLOBAL` covers both connections.
+  // Don't pass it to `create`: DuckDB applies options before it loads its built-in ICU,
+  // so it would download another copy, and fail to open without a network.
+  await connection.run("SET GLOBAL TimeZone = 'UTC'");
   const readConnection = await instance.connect();
   const enqueue = createQueue();
   const enqueueRead = createQueue();
