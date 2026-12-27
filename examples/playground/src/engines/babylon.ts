@@ -253,13 +253,15 @@ export function createBabylonEngineModule(options: BabylonEngineOptions): Engine
     // Live click feedback + a developer-defined `custom` event per pick.
     let clickCount = 0;
     scene.onPointerObservable.add((info) => {
+      // Check the type first: on a pointer move, reading `pickInfo` is what makes
+      // Babylon run its lazy pick, so every move would cost a raycast (#419).
+      if (info.type !== PointerEventTypes.POINTERPICK) return;
       const mesh = info.pickInfo?.pickedMesh;
-      if (info.type === PointerEventTypes.POINTERPICK && mesh && setup.isPickable(mesh.name)) {
-        flashMesh(mesh.name);
-        clickCount += 1;
-        ctx.onBoxPick(mesh.name);
-        client.track(pickEvent, { box: mesh.name, totalPicks: clickCount });
-      }
+      if (!mesh || !setup.isPickable(mesh.name)) return;
+      flashMesh(mesh.name);
+      clickCount += 1;
+      ctx.onBoxPick(mesh.name);
+      client.track(pickEvent, { box: mesh.name, totalPicks: clickCount });
     });
 
     // Large-scene section auto-switching (ADR 0040 §5): when the scene declares
