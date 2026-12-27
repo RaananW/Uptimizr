@@ -12,8 +12,9 @@ indexes. The DuckDB CLI does this. A later `DELETE` that reaches such a row rais
 invalidates the whole database. The collector process keeps running and `/health` stays `ok`, but
 every API key is refused and ingest fails.
 
-The two retention sweeps are safe, because they drop the indexes around their delete. Every other
-delete was still a plain `DELETE`. We staged the failure for each table on DuckDB 1.5.6:
+The two retention sweeps are safe, because they drop the indexes around their delete. ADR 0052 still
+lists the audit sweep (`pruneAudit`) as exposed; [#512](https://github.com/RaananW/Uptimizr/pull/512)
+has since closed that gap. Every other delete was still a plain `DELETE`. We staged the failure for each table on DuckDB 1.5.6:
 
 | Statement                                                                                          | Result                      |
 | -------------------------------------------------------------------------------------------------- | --------------------------- |
@@ -27,7 +28,8 @@ The last group has only `PRIMARY KEY` and `UNIQUE` indexes, which the replay kee
 ## Decision
 
 1. **`migrateDuckdb` drops and rebuilds the secondary indexes of those five tables on every boot**,
-   from the migrations that declare them. Everything that opens the store runs it, so plain deletes
+   from the migrations that declare them and at their place in the migration order, so that a later
+   migration which changes rows is safe too. Everything that opens the store runs it, so plain deletes
    are then safe for the life of the process: DuckDB locks the file, so no other tool can damage the
    indexes while the collector runs.
 2. **`events`, `node_samples` and `agent_audit` are left out.** They grow without a bound, and their
@@ -38,11 +40,15 @@ The last group has only `PRIMARY KEY` and `UNIQUE` indexes, which the replay kee
 
 ### Positive
 
-- One repair covers every delete, including ones added later.
+- One repair covers every delete from those five tables, including ones added later by a request, the
+  scheduler or a migration.
 - An affected file heals on the next start, with nothing for the operator to do.
 
 ### Negative / trade-offs
 
+- `events`, `node_samples` and `agent_audit` stay exposed to any delete that is not a sweep. A migration
+  that deletes their rows, or updates a column in one of their indexes, must drop those indexes first
+  and recreate them after, each in its own statement.
 - Every boot pays for the rebuild, because a damaged file can't be told from a healthy one. With
   10,000 rows in each of the five tables it took about 0.1 s.
 

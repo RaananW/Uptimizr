@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PanelSpecV1, Subscription } from "@uptimizr/schema";
 import { createDuckdbClient, type DuckdbClient } from "../duckdb/client.js";
-import { BOOT_REBUILT_INDEXES, indexMigrationSql, migrateDuckdb } from "../duckdb/migrations.js";
+import {
+  BOOT_REBUILT_INDEXES,
+  DUCKDB_MIGRATIONS,
+  indexMigrationSql,
+  migrateDuckdb,
+} from "../duckdb/migrations.js";
 import { createPanelSpec, deletePanelSpec, listPanelSpecs } from "../duckdb/panelSpecs.js";
 import {
   createAnnotation,
@@ -174,6 +179,24 @@ describe("duckdb index repair at boot", () => {
     const db = await open();
     expect(await remove(db)).toBe(true);
     await db.close();
+  });
+
+  it("repairs the indexes before a later migration changes rows", async () => {
+    const analysis = { title: "Lobby", query: { metric: "perf_summary" }, conclusion: "fine" };
+    await damage((db) => createSavedAnalysis(db, "p1", { ...author, analysis }));
+
+    const migrations = DUCKDB_MIGRATIONS as { id: string; sql: string }[];
+    migrations.push({
+      id: "9999_test_cleanup",
+      sql: "DELETE FROM saved_analyses WHERE title = 'Lobby'",
+    });
+    try {
+      const db = await open();
+      expect(await db.all("SELECT * FROM saved_analyses")).toEqual([]);
+      await db.close();
+    } finally {
+      migrations.pop();
+    }
   });
 
   it("names every index as its migration does", () => {

@@ -635,17 +635,18 @@ export const BOOT_REBUILT_INDEXES: readonly MigratedIndex[] = [
 ];
 
 /**
- * Apply all DuckDB migrations in order, then rebuild {@link BOOT_REBUILT_INDEXES}.
- * Idempotent — safe to run on every boot. If the process dies between a drop and
- * its rebuild, the index migration restores the index on the next boot.
+ * Apply all DuckDB migrations in order, rebuilding {@link BOOT_REBUILT_INDEXES}
+ * where their own migration comes up, so a later migration that changes rows finds
+ * complete indexes. Idempotent — safe to run on every boot. If the process dies
+ * between a drop and its rebuild, the index migration restores the index on the
+ * next boot.
  */
 export async function migrateDuckdb(client: DuckdbClient): Promise<void> {
-  for (const migration of DUCKDB_MIGRATIONS) {
-    await client.run(migration.sql);
-  }
-  for (const { name, migration } of BOOT_REBUILT_INDEXES) {
-    await client.run(`DROP INDEX IF EXISTS ${name}`);
-    await client.run(indexMigrationSql(migration));
+  const rebuilt = new Map(BOOT_REBUILT_INDEXES.map((index) => [index.migration, index.name]));
+  for (const { id, sql } of DUCKDB_MIGRATIONS) {
+    const index = rebuilt.get(id);
+    if (index) await client.run(`DROP INDEX IF EXISTS ${index}`);
+    await client.run(sql);
   }
   // Flush the WAL into the main file. `ALTER TABLE ... ADD COLUMN` entries crash
   // DuckDB's WAL replay on the next open, so checkpointing here keeps a
