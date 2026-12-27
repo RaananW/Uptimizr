@@ -78,7 +78,15 @@ export type WorkerInbound =
 export interface WorkerResultMessage {
   type: "result";
   id: number;
+  /** `true` when the whole batch needs no further attempt. */
   ok: boolean;
+  /**
+   * How many events, counted from the start of the batch, need no further attempt.
+   * The worker posts an oversized batch in parts and stops at the first part that
+   * must be retried (#417), so with `ok: false` this can be more than `0`, and only
+   * the events after it go back to the queue.
+   */
+  handled?: number;
 }
 
 /** Finalized events produced by the worker-resident aggregator (#10). */

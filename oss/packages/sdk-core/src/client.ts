@@ -137,7 +137,8 @@ export class UptimizrClient {
   /**
    * Byte cap for a steady-state batch. The worker processor posts with `fetch`
    * (no beacon quota) and sizing would serialize on the main thread, which is
-   * what offload exists to avoid (ADR 0031), so it lifts the cap.
+   * what offload exists to avoid (ADR 0031), so it lifts the cap. The worker
+   * applies its own, larger one after serializing (#417).
    */
   private steadyStateMaxBytes = MAX_BATCH_BYTES;
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -560,13 +561,23 @@ export class UptimizrClient {
         this.steadyStateMaxBytes,
       );
       remaining -= taken.events.length;
-      const ok = await this.processor.process({
-        schemaVersion: SCHEMA_VERSION,
-        events: taken.events,
-      });
+      let handled = 0;
+      const ok = await this.processor.process(
+        { schemaVersion: SCHEMA_VERSION, events: taken.events },
+        (count) => {
+          handled = count;
+        },
+      );
       if (!ok) {
-        this.queue.requeue(taken);
-        this.log("flush failed; re-queued", taken.events.length);
+        // The worker posts an oversized batch in parts (#417): what it already
+        // settled must not be sent again, and it counts as progress for the backoff.
+        if (handled > 0) this.endBackoff();
+        const rest: TakenEvents = {
+          events: taken.events.slice(handled),
+          entries: taken.entries.slice(handled),
+        };
+        this.queue.requeue(rest);
+        this.log("flush failed; re-queued", rest.events.length);
         this.scheduleRetry();
         return false;
       }

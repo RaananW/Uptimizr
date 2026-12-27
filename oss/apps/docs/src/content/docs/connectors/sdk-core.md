@@ -1,7 +1,7 @@
 ---
 title: sdk-core (advanced)
 description: Build an UptimizrClient directly for custom transports, beforeSend hooks, and multiple collectors.
-lastUpdated: 2026-12-09
+lastUpdated: 2026-12-27
 ---
 
 `trackScene` is the one-call path. When you need finer control — a custom transport, a `beforeSend`
@@ -90,8 +90,9 @@ client.emit({ type: "asset_load", name: "hero.glb", loadMs: 842 });
 ```
 
 `flush` sends the queue in batches of at most 1,000 events and about 60 KB of JSON, one at a time
-and in order, so a backlog fits under the browser's `sendBeacon` quota (with `offload: "worker"`,
-only the event cap applies, since the worker posts with `fetch`). Only one flush runs at a
+and in order, so a backlog fits under the browser's `sendBeacon` quota. With `offload: "worker"`
+the worker posts with `fetch`, so the bound is about 900 KB, which stays under the collector's default
+1 MiB body limit; see [worker offload](#worker-offload-opt-in). Only one flush runs at a
 time; a call made while one is running joins it. When a batch fails, it stays queued in order and
 the client retries after 1 s, doubling up to 60 s, instead of on every new event. Calling `flush()`
 yourself still tries at once, and the page-exit flush ignores the backoff. A custom `transport`
@@ -167,7 +168,8 @@ What moves to the worker when enabled:
 - **Serialization + steady-state dispatch** — `JSON.stringify` and the `fetch`/`sendBeacon` for
   ordinary batches. The worker settles each response by the same rule as the default transport: a
   2xx or a definitive 4xx (other than 408/429) is done, while a network error, 5xx, 408 or 429 is
-  re-queued for the next flush.
+  re-queued for the next flush. A batch over about 900 KB is split in the worker and posted in parts,
+  in order. If a part fails, only that part and what follows it are re-queued.
 
 What always stays on the main thread: reading engine state (frustum tests, bounds, gaze rays, FPS,
 pointer/keyboard observers) and the **terminal unload flush** on stop/`pagehide`, whose `sendBeacon`

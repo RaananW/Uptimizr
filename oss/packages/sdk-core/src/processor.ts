@@ -26,8 +26,12 @@ export interface Processor {
   /**
    * Serialize and deliver a steady-state batch. Resolves `true` on success;
    * `false` re-queues the batch for the next attempt.
+   *
+   * A processor that sends a batch in parts may settle only the start of it. It then
+   * calls `onPartial` with the number of leading events that need no further attempt,
+   * before resolving `false`, and only the events after those are re-queued (#417).
    */
-  process(batch: CollectRequest): Promise<boolean>;
+  process(batch: CollectRequest, onPartial?: (handled: number) => void): Promise<boolean>;
   /**
    * Deliver the **final** batch on page unload. This MUST run on the main/page
    * thread: `navigator.sendBeacon` is only reliable from the page context during
@@ -160,7 +164,7 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
 
   let nextId = 1;
   let disposed = false;
-  const pending = new Map<number, (ok: boolean) => void>();
+  const pending = new Map<number, (ok: boolean, handled?: number) => void>();
 
   const settleAll = (ok: boolean): void => {
     for (const resolve of pending.values()) {
@@ -177,7 +181,7 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
     const resolve = pending.get(data.id);
     if (resolve) {
       pending.delete(data.id);
-      resolve(data.ok);
+      resolve(data.ok, data.handled);
     }
   });
 
@@ -198,13 +202,16 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
   }
 
   return {
-    process(batch: CollectRequest): Promise<boolean> {
+    process(batch: CollectRequest, onPartial?: (handled: number) => void): Promise<boolean> {
       if (disposed) {
         return Promise.resolve(false);
       }
       const id = nextId++;
       return new Promise<boolean>((resolve) => {
-        pending.set(id, resolve);
+        pending.set(id, (ok, handled = 0) => {
+          if (!ok && handled > 0) onPartial?.(handled);
+          resolve(ok);
+        });
         try {
           worker.postMessage(
             { type: "batch", id, batch } satisfies WorkerBatchMessage,

@@ -114,8 +114,10 @@ different delivery mechanism.
 
 A flush sends the queue as batches of at most 1,000 events (`LIMITS.maxBatchEvents`) and about
 60 KB of JSON, one at a time and in order, so each fits under the browser's `sendBeacon` quota
-(64 KiB in Chromium). With `offload: "worker"` the worker posts with `fetch`, so only the event cap
-applies. A custom transport receives the same bounded batches. Only one flush runs at a time; a
+(64 KiB in Chromium). With `offload: "worker"` the worker posts with `fetch`, so a request can hold
+up to about 900 KB of JSON, which stays under the collector's default 1 MiB body limit; the worker
+splits a larger batch itself and posts the parts in order. If a part fails, only that part and what
+follows it are retried. A custom transport receives the same bounded batches. Only one flush runs at a time; a
 `flush()` call made while one is running joins it. When a batch fails, it and everything after it
 stay queued in order, and the client retries after 1 s, doubling up to 60 s, instead of on every
 new event. The batch-size and interval triggers wait the backoff out; an explicit `flush()` still

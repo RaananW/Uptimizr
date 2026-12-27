@@ -1,7 +1,7 @@
 ---
 title: Ingestion
 description: The collector's batched event ingestion endpoint.
-lastUpdated: 2026-12-09
+lastUpdated: 2026-12-27
 ---
 
 The SDK delivers events to a single ingestion endpoint. You normally never call this directly — a
@@ -50,7 +50,9 @@ The ingest budget is per client, separate from the read budget:
 - **Bounded batches.** A flush is split into batches of at most 1,000 events and about 60 KB of
   JSON, sent one at a time and in order, so each one fits under the browser's beacon quota (64 KiB
   in Chromium) and the collector's batch limit. With `offload: "worker"` the worker posts with
-  `fetch`, which has no beacon quota, so only the event cap applies there.
+  `fetch`, which has no beacon quota, so it sends up to about 900 KB per request, under the
+  collector's default 1 MiB body limit. If you lower `COLLECTOR_BODY_LIMIT` below that, a large
+  worker batch is answered `413` and dropped.
 - **Retries back off.** A failed batch stays queued in order and is retried after 1 s, doubling up
   to 60 s, not on every new event. The page-exit flush ignores the backoff.
 - **Samples are dropped first.** If the queue passes `maxQueueSize` (default `1000`) during an
