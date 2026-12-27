@@ -117,7 +117,7 @@ export async function createApiKey(
       label: cols.label,
       rateLimitMax: cols.rateLimitMax,
       rateLimitWindowMs: cols.rateLimitWindowMs,
-      // Not the column default: `now()` is stored in the host's time zone.
+      // The same clock as `revoked_at`.
       createdAtUs: Date.now() * 1000,
     },
   );
