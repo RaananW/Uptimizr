@@ -99,7 +99,7 @@ export class UptimizrClient {
 
   private readonly queue: EventQueue;
   private readonly transport: Transport;
-  private readonly processor: Processor;
+  private processor: Processor;
   private readonly beforeSend?: (event: AnyEvent) => AnyEvent | null;
   private readonly collectors: Collector[] = [];
   private readonly running: RunningCollector[] = [];
@@ -141,6 +141,8 @@ export class UptimizrClient {
    * applies its own, larger one after serializing (#417).
    */
   private steadyStateMaxBytes = MAX_BATCH_BYTES;
+  /** Set when an offload worker failed: later aggregation sinks do not try another. */
+  private workerFailed = false;
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The last `viewport_resize` sent, so {@link resume} can tell whether it is stale. */
   private lastViewport: string | undefined;
@@ -723,6 +725,12 @@ export class UptimizrClient {
         const worker = createWorkerProcessor({
           endpoint: this.config.endpoint,
           unloadTransport: this.transport,
+          onFailure: () => {
+            this.workerFailed = true;
+            this.log("offload worker failed; delivering on the main thread");
+            this.steadyStateMaxBytes = MAX_BATCH_BYTES;
+            this.processor = createMainProcessor(this.transport);
+          },
           ...(config.createWorker
             ? { workerFactory: config.createWorker as unknown as WorkerFactory }
             : {}),
@@ -761,13 +769,17 @@ export class UptimizrClient {
   }
 
   private openAggregationSink(config: AggregatorConfig): AggregationSink {
-    if (this.config.offload === "worker" && !this.customTransport) {
+    if (this.config.offload === "worker" && !this.customTransport && !this.workerFailed) {
       const sink = createWorkerAggregationSink({
         config,
         onEvents: (events, capturedAt) => {
           for (const event of events) {
             this.emitInternal(event, capturedAt);
           }
+        },
+        onFailure: () => {
+          this.workerFailed = true;
+          this.log("offload worker failed; aggregating on the main thread");
         },
         ...(this.createWorkerFn
           ? { workerFactory: this.createWorkerFn as unknown as WorkerFactory }

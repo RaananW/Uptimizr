@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { anyEventSchema, LIMITS, SCHEMA_VERSION, type CollectRequest } from "@uptimizr/schema";
 import { UptimizrClient } from "../client.js";
 import type { WorkerLike } from "../processor.js";
+import type { CollectorContext } from "../types.js";
 
 /**
  * In-memory stand-in for a dedicated `Worker`, auto-replying success to each
@@ -40,6 +41,19 @@ function makeFakeWorker() {
   };
 }
 
+/** A worker that accepts messages, never answers, and fails when told to. */
+function makeDeadWorker() {
+  const errorListeners: Array<(event: unknown) => void> = [];
+  const worker: WorkerLike = {
+    postMessage: vi.fn(),
+    addEventListener(type: "message" | "error", listener: (event: never) => void) {
+      if (type === "error") errorListeners.push(listener as (event: unknown) => void);
+    },
+    terminate: vi.fn(),
+  };
+  return { worker, fail: () => errorListeners.forEach((l) => l({})) };
+}
+
 /**
  * Boot the **real** `offloadWorker.ts` module behind a {@link WorkerLike}: the
  * module's `self` is a stub whose `postMessage` feeds the page-side listeners
@@ -49,6 +63,7 @@ function makeFakeWorker() {
 async function bootRealWorker(responses: Array<number | Error>) {
   const pageListeners: Array<(event: { data: unknown }) => void> = [];
   const workerListeners: Array<(event: { data: unknown }) => void> = [];
+  const errorListeners: Array<(event: unknown) => void> = [];
   const posted: Array<{ events: Array<{ type: string; name?: string }> }> = [];
   const sizes: number[] = []; // UTF-8 bytes of each posted body
   let call = 0;
@@ -81,10 +96,12 @@ async function bootRealWorker(responses: Array<number | Error>) {
     },
     addEventListener(type: "message" | "error", listener: (event: never) => void) {
       if (type === "message") pageListeners.push(listener as (event: { data: unknown }) => void);
+      else errorListeners.push(listener as (event: unknown) => void);
     },
     terminate: vi.fn(),
   };
-  return { worker, fetch, posted, sizes };
+  const fail = () => errorListeners.forEach((l) => l({}));
+  return { worker, fetch, posted, sizes, fail };
 }
 
 const baseConfig = {
@@ -95,6 +112,7 @@ const baseConfig = {
 } as const;
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -350,5 +368,139 @@ describe("offload: worker body size bound (#417)", () => {
     client.track("after");
     await client.flush();
     expect(real.posted.map((_, i) => names(i))).toEqual([["before"], ["huge"], ["after"]]);
+  });
+
+  it("restarts the backoff after a partial success", async () => {
+    vi.useFakeTimers();
+    // Three failures raise the delay to 4 s; then one part is accepted before the next failure.
+    const { real, client } = await boot([503, 503, 503, 202, 503, 202]);
+    trackLarge(client, 300, 4000); // two parts
+    await client.flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(real.fetch).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(4000); // part one accepted, part two fails
+    expect(real.fetch).toHaveBeenCalledTimes(5);
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(real.fetch).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(1); // back to the first delay, not the next one up
+    expect(real.fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it("asks for keepalive only when the body fits its 64 KiB quota in bytes", async () => {
+    const { real, client } = await boot([202]);
+    const keepalive = (i: number) => real.fetch.mock.calls[i]![1].keepalive;
+    client.track("small");
+    await client.flush();
+    expect(keepalive(0)).toBe(true);
+
+    trackLarge(client, 15, 2000, "\u4e16");
+    await client.flush();
+    expect(JSON.stringify(real.posted[1]).length).toBeLessThan(64_000);
+    expect(real.sizes[1]).toBeGreaterThan(65_536);
+    expect(keepalive(1)).toBe(false);
+  });
+
+  it("does not send accepted parts again when the worker dies part-way", async () => {
+    const onMain: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init!.body)) as { events: Array<{ name?: string }> };
+      onMain.push(...body.events.flatMap((e) => e.name ?? []));
+      return { ok: true, status: 202 } as Response;
+    });
+    const { real, client, names } = await boot([202]);
+    const expected = trackLarge(client, 900, 4000);
+    // The third part never gets an answer: the worker fails instead.
+    const answer = real.fetch.getMockImplementation()!;
+    let third!: () => void;
+    const reached = new Promise<void>((resolve) => (third = resolve));
+    real.fetch.mockImplementation((url, init) => {
+      if (real.fetch.mock.calls.length < 3) return answer(url, init);
+      third();
+      return new Promise(() => {});
+    });
+    const flushed = client.flush();
+    await reached;
+    await Promise.resolve(); // let the last progress message through
+    real.fail();
+    await flushed;
+    await client.stop();
+
+    const accepted = [...names(0), ...names(1)];
+    expect(accepted.length).toBeGreaterThan(0);
+    expect([...accepted, ...onMain]).toEqual(expected);
+  });
+});
+
+// A worker file that is missing, or blocked by a `worker-src` policy, does not make
+// `new Worker()` throw: the browser reports it later, with an `error` event.
+describe("offload: a worker that fails to load", () => {
+  function boot() {
+    const bodies: Array<{ events: Array<{ type: string; name?: string }> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      bodies.push(JSON.parse(String(init!.body)) as (typeof bodies)[number]);
+      return { ok: true, status: 202 } as Response;
+    });
+    const workers: Array<ReturnType<typeof makeDeadWorker>> = [];
+    const createWorker = vi.fn(() => {
+      const dead = makeDeadWorker();
+      workers.push(dead);
+      return dead.worker as unknown as Worker;
+    });
+    const client = new UptimizrClient({ ...baseConfig, offload: "worker", createWorker });
+    const names = () => bodies.flatMap((b) => b.events.flatMap((e) => e.name ?? []));
+    const failAll = () => workers.forEach((w) => w.fail());
+    return { client, bodies, names, createWorker, failAll };
+  }
+
+  it("keeps the batch in flight and delivers on the main thread", async () => {
+    const { client, names, failAll } = boot();
+    client.start();
+    client.track("before");
+    const flushed = client.flush();
+    failAll();
+    await flushed; // used to hang for good
+    client.track("after");
+    await client.flush();
+    expect(names()).toEqual(["before", "after"]);
+  });
+
+  it("goes back to the main thread's byte bound", async () => {
+    const { client, bodies, names, failAll } = boot();
+    client.start();
+    failAll();
+    const expected = Array.from({ length: 30 }, (_, i) => `e${i}`);
+    for (const name of expected) client.track(name, { pad: "x".repeat(4000) });
+    await client.flush();
+    expect(bodies.length).toBeGreaterThan(1);
+    for (const body of bodies) expect(JSON.stringify(body).length).toBeLessThan(65_536);
+    expect(names()).toEqual(expected);
+  });
+
+  it("aggregates on the main thread, and does not try a worker again on resume", async () => {
+    const { client, bodies, createWorker, failAll } = boot();
+    let snapshot!: ReturnType<CollectorContext["createAggregation"]>;
+    client.use({
+      name: "test",
+      start(ctx) {
+        snapshot = ctx.createAggregation({});
+        return { stop() {} };
+      },
+    });
+    client.start();
+    const pose = (x: number) =>
+      snapshot({ channel: "camera", position: [x, 0, 0], direction: [0, 0, 1] });
+    pose(1);
+    expect(createWorker).toHaveBeenCalledTimes(2); // transport and aggregation
+    failAll();
+    pose(2);
+    client.pause();
+    client.resume();
+    pose(3);
+    expect(createWorker).toHaveBeenCalledTimes(2);
+    await client.stop(); // used to hang on the drain
+    const poses = bodies.flatMap((b) => b.events).filter((e) => e.type === "camera_sample");
+    expect(poses).toHaveLength(3);
   });
 });

@@ -90,6 +90,13 @@ export interface WorkerProcessorOptions {
    * pattern recognized by Vite/webpack5/Rollup/esbuild.
    */
   workerFactory?: WorkerFactory;
+  /**
+   * Called once when the worker fails, before the sends in flight resolve `false`.
+   * A worker that cannot load (a missing file, a `worker-src` policy) is reported
+   * this way, after construction succeeded. The processor sends nothing from then
+   * on, so replace it.
+   */
+  onFailure?: () => void;
 }
 
 const COLLECT_PATH = "/api/v1/collect";
@@ -147,7 +154,8 @@ export function defaultWorkerFactory(): WorkerLike {
  * dispatch off the main thread (ADR 0031). Returns `null` when a worker cannot
  * be constructed (no `Worker` global, the bundler did not emit the asset, a
  * restrictive CSP, SSR, or tests) so the caller can fall back to the
- * main-thread processor — worker mode is never required for correctness.
+ * main-thread processor — worker mode is never required for correctness. A
+ * worker that fails later on reports it through {@link WorkerProcessorOptions.onFailure}.
  *
  * The unload flush deliberately does **not** use the worker; it goes through
  * {@link WorkerProcessorOptions.unloadTransport} on the main thread.
@@ -164,31 +172,48 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
 
   let nextId = 1;
   let disposed = false;
-  const pending = new Map<number, (ok: boolean, handled?: number) => void>();
+  /** `handled` counts the leading events the worker has settled so far (#417). */
+  interface PendingSend {
+    handled: number;
+    settle(ok: boolean): void;
+  }
+  const pending = new Map<number, PendingSend>();
 
-  const settleAll = (ok: boolean): void => {
-    for (const resolve of pending.values()) {
-      resolve(ok);
+  /** Stop using the worker; what it has not settled goes back to the queue. */
+  const shutDown = (): void => {
+    disposed = true;
+    for (const send of pending.values()) {
+      send.settle(false);
     }
     pending.clear();
+    worker.terminate?.();
   };
 
   worker.addEventListener("message", (event) => {
     const data = event.data as WorkerOutbound | undefined;
-    if (!data || data.type !== "result") {
+    if (!data || (data.type !== "result" && data.type !== "progress")) {
       return;
     }
-    const resolve = pending.get(data.id);
-    if (resolve) {
+    const send = pending.get(data.id);
+    if (!send) {
+      return;
+    }
+    send.handled = data.handled ?? send.handled;
+    if (data.type === "result") {
       pending.delete(data.id);
-      resolve(data.ok, data.handled);
+      send.settle(data.ok);
     }
   });
 
-  // If the worker errors, fail every in-flight send so the batches re-queue and
-  // are retried on the main thread — no events are lost.
+  // The worker never answers again after this (it did not load, usually). Hand over
+  // to the owner's replacement, then fail every in-flight send so its events are
+  // re-queued and retried there.
   worker.addEventListener("error", () => {
-    settleAll(false);
+    if (disposed) {
+      return;
+    }
+    options.onFailure?.();
+    shutDown();
   });
 
   try {
@@ -208,9 +233,12 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
       }
       const id = nextId++;
       return new Promise<boolean>((resolve) => {
-        pending.set(id, (ok, handled = 0) => {
-          if (!ok && handled > 0) onPartial?.(handled);
-          resolve(ok);
+        pending.set(id, {
+          handled: 0,
+          settle(ok) {
+            if (!ok && this.handled > 0) onPartial?.(this.handled);
+            resolve(ok);
+          },
         });
         try {
           worker.postMessage(
@@ -225,12 +253,9 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
     },
     processUnload: (batch) => options.unloadTransport.send(batch, { unload: true }),
     dispose: () => {
-      if (disposed) {
-        return;
+      if (!disposed) {
+        shutDown();
       }
-      disposed = true;
-      settleAll(false);
-      worker.terminate?.();
     },
   };
 }

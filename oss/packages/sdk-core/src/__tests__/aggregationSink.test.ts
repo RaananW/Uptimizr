@@ -72,6 +72,12 @@ const perfSnapshot = (): Snapshot => ({
   jankFrameMs: 50,
 });
 
+const cameraSnapshot = (): Snapshot => ({
+  channel: "camera",
+  position: [0, 1, 2],
+  direction: [0, 0, 1],
+});
+
 const nodeSnapshot = (): Snapshot => ({
   channel: "node",
   nodeId: "n1",
@@ -220,6 +226,53 @@ describe("createWorkerAggregationSink", () => {
     const pending = sink.drain();
     fake.emitError();
     await expect(pending).resolves.toBeUndefined();
+  });
+
+  // A worker file that cannot load fails this way: construction succeeds, and an
+  // `error` event follows without any message.
+  it("aggregates on the main thread once the worker has failed", async () => {
+    const fake = makeFakeAggWorker();
+    fake.setAutoEvents(false);
+    const received: Array<{ type: string; capturedAt: number }> = [];
+    const onFailure = vi.fn();
+    const sink = createWorkerAggregationSink({
+      config: {},
+      onEvents: (events, capturedAt) => {
+        for (const event of events) received.push({ type: event.type, capturedAt });
+      },
+      workerFactory: () => fake.worker,
+      onFailure,
+    })!;
+
+    sink.ingest(cameraSnapshot(), 100);
+    sink.ingest(perfSnapshot(), 200); // its buffer goes to the worker, so it cannot be replayed
+    expect(received).toEqual([]);
+    fake.emitError();
+    fake.emitError();
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(fake.worker.terminate).toHaveBeenCalledTimes(1);
+    expect(received).toEqual([{ type: "camera_sample", capturedAt: 100 }]);
+
+    sink.ingest(perfSnapshot(), 300);
+    expect(received[1]).toEqual({ type: "frame_perf", capturedAt: 300 });
+    expect(fake.msgs("snapshot")).toHaveLength(2);
+    await expect(sink.drain()).resolves.toBeUndefined();
+    expect(fake.msgs("flushUnload")).toHaveLength(0);
+  });
+
+  it("does not repeat snapshots a worker had answered before it failed", () => {
+    const fake = makeFakeAggWorker();
+    fake.setAutoEvents(false);
+    const onEvents = vi.fn();
+    const sink = createWorkerAggregationSink({
+      config: {},
+      onEvents,
+      workerFactory: () => fake.worker,
+    })!;
+    sink.ingest(cameraSnapshot(), 100);
+    fake.emit({ type: "events", capturedAt: 100, events: [{ type: "camera_sample" }] });
+    fake.emitError();
+    expect(onEvents).toHaveBeenCalledTimes(1);
   });
 
   it("terminates the worker and ignores ingest after dispose", () => {

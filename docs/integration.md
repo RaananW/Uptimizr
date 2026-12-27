@@ -372,6 +372,11 @@ and posts the parts in order. If a part fails, only that part and what follows i
 retried; the parts already accepted are not sent again. A custom `transport` receives the same bounded batches;
 its `send(batch, options)` gets `options.unload === true` on the page-exit flush.
 
+If the worker cannot be created, or its file does not load (a wrong URL, a `worker-src`
+policy), the client moves the work to the main thread and keeps the events that were
+waiting. A worker file you host yourself and pass through `createWorker` must come from
+the same SDK version as the page.
+
 When `sendBeacon` refuses a batch outside the page-exit flush (beacons still in flight
 use up the quota, or one event is bigger than it), the default transport sends it with
 a plain `fetch` and settles it by the response status, so the backlog keeps draining

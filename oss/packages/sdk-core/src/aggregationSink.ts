@@ -1,4 +1,8 @@
-import type { Aggregator, AggregatorConfig } from "./aggregation/aggregator.js";
+import {
+  createAggregator,
+  type Aggregator,
+  type AggregatorConfig,
+} from "./aggregation/aggregator.js";
 import { collectSnapshotTransferables, type Snapshot } from "./aggregation/snapshot.js";
 import { defaultWorkerFactory, type WorkerFactory, type WorkerLike } from "./processor.js";
 import type { EventInput } from "./types.js";
@@ -69,13 +73,21 @@ export interface WorkerAggregationSinkOptions {
    * same asset the transport processor uses.
    */
   workerFactory?: WorkerFactory;
+  /** Called once when the worker fails and the sink carries on without it. */
+  onFailure?: () => void;
 }
+
+/** Most snapshots kept for replay while the worker has not answered yet. */
+const MAX_UNCONFIRMED = 100;
 
 /**
  * Create a worker-backed aggregation sink (ADR 0031 follow-up, #10). Returns
  * `null` when a worker cannot be constructed (no `Worker` global, the bundler did
  * not emit the asset, a restrictive CSP, SSR, or tests) so the caller can fall
  * back to a main-thread sink — worker mode is never required for correctness.
+ *
+ * A worker that cannot load (a missing file, a `worker-src` policy) only says so
+ * later, with an `error` event. The sink then aggregates on the main thread itself.
  *
  * Uses its own dedicated worker instance (separate from the transport
  * processor's) so the existing transport seam stays untouched; each worker only
@@ -96,12 +108,28 @@ export function createWorkerAggregationSink(
   let disposed = false;
   let nextId = 1;
   const pendingDrains = new Map<number, () => void>();
+  /** Set once the worker has failed: aggregates on the main thread from then on. */
+  let fallback: ((snapshot: Snapshot, capturedAt: number) => void) | undefined;
+  /**
+   * What was sent before the worker's first message. Until then it has produced
+   * nothing, so if it fails these can be replayed without repeating an event.
+   * Snapshots that carry buffers are not kept: posting them gave the buffers away.
+   */
+  let unconfirmed: Array<{ snapshot: Snapshot; capturedAt: number }> | undefined = [];
+
+  const releaseDrains = (): void => {
+    for (const resolve of pendingDrains.values()) {
+      resolve();
+    }
+    pendingDrains.clear();
+  };
 
   worker.addEventListener("message", (event) => {
     const data = event.data as WorkerOutbound | undefined;
     if (!data) {
       return;
     }
+    unconfirmed = undefined;
     if (data.type === "events") {
       options.onEvents(data.events, data.capturedAt);
     } else if (data.type === "unloadDone") {
@@ -113,12 +141,28 @@ export function createWorkerAggregationSink(
     }
   });
 
-  // If the worker errors, unblock any pending drain so unload still completes.
+  // The worker never answers again after this (it did not load, usually): carry on
+  // here, and unblock any pending drain so unload still completes.
   worker.addEventListener("error", () => {
-    for (const resolve of pendingDrains.values()) {
-      resolve();
+    if (disposed || fallback) {
+      return;
     }
-    pendingDrains.clear();
+    worker.terminate?.();
+    options.onFailure?.();
+    let ts = 0;
+    const aggregator = createAggregator({
+      ...options.config,
+      emit: (e) => options.onEvents([e], ts),
+    });
+    fallback = (snapshot, capturedAt) => {
+      ts = capturedAt;
+      aggregator.ingest(snapshot);
+    };
+    for (const { snapshot, capturedAt } of unconfirmed ?? []) {
+      fallback(snapshot, capturedAt);
+    }
+    unconfirmed = undefined;
+    releaseDrains();
   });
 
   try {
@@ -133,17 +177,25 @@ export function createWorkerAggregationSink(
       if (disposed) {
         return;
       }
+      if (fallback) {
+        fallback(snapshot, capturedAt);
+        return;
+      }
       try {
+        const transfer = collectSnapshotTransferables(snapshot);
         worker.postMessage(
           { type: "snapshot", capturedAt, snapshot } satisfies WorkerSnapshotMessage,
-          collectSnapshotTransferables(snapshot),
+          transfer,
         );
+        if (unconfirmed && transfer.length === 0 && unconfirmed.length < MAX_UNCONFIRMED) {
+          unconfirmed.push({ snapshot, capturedAt });
+        }
       } catch {
         /* drop a single snapshot rather than throw into the render loop */
       }
     },
     drain(): Promise<void> {
-      if (disposed) {
+      if (disposed || fallback) {
         return Promise.resolve();
       }
       const id = nextId++;
@@ -162,10 +214,7 @@ export function createWorkerAggregationSink(
         return;
       }
       disposed = true;
-      for (const resolve of pendingDrains.values()) {
-        resolve();
-      }
-      pendingDrains.clear();
+      releaseDrains();
       worker.terminate?.();
     },
   };

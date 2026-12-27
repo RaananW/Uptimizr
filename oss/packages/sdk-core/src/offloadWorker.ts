@@ -7,6 +7,7 @@ import { utf8Length } from "./utf8.js";
 import type {
   WorkerEventsMessage,
   WorkerInbound,
+  WorkerProgressMessage,
   WorkerResultMessage,
   WorkerUnloadDoneMessage,
 } from "./offloadProtocol.js";
@@ -115,6 +116,8 @@ async function dispatch(id: number, batch: CollectRequest): Promise<void> {
           const part = JSON.stringify({ ...batch, events });
           if (!(await post(part, utf8Length(part)))) break;
           handled += events.length;
+          const progress: WorkerProgressMessage = { type: "progress", id, handled };
+          scope.postMessage(progress);
         }
       }
     }
