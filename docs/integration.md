@@ -170,7 +170,7 @@ cm→m scale) follow the same two-tier model with their own native frames; see t
 
 ### Native games and other engines (your own client)
 
-There is no SDK for native builds, and none is planned in this repository (ADR 0045). The
+There is no SDK for native builds (ADR 0045 leaves them out of scope). The
 [ingestion endpoint](#ingestion) takes JSON over HTTP, though, so a native game can send events with
 a client of its own. [Write your own client](https://www.uptimizr.com/docs/connectors/write-your-own-client/)
 covers the minimum events, delivery, coordinate conversion, privacy and what works differently, and

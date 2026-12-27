@@ -74,7 +74,7 @@ These seven fill most of the dashboard:
 | `mesh_interaction` | `mesh`, `kind` (such as `"pick"`) and `point`                         | Top meshes, interaction kinds, reachability    |
 | `frame_perf`       | `fps`, every few seconds. Add `position` to see where it's slow       | Performance panels                             |
 | `custom`           | `name` and optional `props`: level complete, item bought              | Variant leaderboard                            |
-| `session_end`      | `durationMs` and `reason`, when the game quits                        | Session length, churn                          |
+| `session_end`      | `durationMs` and `reason`, when the game quits                        | Perf-driven churn                              |
 
 - `screen` is `[x, y]` from 0 to 1, with the origin at the top left.
 - `direction` has length 1. `fov` is the vertical angle in radians.

@@ -1,0 +1,30 @@
+{
+  "label": "Native room",
+  "proxy": {
+    "version": 1,
+    "sceneId": "native-room",
+    "kind": "aabb",
+    "bounds": [-10, 0, -10, 10, 1.5, 10],
+    "upAxis": "y",
+    "handedness": "left",
+    "unitScale": 1,
+    "meshCount": 3,
+    "contentHash": "native-room-1",
+    "capturedAt": 1798401500000,
+    "sdkVersion": "godot-native-sample/0.1.0",
+    "meshes": [
+      {
+        "name": "Floor",
+        "aabb": [-10, 0, -10, 10, 0, 10]
+      },
+      {
+        "name": "Crate",
+        "aabb": [1, 0, 2.5, 2, 1, 3.5]
+      },
+      {
+        "name": "Orb",
+        "aabb": [-3, 0.5, -2.5, -2, 1.5, -1.5]
+      }
+    ]
+  }
+}

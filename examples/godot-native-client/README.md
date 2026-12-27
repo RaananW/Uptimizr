@@ -14,6 +14,7 @@ adapt it. It is **not a supported SDK**, and native SDKs stay out of scope
 | `uptimizr_client.gd` | The client: session, camera and FPS samples, batches, retries, coordinate conversion.         |
 | `main.gd`            | What a game adds: start, stop, and one call per click.                                        |
 | `main.tscn`          | A camera, a `Crate` and an `Orb`. Both sit off every axis, so a mirrored position is visible. |
+| `scene-proxy.json`   | The objects' boxes, for the dashboard's 3D panels.                                            |
 
 ## Run it
 
@@ -28,6 +29,18 @@ itself, and `--headless` before `--path` to run that without a window.
 
 Use `127.0.0.1` rather than `localhost`: Godot resolves `localhost` to IPv6 first, and the collector
 listens on IPv4 by default.
+
+## See it in the dashboard
+
+The 3D panels and the session replay show the objects as labelled boxes once the scene has a backdrop.
+`scene-proxy.json` describes this one, already in the wire frame. Register it once, with a key that has
+`annotate` (the one `uptimizr init` prints does):
+
+```bash
+curl -X PUT http://127.0.0.1:4318/api/v1/scenes/native-room/representation \
+  -H "x-api-key: <api-key>" -H "Content-Type: application/json" \
+  -d @examples/godot-native-client/scene-proxy.json
+```
 
 ## How it is tested
 

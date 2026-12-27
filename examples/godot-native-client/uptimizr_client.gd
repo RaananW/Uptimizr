@@ -8,6 +8,8 @@
 # don't send device ids, account names, IP addresses or typed text.
 extends Node
 
+signal _stopped
+
 const SCHEMA_VERSION := "1.0"
 const CLIENT_VERSION := "godot-native-sample/0.1.0"
 
@@ -37,6 +39,7 @@ var _endpoint := ""
 var _project_id := ""
 var _scene_id := ""
 var _session_id := ""
+var _stopping := false
 var _started_unix_ms := 0
 var _started_ticks_ms := 0
 
@@ -62,10 +65,15 @@ func _ready() -> void:
 
 
 ## Start a session. Nothing is recorded or sent before this, so call it after the player has
-## agreed to analytics if you ask them.
+## agreed to analytics if you ask them. While `stop()` is still sending, this waits for it.
 func start(endpoint: String, project_id: String, scene_id := "") -> void:
+	if _stopping:
+		await _stopped
 	if is_active():
 		return
+	_since_pose = 0.0
+	_perf_window = 0.0
+	_frame_ms.clear()
 	_endpoint = endpoint.trim_suffix("/") + "/api/v1/collect"
 	_project_id = project_id
 	_scene_id = scene_id
@@ -89,21 +97,32 @@ func start(endpoint: String, project_id: String, scene_id := "") -> void:
 	set_process(true)
 
 
-## End the session and wait for the last batch, for at most `timeout` seconds.
+## End the session and wait for the last batch, for at most `timeout` seconds. Calling it again
+## meanwhile waits for the same batch, so an impatient second click on the close button is safe.
 func stop(timeout := 3.0) -> void:
+	if _stopping:
+		await _stopped
+		return
 	if not is_active():
 		return
 	track("session_end", {"durationMs": _elapsed_ms(), "reason": "manual"})
 	_session_id = ""
-	_retry_in = 0.0
+	_stopping = true
+	_retry_in = 0.0  # Try once right away. After that, `_process` waits between retries as usual.
 	var deadline := Time.get_ticks_msec() + int(timeout * 1000.0)
 	while not _queue.is_empty() and Time.get_ticks_msec() < deadline:
-		_flush()
 		await get_tree().process_frame
 	if not _queue.is_empty():
 		push_warning("[Uptimizr] session ended with %d events undelivered" % _queue.size())
-		_queue.clear()
+	# Leave nothing behind for the next session, including a request that is still open.
+	_http.cancel_request()
+	_queue.clear()
+	_in_flight = 0
+	_retry_in = 0.0
+	_failures = 0
 	set_process(false)
+	_stopping = false
+	_stopped.emit()
 
 
 func is_active() -> bool:
@@ -165,7 +184,7 @@ func _process(delta: float) -> void:
 	_since_flush += delta
 	if _retry_in > 0.0:
 		_retry_in -= delta
-	elif _queue.size() >= FLUSH_EVENTS or _since_flush >= FLUSH_SECONDS:
+	elif _stopping or _queue.size() >= FLUSH_EVENTS or _since_flush >= FLUSH_SECONDS:
 		_flush()
 
 

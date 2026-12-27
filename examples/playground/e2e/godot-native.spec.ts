@@ -40,9 +40,12 @@ interface NativeEvent {
   ts: number;
   position?: number[];
   direction?: number[];
+  fov?: number;
   screen?: number[];
   hitMesh?: string;
   hitPoint?: number[];
+  mesh?: string;
+  point?: number[];
   name?: string;
   connector?: { name?: string; worldFrame?: string };
 }
@@ -68,6 +71,8 @@ test("a native Godot game records a session with its own client", async ({ reque
   const poses = events.filter((e) => e.type === "camera_sample");
   expect(poses.length).toBeGreaterThan(10);
   poses[0]!.position!.forEach((v, i) => expect(v).toBeCloseTo(CAMERA[i]!, 3));
+  // Godot's default is 75 degrees. The wire format wants radians.
+  expect(poses[0]!.fov).toBeCloseTo((75 * Math.PI) / 180, 3);
   // The demo ends looking 2 m left of the crate and 0.5 m above it.
   const aim = [CRATE[0] - 2 - CAMERA[0], CRATE[1] + 0.5 - CAMERA[1], CRATE[2] - CAMERA[2]];
   const length = Math.hypot(...aim);
@@ -81,6 +86,9 @@ test("a native Godot game records a session with its own client", async ({ reque
     const distance = Math.hypot(...click.hitPoint!.map((v, axis) => v - centre[axis]!));
     expect(distance).toBeLessThan(0.9);
   });
+  const picks = events.filter((e) => e.type === "mesh_interaction");
+  expect(picks.map((p) => p.mesh)).toEqual(["Crate", "Orb", "Crate"]);
+  expect(picks.map((p) => p.point)).toEqual(clicks.map((c) => c.hitPoint));
   // The first click is right of and below the middle of the screen, the second left and above.
   expect(clicks[0]!.screen![0]).toBeGreaterThan(0.5);
   expect(clicks[0]!.screen![1]).toBeGreaterThan(0.5);
