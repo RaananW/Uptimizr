@@ -27,6 +27,15 @@ export type { EventRow, SessionMeta } from "./events.js";
 export { toNodeSampleRow, nodeSampleRowToEvent } from "./events.js";
 export type { NodeSampleRow } from "./events.js";
 
+// Paged session reads, shared by every store (ADR 0063)
+export {
+  collectEvents,
+  rangeConditions,
+  readSessionPages,
+  SESSION_PAGE_ROWS,
+} from "./sessionPages.js";
+export type { SessionPageSource, SessionRange } from "./sessionPages.js";
+
 // --- Engine-neutral metadata helpers and types (ADR 0020) ---
 export { hashApiKey, apiKeyPrefix, generateApiKey } from "./metadata.js";
 // Agent-scoped key capabilities, per-key rate limits and the audit log

@@ -1,7 +1,7 @@
 ---
 title: Session replay for 3D scenes
 description: Replay a visitor's session inside your own 3D scene with @uptimizr/replay, using recorded camera, pointer and mesh events instead of video.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-27
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -504,6 +504,10 @@ batches. That suits a timeline or a map; in a scene the camera would move in jum
 and yields events as they arrive, over NDJSON when the collector supports it and from the buffered
 array when it does not. A malformed line is skipped and reported through the optional
 `onMalformedLine(count)`.
+
+Prefer it for long sessions. The collector reads the session from its store in pages, so the first
+events arrive right away and it never holds the whole session in memory. The buffered array makes the
+collector collect every event first.
 
 ```ts
 import { fetchSessionEventsStream } from "@uptimizr/replay";
