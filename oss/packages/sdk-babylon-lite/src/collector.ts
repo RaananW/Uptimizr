@@ -1054,22 +1054,44 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         ];
       };
 
+      // One warning per start: a broken custom picker would otherwise only show as events
+      // without a mesh. Quiet after `stop()`, which itself cuts off a running pick.
+      let pickFailureLogged = false;
+      const onPickFailed = (error: unknown) => {
+        if (disposed || pickFailureLogged) return;
+        pickFailureLogged = true;
+        console.warn(
+          "[uptimizr] a pick failed, so what is under the pointer is unknown; events are still sent, without a mesh",
+          error,
+        );
+      };
+
       interface ResolvedHit {
         hitPoint?: Vec3;
         hitMesh?: string;
+        /** The pick failed, so what is under the pointer is unknown, not empty space. */
+        failed?: boolean;
       }
+      // Never rejects. A pick can: the GPU device is lost, `stop()` disposes the picker
+      // during its readback, or a custom picker fails. The host page must not see that,
+      // and the event itself still has its screen position.
       const resolveHit = async (ev: PointerEventView): Promise<ResolvedHit> => {
         if (!picker) return {};
-        const [px, py] = pixelOf(ev);
-        const hit = await picker.pick(px, py);
-        if (disposed || !hit) return {};
-        const hitPoint = hit.point
-          ? (toCanonicalPosition(hit.point, handedness) as Vec3)
-          : undefined;
-        return {
-          ...(hitPoint ? { hitPoint } : {}),
-          ...(hit.mesh ? { hitMesh: hit.mesh } : {}),
-        };
+        try {
+          const [px, py] = pixelOf(ev);
+          const hit = await picker.pick(px, py);
+          if (disposed || !hit) return {};
+          const hitPoint = hit.point
+            ? (toCanonicalPosition(hit.point, handedness) as Vec3)
+            : undefined;
+          return {
+            ...(hitPoint ? { hitPoint } : {}),
+            ...(hit.mesh ? { hitMesh: hit.mesh } : {}),
+          };
+        } catch (error) {
+          onPickFailed(error);
+          return { failed: true };
+        }
       };
 
       // --- Gaze probe (`camera_sample.hitPoint`/`hitMesh`, ADR 0030) ---
@@ -1082,8 +1104,8 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           const rect = rectOf();
           const cx = (rect.width / 2) * pickPixelRatio;
           const cy = (rect.height / 2) * pickPixelRatio;
-          void picker
-            .pick(cx, cy)
+          // Called inside an async function, so a custom picker that throws cannot break `start()`.
+          void (async () => picker.pick(cx, cy))()
             .then((hit) => {
               if (disposed) return;
               if (!hit || !hit.point) {
@@ -1106,9 +1128,8 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
               const hitPoint = toCanonicalPosition(hit.point, handedness) as Vec3T;
               lastGaze = { hitPoint, ...(hit.mesh ? { hitMesh: hit.mesh } : {}) };
             })
-            .catch(() => {
-              // A failed pick simply leaves the previous gaze in place.
-            });
+            // A failed pick simply leaves the previous gaze in place.
+            .catch(onPickFailed);
         };
         // Prime the cache so the next emitted sample can carry a hit.
         refreshGaze();
@@ -1125,8 +1146,15 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       let hoverActed = false;
       let hoverSource: InputSource | undefined;
 
+      // Time of the first move after the last applied one whose pick failed. From then
+      // on the pointer may have been anywhere, so a hover that spans it is left out
+      // rather than reported with a time nobody measured.
+      let hoverUnknownSince: number | undefined;
+      const isHoverDoubtful = (now: number) =>
+        hoverUnknownSince !== undefined && hoverUnknownSince < now;
+
       const flushHover = (now: number) => {
-        if (hoverMesh !== undefined && !hoverActed) {
+        if (hoverMesh !== undefined && !hoverActed && !isHoverDoubtful(now)) {
           const dwellMs = now - hoverStartMs;
           // Keep the dwell-threshold gate on the main thread (the aggregator's
           // hover channel is a pass-through); only completed episodes are emitted.
@@ -1160,9 +1188,14 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
           mesh !== undefined && (!hoverMeshAllowlist || hoverMeshAllowlist.has(mesh))
             ? mesh
             : undefined;
-        if (target === hoverMesh) return;
-        flushHover(now);
-        if (target !== undefined) {
+        const doubtful = isHoverDoubtful(now);
+        if (target !== hoverMesh) flushHover(now);
+        // Back on the same mesh after a gap: only the time from here on is known.
+        else if (doubtful) hoverStartMs = now;
+        if (hoverUnknownSince !== undefined && hoverUnknownSince <= now) {
+          hoverUnknownSince = undefined;
+        }
+        if (target !== undefined && target !== hoverMesh) {
           hoverMesh = target;
           hoverStartMs = now;
           hoverActed = false;
@@ -1178,12 +1211,34 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         at: number;
         source: InputSource | undefined;
         settled: boolean;
+        /** A press or click after this move, whose own pick failed. */
+        acted?: boolean;
       }
       let lastHoverMove: HoverMove | undefined;
-      const settleHoverMove = (move: HoverMove | undefined, mesh: string | undefined) => {
+      const settleHoverMove = (move: HoverMove | undefined, hit: ResolvedHit) => {
         if (!move || move.settled) return;
+        if (hit.failed) {
+          // Not settled, so a later pick still can. Until then the position is unknown.
+          if (move.at >= hoverAppliedAt) {
+            hoverUnknownSince = Math.min(hoverUnknownSince ?? Infinity, move.at);
+          }
+          return;
+        }
         move.settled = true;
-        trackHover(move.at, mesh, move.source);
+        trackHover(move.at, hit.hitMesh, move.source);
+        if (move.acted && hoverAppliedAt === move.at) hoverActed = true;
+      };
+      /** A press or click that followed `move` was picked: does it end the hesitation? */
+      const markHoverActed = (move: HoverMove | undefined, hit: ResolvedHit) => {
+        if (!hit.failed) {
+          if (hit.hitMesh !== undefined && hit.hitMesh === hoverMesh) hoverActed = true;
+          return;
+        }
+        // It may well have hit the hovered mesh, so do not call that hesitation. The
+        // same goes for the mesh the move turns out to be on, if it is not settled yet.
+        if (!move) return;
+        move.acted = true;
+        if (hoverStartMs <= move.at) hoverActed = true;
       };
 
       // Trailing hover pick (#415). A move dropped by the throttle is not picked,
@@ -1204,9 +1259,9 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const pending = trailingHover;
         trailingHover = undefined;
         if (!pending || pending.move.settled || disposed) return;
-        void resolveHit(pending.ev).then(({ hitMesh }) => {
+        void resolveHit(pending.ev).then((hit) => {
           if (disposed) return;
-          settleHoverMove(pending.move, hitMesh);
+          settleHoverMove(pending.move, hit);
         });
       };
       if (want.hoverDwell) stopCallbacks.push(cancelTrailingHover);
@@ -1233,9 +1288,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const screen = screenOf(ev);
         // Picking is async; emit once the hit resolves (moves are throttled, so
         // this stays bounded). A late resolution after stop is dropped.
-        void resolveHit(ev).then(({ hitPoint, hitMesh }) => {
+        void resolveHit(ev).then((hit) => {
           if (disposed) return;
-          if (want.hoverDwell) settleHoverMove(hoverMove, hitMesh);
+          const { hitPoint, hitMesh } = hit;
+          if (want.hoverDwell) settleHoverMove(hoverMove, hit);
           if (want.pointerMove) {
             ctx.emit({
               type: "pointer_move",
@@ -1254,10 +1310,10 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
       const onHoverActed = (raw: unknown) => {
         if (!want.hoverDwell) return;
         const move = lastHoverMove;
-        void resolveHit(raw as PointerEventView).then(({ hitMesh }) => {
+        void resolveHit(raw as PointerEventView).then((hit) => {
           if (disposed) return;
-          settleHoverMove(move, hitMesh);
-          if (hitMesh !== undefined && hitMesh === hoverMesh) hoverActed = true;
+          settleHoverMove(move, hit);
+          markHoverActed(move, hit);
         });
       };
 
@@ -1329,12 +1385,13 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         const source = pointerSource(ev);
         const button = typeof ev.button === "number" ? ev.button : undefined;
         const move = lastHoverMove;
-        void resolveHit(ev).then(({ hitPoint, hitMesh }) => {
+        void resolveHit(ev).then((hit) => {
           if (disposed) return;
-          if (want.hoverDwell) settleHoverMove(move, hitMesh);
-          // A click on the hovered object marks the episode as acted-on (suppressed).
-          if (want.hoverDwell && hitMesh !== undefined && hitMesh === hoverMesh) {
-            hoverActed = true;
+          const { hitPoint, hitMesh } = hit;
+          if (want.hoverDwell) {
+            settleHoverMove(move, hit);
+            // A click on the hovered object marks the episode as acted-on (suppressed).
+            markHoverActed(move, hit);
           }
           if (want.clicks) {
             ctx.emit({

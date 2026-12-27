@@ -104,6 +104,12 @@ on a mesh, or leaves one, is always resolved. A press or click settles a move th
 so a mesh clicked right after the pointer reaches it is not reported as hesitation. Each episode is
 timed from the move itself.
 
+If a GPU pick fails, for example because the device was lost, the click or move is still sent with its
+screen position, but without a mesh or a hit point. Such a click counts as a dead click, which also lowers
+the scene health score. A hover is left out when a failed pick makes its length uncertain, or when a press or
+click during it could not be picked. The first failure after each start is logged as a console warning, with
+the error, so check the console if clicks arrive without a mesh, above all when you pass your own `picker`.
+
 ## Replay and heatmaps in your own scene
 
 - [Session replay](/docs/guides/replay/) plays a visitor's session in your scene, also while it is live, with
