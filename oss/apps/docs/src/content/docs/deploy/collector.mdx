@@ -248,9 +248,12 @@ empty and the build takes no time. Otherwise, plan a short pause:
 - **Raise the startup limit of your supervisor**, such as the `startupProbe` in Kubernetes. If the
   collector is stopped during the build, the build starts again from the beginning.
 - **Collectors that are already running can't store node samples in the meantime.** On Postgres, event
-  batches with node samples wait. On SQL Server, they fail after 15 seconds, and the SDK keeps retrying
-  while the page is open. Other requests work, but on a busy collector the waiting batches can use up
-  its database connections, and then everything else waits too.
+  batches with node samples wait. On SQL Server, a batch that waits longer than 15 seconds is lost,
+  including the clicks and custom events in it, because the SDK doesn't notice by default. Other requests
+  work, but on a busy collector the waiting batches can use up its database connections, and then
+  everything else waits too. So upgrade in a quiet period, or stop sending events first.
+- **A second collector that starts during the build waits for it**, and prints a line that says so. On
+  SQL Server it stops with an error after two minutes, so start it again when the build is done.
 - **Leave disk space for the index**: 159 MB for the 4.6 million samples on Postgres.
 
 On SQL Server, a migration that waits more than two minutes for a table in use stops the start with an

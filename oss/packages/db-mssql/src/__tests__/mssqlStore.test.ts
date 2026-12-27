@@ -404,6 +404,25 @@ describe.skipIf(!available)("mssql store", () => {
     expect(typeof sessions[0]?.events).toBe("number");
   });
 
+  it("tells a second starting instance that it waits for the first", async () => {
+    const log: string[] = [];
+    let second: Promise<void> | undefined;
+    const first: MssqlClient = {
+      ...ms,
+      transaction: (fn) =>
+        ms.transaction(async (tx) => {
+          const result = await fn(tx);
+          // Start the second one while the first still holds the lock, until it says so.
+          second ??= migrateMssql(ms, { onProgress: (line) => void log.push(line) });
+          await vi.waitFor(() => expect(log).not.toEqual([]), { timeout: 5000 });
+          return result;
+        }),
+    };
+    await migrateMssql(first);
+    await second;
+    expect(log[0]).toContain("Waiting up to two minutes");
+  });
+
   it("lets a running collector work while the index on node samples is built (#407)", async () => {
     const { key } = await createApiKey(ms, (await createProject(ms, "Demo")).id);
     await ms.command("DROP INDEX node_samples_session_ts_idx ON dbo.node_samples");

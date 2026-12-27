@@ -223,6 +223,25 @@ describe.skipIf(!available)("postgres store", () => {
     ]);
   });
 
+  it("tells a second starting instance that it waits for the first", async () => {
+    const log: string[] = [];
+    let second: Promise<void> | undefined;
+    const first: PostgresClient = {
+      ...pg,
+      transaction: (fn) =>
+        pg.transaction(async (tx) => {
+          const result = await fn(tx);
+          // Start the second one while the first still holds the lock, until it says so.
+          second ??= migratePostgres(pg, SETTINGS, { onProgress: (line) => void log.push(line) });
+          await vi.waitFor(() => expect(log).not.toEqual([]), { timeout: 5000 });
+          return result;
+        }),
+    };
+    await migratePostgres(first, SETTINGS);
+    await second;
+    expect(log[0]).toContain("Waiting for another instance");
+  });
+
   it("lets a running collector work while the index on node samples is built (#407)", async () => {
     const { key } = await createApiKey(pg, (await createProject(pg, "Demo")).id);
     await pg.command("DROP INDEX node_samples_session_ts_idx");
@@ -238,19 +257,22 @@ describe.skipIf(!available)("postgres store", () => {
     const migrating: PostgresClient = {
       ...pg,
       transaction: (fn) =>
-        pg.transaction((tx) =>
-          fn({
+        pg.transaction(async (tx) => {
+          // As if it were set on the role. The build must not be cancelled by it.
+          await tx.command("SET LOCAL statement_timeout = '100ms'");
+          return fn({
             ...tx,
             command: async (sql) => {
               await tx.command(sql);
               if (!/CREATE INDEX[^;]*node_samples_session_ts_idx/.test(sql)) return;
+              await tx.command("SELECT pg_sleep(0.3)");
               expect(await other((client) => resolveApiKey(client, key))).not.toBeNull();
               await other((client) => insertEvents(client, [ev("frame_perf", T0, { fps: 60 })]));
               await other((client) => client.query("SELECT * FROM perf_daily"));
               checked = true;
             },
-          }),
-        ),
+          });
+        }),
     };
     await migratePostgres(migrating, SETTINGS);
     expect(checked).toBe(true);

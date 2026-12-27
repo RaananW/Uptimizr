@@ -1,5 +1,5 @@
 import type { PostgresSettings } from "@uptimizr/db";
-import { assertSafeIdentifier, type PostgresClient } from "./client.js";
+import { assertSafeIdentifier, type PostgresClient, type PostgresExecutor } from "./client.js";
 
 /** One migration. */
 export interface PostgresMigration {
@@ -15,7 +15,10 @@ export interface PostgresMigration {
 
 /** Options of {@link migratePostgres}. */
 export interface MigratePostgresOptions {
-  /** Called with a line of text before and after each index build that can take long. */
+  /**
+   * Called with a line of text before and after each index build that can take long, and
+   * when another instance holds the migration lock.
+   */
   onProgress?: (message: string) => void;
 }
 
@@ -441,6 +444,27 @@ export const POSTGRES_MIGRATIONS: ReadonlyArray<PostgresMigration> = [
  */
 const MIGRATION_LOCK_KEY = 0x7570_7469; // "upti"
 
+/** Run `fn` in a transaction that holds the migration lock and has no statement time limit. */
+async function migrationTransaction(
+  client: PostgresClient,
+  onProgress: MigratePostgresOptions["onProgress"],
+  fn: (tx: PostgresExecutor) => Promise<void>,
+): Promise<void> {
+  await client.transaction(async (tx) => {
+    // A limit set on the role or the database would cancel a long index build, or the wait
+    // for another instance's, on every start.
+    await tx.command("SET LOCAL statement_timeout = 0");
+    const [row] = await tx.query<{ locked: boolean }>(
+      `SELECT pg_try_advisory_xact_lock(${MIGRATION_LOCK_KEY}) AS locked`,
+    );
+    if (!row?.locked) {
+      onProgress?.("Waiting for another instance to finish the database migrations.");
+      await tx.command(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
+    }
+    await fn(tx);
+  });
+}
+
 /**
  * Apply all Postgres migrations in order, creating the configured schema first.
  * Idempotent — safe to run on every boot, concurrently from multiple instances.
@@ -462,8 +486,7 @@ export async function migratePostgres(
   { onProgress }: MigratePostgresOptions = {},
 ): Promise<void> {
   const schema = assertSafeIdentifier(settings.schema);
-  await client.transaction(async (tx) => {
-    await tx.command(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
+  await migrationTransaction(client, onProgress, async (tx) => {
     await tx.command(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
     for (const migration of POSTGRES_MIGRATIONS) {
       if (!migration.slowIndex) await tx.command(migration.sql);
@@ -473,8 +496,7 @@ export async function migratePostgres(
   for (const { slowIndex, sql } of POSTGRES_MIGRATIONS) {
     if (!slowIndex) continue;
     let started: number | undefined;
-    await client.transaction(async (tx) => {
-      await tx.command(`SELECT pg_advisory_xact_lock(${MIGRATION_LOCK_KEY})`);
+    await migrationTransaction(client, onProgress, async (tx) => {
       // `CREATE INDEX IF NOT EXISTS` locks the table even when there is nothing to do.
       const [row] = await tx.query<{ found: boolean }>(
         "SELECT to_regclass($1::text) IS NOT NULL AS found",

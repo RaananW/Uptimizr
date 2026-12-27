@@ -15,7 +15,10 @@ export interface MssqlMigration {
 
 /** Options of {@link migrateMssql}. */
 export interface MigrateMssqlOptions {
-  /** Called with a line of text before and after each index build that can take long. */
+  /**
+   * Called with a line of text before and after each index build that can take long, and
+   * when another instance holds the migration lock.
+   */
   onProgress?: (message: string) => void;
   /**
    * How long a migration waits for a table that is in use before it fails, in
@@ -570,19 +573,31 @@ export const MSSQL_MIGRATIONS: ReadonlyArray<MssqlMigration> = [
   },
 ];
 
+/** Take the application lock that serializes migrations. A negative result means it is taken. */
+const migrationLock = (timeoutMs: number) => `DECLARE @lock int;
+       EXEC @lock = sp_getapplock @Resource = N'uptimizr:migrations', @LockMode = N'Exclusive',
+                                  @LockOwner = N'Transaction', @LockTimeout = ${timeoutMs};`;
+
 /** Run `fn` in a transaction that holds the migration lock and doesn't wait forever for others. */
 async function migrationTransaction(
   client: MssqlClient,
-  lockTimeoutMs: number,
+  { onProgress, lockTimeoutMs = 120_000 }: MigrateMssqlOptions,
   fn: (tx: MssqlExecutor) => Promise<void>,
 ): Promise<void> {
   await client.transaction(async (tx) => {
-    await tx.command(
-      `DECLARE @lock int;
-       EXEC @lock = sp_getapplock @Resource = N'uptimizr:migrations', @LockMode = N'Exclusive',
-                                  @LockOwner = N'Transaction', @LockTimeout = 120000;
-       IF @lock < 0 THROW 50000, N'Could not acquire the uptimizr migration lock', 1;`,
+    const [row] = await tx.query<{ result: number }>(
+      `${migrationLock(0)}
+       SELECT @lock AS result;`,
     );
+    if (!row || row.result < 0) {
+      onProgress?.(
+        "Waiting up to two minutes for another instance to finish the database migrations.",
+      );
+      await tx.command(
+        `${migrationLock(120_000)}
+       IF @lock < 0 THROW 50000, N'Could not acquire the uptimizr migration lock', 1;`,
+      );
+    }
     // `command` has no time limit, so without this a table that stays in use would
     // hang the boot. The setting belongs to the pooled connection, so it is undone.
     // After a failure it can't be: the server ends the transaction, and the driver
@@ -608,9 +623,10 @@ async function migrationTransaction(
  */
 export async function migrateMssql(
   client: MssqlClient,
-  { onProgress, lockTimeoutMs = 120_000 }: MigrateMssqlOptions = {},
+  options: MigrateMssqlOptions = {},
 ): Promise<void> {
-  await migrationTransaction(client, lockTimeoutMs, async (tx) => {
+  const { onProgress } = options;
+  await migrationTransaction(client, options, async (tx) => {
     for (const migration of MSSQL_MIGRATIONS) {
       if (!migration.slowIndex) await tx.command(migration.sql);
     }
@@ -619,7 +635,7 @@ export async function migrateMssql(
   for (const { slowIndex, sql } of MSSQL_MIGRATIONS) {
     if (!slowIndex) continue;
     let started: number | undefined;
-    await migrationTransaction(client, lockTimeoutMs, async (tx) => {
+    await migrationTransaction(client, options, async (tx) => {
       const found = await tx.query("SELECT 1 AS found FROM sys.indexes WHERE name = @p1", [
         slowIndex,
       ]);

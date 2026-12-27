@@ -3,7 +3,7 @@ import type { PostgresClient } from "../client.js";
 import { POSTGRES_MIGRATIONS, migratePostgres } from "../migrations.js";
 
 /** Records each transaction as the list of statements it ran. */
-function recorder({ indexExists = false, fail = "" } = {}) {
+function recorder({ indexExists = false, fail = "", locked = true } = {}) {
   const transactions: string[][] = [];
   const log: string[] = [];
   const client = {
@@ -17,7 +17,7 @@ function recorder({ indexExists = false, fail = "" } = {}) {
         },
         query: async (sql: string) => {
           statements.push(sql);
-          return [{ found: indexExists }];
+          return sql.includes("lock") ? [{ locked }] : [{ found: indexExists }];
         },
       });
     },
@@ -40,7 +40,10 @@ describe("migratePostgres", () => {
     await migratePostgres(client, SETTINGS, { onProgress });
 
     expect(transactions).toHaveLength(2);
-    for (const statements of transactions) expect(statements[0]).toContain("pg_advisory_xact_lock");
+    for (const statements of transactions) {
+      expect(statements[0]).toBe("SET LOCAL statement_timeout = 0");
+      expect(statements[1]).toContain("pg_try_advisory_xact_lock");
+    }
     const [first, second] = transactions;
     for (const { id, sql } of quick) {
       expect(first, id).toContain(sql);
@@ -59,6 +62,18 @@ describe("migratePostgres", () => {
     await migratePostgres(client, SETTINGS, { onProgress });
     expect(transactions.flat()).not.toContain(slow[0]!.sql);
     expect(log).toEqual([]);
+  });
+
+  it("says so when another instance holds the lock, and waits for it", async () => {
+    const { client, transactions, log, onProgress } = recorder({
+      indexExists: true,
+      locked: false,
+    });
+    await migratePostgres(client, SETTINGS, { onProgress });
+    expect(log).toEqual(Array(2).fill(expect.stringContaining("Waiting for another instance")));
+    for (const statements of transactions) {
+      expect(statements[2]).toContain("SELECT pg_advisory_xact_lock");
+    }
   });
 
   it("doesn't report a failed build as done", async () => {

@@ -89,7 +89,9 @@ SQL Server and ClickHouse ran the same code and were not measured.
   of 1.7 s for the dense session on DuckDB, without HTTP.
 - The first start after the upgrade builds the index on Postgres and SQL Server, and the collector accepts
   no requests until it is done. It prints a line before and after.
-- Collectors that are already running can't store node samples during the build. It runs in a transaction
+- Collectors that are already running can't store node samples during the build. On SQL Server, a batch
+  that waits longer than the driver's 15 s is lost, because the SDK's default transport doesn't notice a
+  failed batch (issue #531). The build runs in a transaction
   of its own, after the other migrations are committed, because locks are held until their transaction
   ends: in one transaction with the rest, on Postgres with 2 million samples, API key lookups and all
   inserts on another collector waited up to 7.4 s. On its own, a key lookup waited 43 ms at most.
@@ -98,7 +100,7 @@ SQL Server and ClickHouse ran the same code and were not measured.
   limited to two minutes instead, so that a blocked migration fails and doesn't hang.
 - The older index on `node_samples (project_id, session_id, node_id, ts)` looks unused now on both stores,
   and it is the larger one. It stays for now: this change doesn't need it gone, and building it again on a
-  large table would mean another pause. Its removal is tracked separately.
+  large table would mean another pause. Its removal is left for a later change.
 - The pages are not one snapshot. If a session is still being recorded, an event that arrives late, with a
   `ts` in a page that was already read, is missing from that read. A retention sweep can likewise remove
   events that a read hasn't reached.

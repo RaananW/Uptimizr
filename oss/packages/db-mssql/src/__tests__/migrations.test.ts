@@ -3,7 +3,7 @@ import type { MssqlClient } from "../client.js";
 import { MSSQL_MIGRATIONS, migrateMssql } from "../migrations.js";
 
 /** Records each transaction as the list of statements it ran. */
-function recorder({ indexExists = false, fail = "" } = {}) {
+function recorder({ indexExists = false, fail = "", locked = true } = {}) {
   const transactions: string[][] = [];
   const log: string[] = [];
   const client = {
@@ -17,6 +17,7 @@ function recorder({ indexExists = false, fail = "" } = {}) {
         },
         query: async (sql: string) => {
           statements.push(sql);
+          if (sql.includes("sp_getapplock")) return [{ result: locked ? 0 : -1 }];
           return indexExists ? [{ found: 1 }] : [];
         },
       });
@@ -39,7 +40,9 @@ describe("migrateMssql", () => {
     await migrateMssql(client, { onProgress });
 
     expect(transactions).toHaveLength(2);
-    for (const statements of transactions) expect(statements[0]).toContain("sp_getapplock");
+    for (const statements of transactions) {
+      expect(statements[0]).toMatch(/sp_getapplock[^;]*@LockTimeout = 0;/);
+    }
     const [first, second] = transactions;
     for (const { id, sql } of quick) {
       expect(first, id).toContain(sql);
@@ -60,6 +63,21 @@ describe("migrateMssql", () => {
     expect(log).toEqual([]);
   });
 
+  it("says so when another instance holds the lock, and waits for it", async () => {
+    const { client, transactions, log, onProgress } = recorder({
+      indexExists: true,
+      locked: false,
+    });
+    await migrateMssql(client, { onProgress });
+    expect(log).toEqual(
+      Array(2).fill(expect.stringContaining("Waiting up to two minutes for another instance")),
+    );
+    for (const statements of transactions) {
+      expect(statements[1]).toMatch(/sp_getapplock[^;]*@LockTimeout = 120000;/);
+      expect(statements[1]).toContain("IF @lock < 0 THROW");
+    }
+  });
+
   it("doesn't report a failed build as done", async () => {
     const { client, log, onProgress } = recorder({
       fail: "CREATE INDEX node_samples_session_ts_idx",
@@ -68,12 +86,15 @@ describe("migrateMssql", () => {
     expect(log).toHaveLength(1);
   });
 
-  it("limits the wait for a table, and lifts the limit again", async () => {
+  it.each([
+    ["two minutes by default", {}, 120_000],
+    ["the given time", { lockTimeoutMs: 5000 }, 5000],
+  ])("limits the wait for a table to %s, and lifts the limit again", async (_, options, limit) => {
     const { client, transactions } = recorder();
-    await migrateMssql(client, { lockTimeoutMs: 5000 });
+    await migrateMssql(client, options);
     expect(transactions).toHaveLength(2);
     for (const statements of transactions) {
-      expect(statements[1]).toBe("SET LOCK_TIMEOUT 5000");
+      expect(statements[1]).toBe(`SET LOCK_TIMEOUT ${limit}`);
       expect(statements.at(-1)).toBe("SET LOCK_TIMEOUT -1");
     }
   });
