@@ -1,5 +1,6 @@
 import type { MeshSourceCount, MeshTrendPoint } from "../../api";
 import { formatNumber } from "../../format";
+import type { MeshTrendWindow } from "../lib/meshTrend";
 
 export const MESH_LEADERBOARD_TITLE = "Part-popularity leaderboard";
 export const MESH_LEADERBOARD_SUBTITLE = "Ranked meshes, with trend and input split";
@@ -31,19 +32,46 @@ interface LeaderboardRow {
   total: number;
   sources: { source: string; count: number }[];
   buckets: number[];
-  /** Recent-half minus earlier-half interaction count (the rising/falling signal). */
+  /** Later-half minus earlier-half interaction count (the rising/falling signal). */
   delta: number;
+}
+
+const sumCounts = (points: MeshTrendPoint[]) => points.reduce((sum, p) => sum + p.count, 0);
+
+/**
+ * Interactions in the later half of the window minus those in the earlier half.
+ *
+ * Only whole buckets count: the first and last are usually cut by the window, so
+ * they would make steady activity look like a change. Both halves hold the same
+ * number of buckets, which leaves out the middle one of an odd number. A mesh has
+ * no row for a bucket it was idle in, so the halves are split by time and not by
+ * the mesh's own rows. With fewer than two whole buckets there is no trend: `0`.
+ */
+function trendDelta(points: MeshTrendPoint[], window: MeshTrendWindow): number {
+  const { since, until, intervalMs } = window;
+  const first = Math.ceil(since / intervalMs) * intervalMs;
+  const end = Math.floor(until / intervalMs) * intervalMs;
+  const halfMs = Math.floor((end - first) / intervalMs / 2) * intervalMs;
+  if (halfMs <= 0) return 0;
+  const earlier = points.filter((p) => p.bucket >= first && p.bucket < first + halfMs);
+  const later = points.filter((p) => p.bucket >= end - halfMs && p.bucket < end);
+  return sumCounts(later) - sumCounts(earlier);
 }
 
 /**
  * Fold the per-(mesh, source) split and the per-(mesh, bucket) trend into one
  * ranked row per mesh: total + source breakdown + ordered trend buckets + a
- * recent-vs-earlier delta. Exported for unit testing the aggregation logic.
+ * later-vs-earlier delta. Exported for unit testing the aggregation logic.
+ *
+ * Pass the trend's `window` to compare its halves by time. Without it the halves
+ * are split by position in each mesh's own buckets, which is only right when every
+ * bucket is whole and present.
  */
 export function buildLeaderboard(
   sources: MeshSourceCount[],
   trend: MeshTrendPoint[],
   topN: number,
+  window?: MeshTrendWindow,
 ): LeaderboardRow[] {
   const byMesh = new Map<string, { total: number; sources: Map<string, number> }>();
   for (const r of sources) {
@@ -68,8 +96,9 @@ export function buildLeaderboard(
     const points = (trendByMesh.get(mesh) ?? []).slice().sort((a, b) => a.bucket - b.bucket);
     const buckets = points.map((p) => p.count);
     const mid = Math.floor(buckets.length / 2);
-    const earlier = buckets.slice(0, mid).reduce((s, n) => s + n, 0);
-    const recent = buckets.slice(mid).reduce((s, n) => s + n, 0);
+    const delta = window
+      ? trendDelta(points, window)
+      : sumCounts(points.slice(mid)) - sumCounts(points.slice(0, mid));
     return {
       mesh,
       total: entry.total,
@@ -77,7 +106,7 @@ export function buildLeaderboard(
         .map(([source, count]) => ({ source, count }))
         .sort((a, b) => b.count - a.count),
       buckets,
-      delta: recent - earlier,
+      delta,
     };
   });
 
@@ -103,7 +132,7 @@ function Sparkline({ buckets }: { buckets: number[] }) {
   );
 }
 
-/** A rising/falling/flat indicator derived from the recent-vs-earlier delta. */
+/** A rising/falling/flat indicator derived from the later-vs-earlier delta. */
 function TrendBadge({ delta }: { delta: number }) {
   if (delta > 0) {
     return <span className="tabular-nums text-xs text-emerald-400">▲ {formatNumber(delta)}</span>;
@@ -123,16 +152,19 @@ function TrendBadge({ delta }: { delta: number }) {
 export function MeshLeaderboardView({
   sources,
   trend,
+  trendWindow,
   topN = 8,
   incomplete = false,
 }: {
   sources: MeshSourceCount[];
   trend: MeshTrendPoint[];
+  /** The period `trend` covers. Without it, cut buckets skew the rising/falling arrow. */
+  trendWindow?: MeshTrendWindow;
   topN?: number;
   /** `sources` filled its row cap, so totals and ranks may miss some interactions. */
   incomplete?: boolean;
 }) {
-  const rows = buildLeaderboard(sources, trend, topN);
+  const rows = buildLeaderboard(sources, trend, topN, trendWindow);
   if (rows.length === 0) {
     return <p className="text-sm text-fg-muted">No mesh interactions in range.</p>;
   }

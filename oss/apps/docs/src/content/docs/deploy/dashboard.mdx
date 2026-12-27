@@ -156,6 +156,10 @@ still too long to read in full, for example with 1,000 meshes active at once, th
 instead of a trend. Totals and ranks come from the 1,000 busiest pairs of mesh and input source. If a
 range has more, the panel says that they may be off.
 
+The rising or falling arrow compares the later half of the range with the earlier half. It leaves out the
+time buckets that the range cuts off at either end, and the middle one when their number is odd. A dash
+means that there is no change, or not enough data to compare.
+
 :::note[Active interactions only — gaze is excluded]
 The leaderboard counts **active** interactions only — `mesh_interaction` events (hover / pick /
 click / drag) and `pointer_click`. Passive **gaze** (`camera_sample` head-forward hits, the same

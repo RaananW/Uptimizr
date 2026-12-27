@@ -72,7 +72,7 @@ import type {
   BoundaryContactStat,
   TrackingQualityStat,
 } from "../api";
-import { loadMeshTrend } from "./lib/meshTrend";
+import { loadMeshTrend, type MeshTrendWindow } from "./lib/meshTrend";
 import { mergeSceneProxies } from "./lib/sceneProxies";
 import { voxelHoverLabels } from "./lib/spatialLabels";
 
@@ -1048,6 +1048,7 @@ const MESH_SOURCE_ROWS = 1000;
 interface MeshLeaderboardData {
   sources: MeshSourceCount[];
   trend: MeshTrendPoint[];
+  trendWindow?: MeshTrendWindow;
 }
 
 /**
@@ -1069,12 +1070,13 @@ export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
       ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: MESH_SOURCE_ROWS }),
       loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
     ]);
-    return { sources, trend };
+    return { sources, trend: trend.points, trendWindow: trend.window };
   },
   render: ({ data }) => (
     <MeshLeaderboardView
       sources={data.sources ?? []}
       trend={data.trend ?? []}
+      trendWindow={data.trendWindow}
       incomplete={(data.sources ?? []).length >= MESH_SOURCE_ROWS}
     />
   ),

@@ -16,6 +16,23 @@ const RESOLUTIONS = [
   { buckets: 8, maxPages: 10 },
 ] as const;
 
+/** Width of the bucket that finds the oldest interaction of an "all time" range. */
+const PROBE_SECONDS = 3600;
+
+/** The period a trend covers and how it is cut, in epoch milliseconds. */
+export interface MeshTrendWindow {
+  since: number;
+  until: number;
+  intervalMs: number;
+}
+
+/** A trend's rows, with the window needed to compare its buckets. */
+export interface MeshTrend {
+  points: MeshTrendPoint[];
+  /** Missing when there is no trend to compare. */
+  window?: MeshTrendWindow;
+}
+
 /**
  * Read every (mesh, bucket) row at one interval, or `null` if that takes more than
  * `maxPages`. With `giveUpEarly` it stops as soon as the pages so far suggest that
@@ -70,22 +87,31 @@ export async function loadMeshTrend(
   api: CollectorApi,
   params: QueryParams,
   signal?: AbortSignal,
-): Promise<MeshTrendPoint[]> {
-  const until = params.until ?? Date.now();
+): Promise<MeshTrend> {
+  const now = Date.now();
+  // A custom range can end in the future, where there is nothing to compare yet.
+  const until = Math.min(params.until ?? now, now);
   let start = params.since;
-  if (start == null) {
+  let since = params.since;
+  if (start == null || since == null) {
     // "All time" has no lower bound, so size the buckets by the oldest one.
-    const [oldest] = await api.topMeshesTrend({ ...params, limit: 1 });
-    if (!oldest) return [];
+    const probe = { ...params, interval: PROBE_SECONDS, limit: 1 };
+    const [oldest] = await api.topMeshesTrend(probe);
+    if (!oldest) return { points: [] };
     start = oldest.bucket;
+    // Activity began somewhere inside that bucket, so compare only from its end.
+    since = oldest.bucket + PROBE_SECONDS * 1000;
   }
 
   for (const [i, { buckets, maxPages }] of RESOLUTIONS.entries()) {
     const interval = pickInterval(until - start, buckets);
-    const giveUpEarly = i < RESOLUTIONS.length - 1;
+    const coarser = RESOLUTIONS[i + 1];
+    // Long ranges get the widest bucket at every resolution: read that only once.
+    if (coarser && pickInterval(until - start, coarser.buckets) === interval) continue;
+    const giveUpEarly = coarser != null;
     const points = await readPages(api, params, { interval, until, maxPages, giveUpEarly }, signal);
-    if (points) return points;
+    if (points) return { points, window: { since, until, intervalMs: interval * 1000 } };
     if (signal?.aborted) break;
   }
-  return [];
+  return { points: [] };
 }

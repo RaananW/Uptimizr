@@ -38,7 +38,10 @@ describe("loadMeshTrend", () => {
   it("reads a small trend in one request", async () => {
     const rows = grid(3, 24);
     const { api, topMeshesTrend } = collector(rows);
-    expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual(rows);
+    expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual({
+      points: rows,
+      window: { since: 0, until: DAY, intervalMs: HOUR },
+    });
     expect(topMeshesTrend).toHaveBeenCalledTimes(1);
     expect(topMeshesTrend).toHaveBeenCalledWith({
       since: 0,
@@ -52,7 +55,7 @@ describe("loadMeshTrend", () => {
     // 150 meshes x 24 buckets = 3600 rows; one page ends inside the 7th bucket.
     const rows = grid(150, 24);
     const { api, topMeshesTrend } = collector(rows);
-    const trend = await loadMeshTrend(api, { since: 0, until: DAY });
+    const { points: trend } = await loadMeshTrend(api, { since: 0, until: DAY });
     expect(trend).toHaveLength(rows.length);
     expect(new Set(trend.map(key))).toEqual(new Set(rows.map(key)));
     expect(topMeshesTrend.mock.calls.length).toBeGreaterThan(1);
@@ -61,22 +64,25 @@ describe("loadMeshTrend", () => {
   it("sizes the buckets of an all-time range by the oldest interaction", async () => {
     const now = Date.now();
     const { api, topMeshesTrend } = collector([{ mesh: "box", bucket: now - 48 * DAY, count: 1 }]);
-    await loadMeshTrend(api, { scene: "lobby" });
-    expect(topMeshesTrend.mock.calls[0]![0]).toEqual({ scene: "lobby", limit: 1 });
+    const { window } = await loadMeshTrend(api, { scene: "lobby" });
+    expect(topMeshesTrend.mock.calls[0]![0]).toEqual({ scene: "lobby", interval: 3600, limit: 1 });
     // 48 days / 24 buckets = 2 days, rounded up to the next friendly step.
     expect(topMeshesTrend.mock.calls[1]![0]).toMatchObject({ interval: 604_800 });
+    // Activity began inside the oldest hour, so that hour isn't compared.
+    const oldestHour = Math.floor((now - 48 * DAY) / HOUR) * HOUR;
+    expect(window).toMatchObject({ since: oldestHour + HOUR, intervalMs: 7 * DAY });
   });
 
   it("returns nothing for an all-time range with no interactions", async () => {
     const { api, topMeshesTrend } = collector([]);
-    expect(await loadMeshTrend(api, {})).toEqual([]);
+    expect(await loadMeshTrend(api, {})).toEqual({ points: [] });
     expect(topMeshesTrend).toHaveBeenCalledTimes(1);
   });
 
   it("uses wider buckets when the scene has too many meshes for the fine ones", async () => {
     // At 900 meshes a page holds one whole bucket: 24 hourly ones don't fit, 8 of 3 h do.
     const { api, topMeshesTrend } = collector(grid(900, 24));
-    const trend = await loadMeshTrend(api, { since: 0, until: DAY });
+    const { points: trend } = await loadMeshTrend(api, { since: 0, until: DAY });
     expect(trend).toHaveLength(900 * 8);
     expect(trend.reduce((sum, row) => sum + row.count, 0)).toBe(900 * 24);
     // One request is enough to see that the hourly buckets won't fit.
@@ -86,7 +92,25 @@ describe("loadMeshTrend", () => {
 
   it("returns no trend, rather than a cut one, when it can't read all of it", async () => {
     const { api } = collector(grid(TREND_PAGE_ROWS + 1, 24));
-    expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual([]);
+    expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual({ points: [] });
+  });
+
+  it("returns no trend when the pages run out, and reads equal widths only once", async () => {
+    // 105 days is 15 one-week buckets at either resolution, and a page holds one of them.
+    const weekly = Array.from({ length: 15 }, (_, week) =>
+      grid(900, 1).map((row) => ({ ...row, bucket: week * 7 * DAY })),
+    ).flat();
+    const { api, topMeshesTrend } = collector(weekly);
+    expect(await loadMeshTrend(api, { since: 0, until: 105 * DAY })).toEqual({ points: [] });
+    expect(topMeshesTrend).toHaveBeenCalledTimes(10);
+  });
+
+  it("ends the window now when the range ends in the future", async () => {
+    const { api } = collector([]);
+    const before = Date.now();
+    const { window } = await loadMeshTrend(api, { since: before - DAY, until: before + DAY });
+    expect(window!.until).toBeGreaterThanOrEqual(before);
+    expect(window!.until).toBeLessThanOrEqual(Date.now());
   });
 
   it("stops reading once the load is aborted", async () => {
