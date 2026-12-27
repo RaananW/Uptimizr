@@ -1089,20 +1089,87 @@ describe("liteCollector — hover_dwell (#48)", () => {
       handle.stop();
     });
 
-    it("does not report a mesh pressed while its move's pick is still running", async () => {
+    /** A picker whose picks finish when, and in the order, the test says. */
+    function manualPicker() {
       const resolvers: Array<(hit: { mesh: string } | undefined) => void> = [];
       const picker: LitePickProbe = {
         pick: vi.fn(() => new Promise<{ mesh: string } | undefined>((r) => resolvers.push(r))),
         dispose: vi.fn(),
       };
+      /** Finish the `n`th pick (from 0) over `mesh`, or over empty space. */
+      const land = async (n: number, mesh?: string) => {
+        resolvers[n]!(mesh ? { mesh } : undefined);
+        await flush();
+      };
+      return { picker, land };
+    }
+
+    it("lets the click settle the move when the press's pick gives no result", async () => {
+      const { picker, land } = manualPicker();
+      const { handle, events, move, act, advance } = startThrottled(picker);
+
+      move(); // pick 0
+      await land(0);
+      await advance(50);
+      move(); // onto the cube: waits
+      act("pointerdown"); // pick 1 never finishes
+      await advance(20);
+      act("click"); // pick 2
+      await land(2, "Cube");
+      await advance(250); // where the trailing pick would run
+      await advance(2000);
+      handle.stop();
+
+      expect(events.filter((e) => e.type === "hover_dwell")).toEqual([]);
+      expect(picker.pick).toHaveBeenCalledTimes(3); // the move needed no pick of its own
+    });
+
+    it("settles the move that led to the press, not one made while the press is picked", async () => {
+      const { picker, land } = manualPicker();
+      const { handle, events, move, act, advance } = startThrottled(picker);
+
+      move(); // t=1000: pick 0
+      await land(0);
+      await advance(50);
+      move(); // t=1050, onto the cube: waits
+      act("pointerdown"); // pick 1
+      await advance(20);
+      move(); // t=1070, on to the sphere: waits
+      await land(1, "Cube");
+      await advance(180); // t=1250: the trailing pick, pick 2
+      await land(2, "Sphere");
+      await advance(820); // t=2070
+      handle.stop();
+
+      expect(events.filter((e) => e.type === "hover_dwell")).toMatchObject([
+        { mesh: "Sphere", dwellMs: 1000 },
+      ]);
+    });
+
+    it("keeps what the press found when the move's own pick lands later and differs", async () => {
+      const { picker, land } = manualPicker();
+      const { handle, events, move, act, advance } = startThrottled(picker);
+
+      move(); // pick 0, slow
+      await advance(20);
+      act("pointerdown"); // pick 1
+      await land(1, "Cube");
+      await land(0, "Sphere"); // the scene moved between the two picks
+      await advance(2000);
+      handle.stop();
+
+      expect(events.filter((e) => e.type === "hover_dwell")).toEqual([]);
+    });
+
+    it("does not report a mesh pressed while its move's pick is still running", async () => {
+      const { picker, land } = manualPicker();
       const { handle, events, move, act, advance } = startThrottled(picker);
 
       move(); // onto the cube: picked, but the result is slow
       await advance(20);
       act("pointerdown");
-      resolvers[1]!({ mesh: "Cube" }); // the press's result lands first
-      await flush();
-      resolvers[0]!({ mesh: "Cube" });
+      await land(1, "Cube"); // the press's result lands first
+      await land(0, "Cube");
       await advance(2000);
       handle.stop();
 
