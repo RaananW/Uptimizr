@@ -94,6 +94,12 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Internal links and heading anchors of the built marketing site, blog and docs
+      # (`scripts/check-site-links.mjs`). It reads their `dist` folders, so it runs after
+      # `build`. Links to other sites aren't checked, so an outage elsewhere can't fail it.
+      - name: Site links and anchors
+        run: pnpm site:links:check
+
       - name: Test
         run: pnpm test
 

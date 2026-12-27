@@ -101,6 +101,7 @@ pnpm gen:skills:check
 pnpm exec turbo run lint --ui=stream
 pnpm exec turbo run typecheck --ui=stream
 pnpm exec turbo run build --ui=stream
+pnpm site:links:check
 pnpm gen:docs:check
 pnpm exec turbo run test --ui=stream
 ```

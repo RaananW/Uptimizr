@@ -21,7 +21,7 @@ The PR workflow (`.github/workflows/pr.yml`) has ten jobs; CodeQL runs separatel
 | Gate (CI job)        | What it runs                                                                                                                                             | Reproduce locally                                                                        |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | **checks**           | `pnpm format:check`, `pnpm gen:skills:check`, `pnpm audit --prod --audit-level=high`, `pnpm license-check`, `pnpm blog:notes:check`, `pnpm test:scripts` | same commands                                                                            |
-| **build**            | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm gen:docs:check`, `pnpm test`                                                                          | same commands                                                                            |
+| **build**            | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm site:links:check`, `pnpm gen:docs:check`, `pnpm test`                                                 | same commands                                                                            |
 | **store-parity-\***  | parity suites against Postgres, SQL Server and ClickHouse service containers (three jobs)                                                                | `pnpm stack:up`, then `pnpm test:parity:postgres` / `:mssql` / `:clickhouse`             |
 | **e2e**              | `pnpm test:e2e` (Playwright)                                                                                                                             | `pnpm --filter @uptimizr/example-playground test:e2e:install` once, then `pnpm test:e2e` |
 | **godot-export-e2e** | headless Godot Web export, then its Playwright spec                                                                                                      | `pnpm godot:fetch && pnpm godot:export && pnpm test:e2e:godot`                           |
@@ -92,6 +92,7 @@ pnpm test:scripts
 pnpm exec turbo run lint --ui=stream
 pnpm exec turbo run typecheck --ui=stream
 pnpm exec turbo run build --ui=stream
+pnpm site:links:check
 pnpm gen:docs:check
 pnpm exec turbo run test --ui=stream
 ```
@@ -101,6 +102,7 @@ pnpm exec turbo run test --ui=stream
   tracked `**/*.{ts,tsx,js,jsx,json,md,yml,yaml}`, including the changeset you just added.
 - `gen:skills:check` red → run `pnpm gen:skills`. `gen:docs:check` red → run `pnpm gen:docs` (after
   the build) and commit the result.
+- `site:links:check` red → fix the link or anchor it names; the page paths are those of the built site.
 - `audit` red → a production dependency has a high+ advisory; bump/replace it or, if it has no
   patched release and cannot see untrusted input, add a commented `auditConfig.ignoreGhsas` entry in
   `pnpm-workspace.yaml`. Do not weaken the audit level.
@@ -164,7 +166,7 @@ the table above, reproduce it locally, fix it, and push again — don't leave a 
 - [ ] `pnpm scrub-gate` passes
 - [ ] No secrets anywhere in branch history (gitleaks-clean)
 - [ ] `format:check`, `gen:skills:check`, `audit --prod --audit-level=high`, `license-check` all pass
-- [ ] `lint`, `typecheck`, `build`, `gen:docs:check`, `test` all pass
+- [ ] `lint`, `typecheck`, `build`, `site:links:check`, `gen:docs:check`, `test` all pass
 - [ ] Playwright E2E added/updated for user-visible features
 - [ ] Docs / `docs/integration.md` / ADR / packaged `AGENTS.md`+`llms.txt` updated where applicable
 - [ ] Blog note added (`.blog-notes/`) linking the docs page, or the change isn't user-visible

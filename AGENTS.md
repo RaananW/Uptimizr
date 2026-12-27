@@ -121,6 +121,9 @@ complete.
   clones would report the wrong date. The same rule covers the other sitemaps: the marketing site's
   dates live in `LAST_UPDATED_BY_PATH` in `oss/apps/web/astro.config.mjs` (a blog post's come from its
   own `date` and `updated` frontmatter), and the demo's in the `<lastmod>` of `oss/apps/demo/public/sitemap.xml`.
+- **Site links:** `pnpm site:links:check` (after `pnpm build`) fails on a broken internal link or a
+  missing heading anchor in the built marketing site, blog or docs, and is a CI gate. Renaming a
+  heading changes its anchor, so run it after editing pages.
 - **Generated metric tables:** the endpoint/tool tables in `docs/integration.md`, the docs-site
   `api/query` page and the packaged `README`/`AGENTS.md`/`llms.txt` of `@uptimizr/mcp` and
   `@uptimizr/agent-core` are **generated** from the metric registry (ADR 0051) by
