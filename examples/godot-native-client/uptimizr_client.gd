@@ -40,6 +40,7 @@ var _project_id := ""
 var _scene_id := ""
 var _session_id := ""
 var _stopping := false
+var _last_call := 0  # Counts start() and stop() calls: the latest one wins.
 var _started_unix_ms := 0
 var _started_ticks_ms := 0
 
@@ -66,10 +67,15 @@ func _ready() -> void:
 
 
 ## Start a session. Nothing is recorded or sent before this, so call it after the player has
-## agreed to analytics if you ask them. While `stop()` is still sending, this waits for it.
+## agreed to analytics if you ask them. While `stop()` is still sending, this waits for it, so
+## `await` it before you track anything.
 func start(endpoint: String, project_id: String, scene_id := "") -> void:
+	_last_call += 1
+	var call := _last_call
 	if _stopping:
 		await _stopped
+		if call != _last_call:
+			return
 	if is_active():
 		return
 	_last_frame_usec = Time.get_ticks_usec()
@@ -102,6 +108,7 @@ func start(endpoint: String, project_id: String, scene_id := "") -> void:
 ## End the session and wait for the last batch, for at most `timeout` seconds. Calling it again
 ## meanwhile waits for the same batch, so an impatient second click on the close button is safe.
 func stop(timeout := 3.0) -> void:
+	_last_call += 1
 	if _stopping:
 		await _stopped
 		return
