@@ -1,7 +1,7 @@
 ---
 title: PlayCanvas analytics
 description: Add heatmaps, entity tracking, real-user FPS and session replay to a PlayCanvas app with the @uptimizr/playcanvas connector.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-27
 ---
 
 The PlayCanvas connector. `playcanvas` is a peer dependency — the connector reads your existing
@@ -108,5 +108,7 @@ client.start({ device: readDeviceCaps(app) });
 ```
 
 `playcanvasCollector` is also where the `meshVisibility`, `hoverDwell` and `resourceSample` options
-objects go; `trackScene` does not accept them. See
+objects go; `trackScene` does not accept them. With hover capture on, the connector raycasts for it at
+most once per `hoverDwell.pickIntervalMs` (default `100`); see
+[hover hesitation](/docs/guides/mesh-tracking/#hover-hesitation-hover_dwell--opt-in). See
 [sdk-core (advanced)](/docs/connectors/sdk-core/) for the full client API.

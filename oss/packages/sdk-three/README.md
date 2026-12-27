@@ -141,7 +141,11 @@ bucketed summary per window/episode:
   from `geometry.boundingBox` + `matrixWorld` and a clip-space frustum test.
 - **`hover_dwell`** — fires when the pointer rests on an object for at least
   `minDwellMs` _without clicking it_ (a click is engagement, not hesitation).
-  Enable `capture.hoverDwell` and tune via `hoverDwell`.
+  Enable `capture.hoverDwell` and tune via `hoverDwell`. While the pointer moves,
+  hover raycasts run at most once per `hoverDwell.pickIntervalMs` (default `100`),
+  plus once on the next frame after the pointer comes to rest, so `dwellMs` is
+  accurate to about `pickIntervalMs`.
+  Lower it to time `dwellMs` more finely, at the cost of more raycasts.
 
 ```ts
 threeCollector({
@@ -150,7 +154,7 @@ threeCollector({
   renderer,
   capture: { meshVisibility: true, hoverDwell: true },
   meshVisibility: { windowMs: 5000, boundingBox: true, centeredAngleDeg: 12, maxMeshes: 50 },
-  hoverDwell: { minDwellMs: 500 },
+  hoverDwell: { minDwellMs: 500, pickIntervalMs: 100 },
 });
 ```
 

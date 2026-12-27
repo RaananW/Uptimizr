@@ -1061,6 +1061,182 @@ describe("playcanvasCollector", () => {
     handle.stop();
   });
 
+  describe("hover raycast budget (#416)", () => {
+    function start(
+      hoverDwell: { minDwellMs?: number; pickIntervalMs?: number },
+      pointerMove = false,
+    ) {
+      const canvas = makeCanvas();
+      const app = makeApp(canvas);
+      const now = { value: 1000 };
+      const { ctx, events } = makeCtx(now);
+      // What the pointer is over: `left` for the left half of the canvas, else `name`.
+      const under: { name?: string; left?: string } = { name: "Cube" };
+      const raycast = vi.fn<RaycastProbe>((ndcX) => {
+        const name = ndcX < 0 ? under.left : under.name;
+        return name ? { point: [0, 0, 0], name } : undefined;
+      });
+      const handle = playcanvasCollector({
+        app,
+        camera: makeCamera(),
+        // pointer_move is off by default here: hover is then the only reason to raycast.
+        capture: { camera: false, perf: false, pointerMove, hoverDwell: true },
+        hoverDwell,
+        raycast,
+      }).start(ctx)!;
+      const at = { clientX: 400, clientY: 300, pointerType: "mouse" };
+      return {
+        now,
+        under,
+        raycast,
+        handle,
+        move: (clientX = at.clientX) => canvas.dispatch("pointermove", { ...at, clientX }),
+        press: (clientX = at.clientX) =>
+          canvas.dispatch("pointerdown", { ...at, clientX, button: 0 }),
+        click: () => canvas.dispatch("click", { ...at, button: 0 }),
+        frame: () => app.frame(),
+        hovers: () => events.filter((e) => e.type === "hover_dwell"),
+        moves: () => events.filter((e) => e.type === "pointer_move"),
+      };
+    }
+
+    it("raycasts at most once per pickIntervalMs during a burst of moves", () => {
+      const h = start({ pickIntervalMs: 100 });
+      // 30 moves 10 ms apart, with a frame after each: one raycast per 100 ms window.
+      for (let i = 0; i < 30; i++) {
+        h.move();
+        h.frame();
+        h.now.value += 10;
+      }
+      expect(h.raycast).toHaveBeenCalledTimes(3);
+      expect(h.moves()).toEqual([]); // hover raycasts never emit a pointer_move
+      h.handle.stop();
+    });
+
+    it("shares one raycast between a due pointer_move and hover", () => {
+      const h = start({ minDwellMs: 500, pickIntervalMs: 100 }, true); // 250 ms throttle
+      for (let i = 0; i < 30; i++) {
+        h.move();
+        h.frame();
+        h.now.value += 10;
+      }
+      // pointer_move at 1000 and 1250; hover alone at 1100 and 1200.
+      expect(h.moves()).toHaveLength(2);
+      expect(h.raycast).toHaveBeenCalledTimes(4);
+      h.now.value = 1400;
+      h.frame(); // resolves the last move, still on Cube
+      h.now.value = 1800;
+      h.handle.stop();
+      expect(h.hovers()).toMatchObject([{ mesh: "Cube", dwellMs: 800 }]);
+    });
+
+    it("falls back to 100 ms when pickIntervalMs is not usable", () => {
+      const h = start({ pickIntervalMs: Number.NaN });
+      for (let i = 0; i < 30; i++) {
+        h.move();
+        h.now.value += 10;
+      }
+      expect(h.raycast).toHaveBeenCalledTimes(3);
+      h.handle.stop();
+    });
+
+    it("resolves a pointer that comes to rest on the next frame after the interval", () => {
+      const h = start({ minDwellMs: 500, pickIntervalMs: 100 });
+      h.move(); // 1000: resolved (Cube)
+      h.now.value = 1050;
+      h.under.name = "Sphere";
+      h.move(); // within the interval: pending, and the pointer rests here
+      h.frame(); // 1050: interval not elapsed yet
+      expect(h.raycast).toHaveBeenCalledTimes(1);
+      h.now.value = 1100;
+      h.frame(); // the trailing raycast finds Sphere
+      expect(h.raycast).toHaveBeenCalledTimes(2);
+      h.frame(); // nothing pending: no raycast
+      expect(h.raycast).toHaveBeenCalledTimes(2);
+
+      h.now.value = 1800;
+      h.handle.stop(); // flushes the resting Sphere episode
+      // Timed from the move onto it (1050), not from the raycast that found it (1100).
+      expect(h.hovers()).toMatchObject([{ mesh: "Sphere", dwellMs: 750, source: "mouse" }]);
+    });
+
+    it("counts a press as acting on an object whose move was still pending", () => {
+      const h = start({ minDwellMs: 500, pickIntervalMs: 100 });
+      h.under.name = undefined;
+      h.move(); // 1000: resolved (nothing)
+      h.now.value = 1050;
+      h.under.name = "Cube";
+      h.move(); // pending
+      h.press(); // resolves the pending move, then marks the episode as acted
+      h.now.value = 1100;
+      h.frame();
+      h.now.value = 2000;
+      h.handle.stop();
+      expect(h.hovers()).toEqual([]);
+    });
+
+    it("counts a click as acting on an object whose move was still pending", () => {
+      const h = start({ minDwellMs: 500, pickIntervalMs: 100 });
+      h.under.left = "Sphere";
+      h.move(399); // 1000: resolved (Sphere)
+      h.press(399);
+      h.now.value = 1050;
+      h.move(); // slides onto Cube, within the click tolerance: pending
+      h.click();
+      h.now.value = 1100;
+      h.frame();
+      h.now.value = 2000;
+      h.handle.stop();
+      expect(h.hovers()).toEqual([]);
+    });
+
+    it("reports a hover just over minDwellMs that began between raycasts", () => {
+      const h = start({ minDwellMs: 500, pickIntervalMs: 100 });
+      h.under.name = undefined;
+      h.move(); // 1000: resolved (nothing)
+      h.now.value = 1001;
+      h.under.name = "Cube";
+      h.move(); // pending
+      h.now.value = 1100;
+      h.frame();
+      h.now.value = 1591;
+      h.under.name = undefined;
+      h.move(); // leaves after 590 ms
+      expect(h.hovers()).toMatchObject([{ mesh: "Cube", dwellMs: 590 }]);
+      h.handle.stop();
+    });
+
+    // A hidden tab runs no frames, so the move off an object can wait for minutes.
+    for (const [next, act] of [
+      ["the next frame", (h: ReturnType<typeof start>) => h.frame()],
+      ["a move back onto the object", (h: ReturnType<typeof start>) => h.move()],
+      ["stop()", (h: ReturnType<typeof start>) => h.handle.stop()],
+    ] as const) {
+      it(`does not count time without frames as dwell, ended by ${next}`, () => {
+        const h = start({ minDwellMs: 500, pickIntervalMs: 100 });
+        h.move(); // 1000: resolved (Cube)
+        h.now.value = 1050;
+        h.move(100); // leaves Cube: pending, and no frame runs
+        h.now.value = 601_050;
+        act(h);
+        h.now.value += 100;
+        h.handle.stop();
+        expect(h.hovers()).toEqual([]);
+      });
+    }
+
+    it("drops a pending raycast on stop", () => {
+      const h = start({ pickIntervalMs: 100 });
+      h.move();
+      h.now.value = 1050;
+      h.move(); // pending
+      h.handle.stop();
+      h.now.value = 1200;
+      h.frame();
+      expect(h.raycast).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("does not capture hover_dwell unless explicitly enabled (#48, ADR 0003)", () => {
     const canvas = makeCanvas();
     const now = { value: 1000 };

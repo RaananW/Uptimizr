@@ -1,7 +1,7 @@
 ---
 title: Track 3D object interactions
 description: Measure which meshes people click, look at and hesitate over, and find the objects nobody notices.
-lastUpdated: 2026-11-19
+lastUpdated: 2026-12-27
 ---
 
 Uptimizr can attribute interaction and attention to the **objects** in your scene, not just to screen
@@ -108,7 +108,7 @@ client.use(
     hoverDwell: {
       minDwellMs: 500, // ignore pass-overs shorter than this (default)
       meshes: ["product-hero"], // allowlist; omit to track every hovered mesh
-      pickIntervalMs: 100, // Babylon: min gap between hover picks (default)
+      pickIntervalMs: 100, // min gap between hover picks (default); not on Babylon Lite
     },
   }),
 );
@@ -122,8 +122,14 @@ was clicked** during the hover — a click is an action, not hesitation. Each ev
 On Babylon, hover works on **any mesh a click can pick** (pickable, visible and enabled, or whatever
 your `scene.pointerDownPredicate` admits). You don't need `enablePointerMoveEvents`, an action manager
 or `scene.constantlyUpdateMeshUnderPointer`: the connector runs its own read-only pick and never
-changes those settings. It picks at most once per `pickIntervalMs` while the pointer moves, plus once on
-the next frame after the pointer comes to rest, so `dwellMs` is accurate to about `pickIntervalMs`.
+changes those settings.
+
+On Babylon, three.js and PlayCanvas, the connector picks for hover at most once per `pickIntervalMs`
+while the pointer moves, plus once on the next frame after the pointer comes to rest, so a resting
+pointer is always resolved and `dwellMs` is accurate to about `pickIntervalMs`. A hover that lasts
+barely longer than `minDwellMs` can therefore fall on either side of it. react-three-fiber and A-Frame capture
+through the three.js connector and always use the default. Babylon Lite has no `pickIntervalMs`: its
+hover picks follow `pointerMoveThrottleMs`.
 
 ## Blind spots — never-noticed meshes
 
