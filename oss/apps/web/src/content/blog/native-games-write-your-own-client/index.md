@@ -1,11 +1,10 @@
 ---
 title: "Can a native game use Uptimizr? Yes, if you write the client"
 description: "Our connectors are for the web, but the collector only takes JSON over HTTP. We sent it a native Godot game to see what works, what doesn't, and what bites."
-date: 2026-12-28
+date: 2026-12-27
 tags: [engineering, native, godot]
 image: ./cover.png
 imageAlt: "A native Godot session replayed from above: the player's view cone, and a ray to the orb they clicked"
-draft: true
 ---
 
 Uptimizr is analytics for 3D on the web. Our site says so, and so do our connectors: Babylon.js,
