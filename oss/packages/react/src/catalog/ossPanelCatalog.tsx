@@ -1063,7 +1063,7 @@ export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [sources, trend] = await Promise.all([
-      ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: 400 }),
+      ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: 1000 }),
       loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
     ]);
     return { sources, trend };

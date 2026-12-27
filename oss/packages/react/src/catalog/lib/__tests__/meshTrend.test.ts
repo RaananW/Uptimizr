@@ -1,18 +1,27 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CollectorApi, MeshTrendPoint, QueryParams } from "../../../api";
-import { loadMeshTrend, TREND_MAX_PAGES, TREND_PAGE_ROWS } from "../meshTrend";
+import { loadMeshTrend, TREND_PAGE_ROWS } from "../meshTrend";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-/** A collector holding `all`: filters by `since`, oldest bucket first, cut at `limit`. */
+/**
+ * A collector holding hourly rows: filters by `since`, groups by `interval`,
+ * oldest bucket first, cut at `limit`.
+ */
 function collector(all: MeshTrendPoint[]) {
-  const topMeshesTrend = vi.fn(async (params: QueryParams = {}) =>
-    all
-      .filter((row) => row.bucket >= (params.since ?? 0))
-      .sort((a, b) => a.bucket - b.bucket)
-      .slice(0, params.limit),
-  );
+  const topMeshesTrend = vi.fn(async (params: QueryParams = {}) => {
+    const width = (params.interval ?? 3600) * 1000;
+    const groups = new Map<string, MeshTrendPoint>();
+    for (const row of all) {
+      if (row.bucket < (params.since ?? 0)) continue;
+      const grouped = { ...row, bucket: Math.floor(row.bucket / width) * width };
+      const group = groups.get(key(grouped));
+      if (group) group.count += row.count;
+      else groups.set(key(grouped), grouped);
+    }
+    return [...groups.values()].sort((a, b) => a.bucket - b.bucket).slice(0, params.limit);
+  });
   return { api: { topMeshesTrend } as unknown as CollectorApi, topMeshesTrend };
 }
 
@@ -64,13 +73,24 @@ describe("loadMeshTrend", () => {
     expect(topMeshesTrend).toHaveBeenCalledTimes(1);
   });
 
-  it("returns no trend, rather than a cut one, when it can't read all of it", async () => {
-    const oneBucketOverAPage = collector(grid(TREND_PAGE_ROWS + 1, 2));
-    expect(await loadMeshTrend(oneBucketOverAPage.api, { since: 0, until: DAY })).toEqual([]);
+  it("uses wider buckets when the scene has too many meshes for the fine ones", async () => {
+    // At 900 meshes a page holds one whole bucket: 24 hourly ones don't fit, 8 of 3 h do.
+    const { api, topMeshesTrend } = collector(grid(900, 24));
+    const trend = await loadMeshTrend(api, { since: 0, until: DAY });
+    expect(trend).toHaveLength(900 * 8);
+    expect(trend.reduce((sum, row) => sum + row.count, 0)).toBe(900 * 24);
+    // One request is enough to see that the hourly buckets won't fit.
+    const hourly = topMeshesTrend.mock.calls.filter(([params]) => params?.interval === 3600);
+    expect(hourly).toHaveLength(1);
+  });
 
-    const tooManyPages = collector(grid(TREND_PAGE_ROWS - 1, TREND_MAX_PAGES + 2));
-    expect(await loadMeshTrend(tooManyPages.api, { since: 0, until: DAY })).toEqual([]);
-    expect(tooManyPages.topMeshesTrend).toHaveBeenCalledTimes(TREND_MAX_PAGES);
+  it("returns no trend, rather than a cut one, when it can't read all of it", async () => {
+    const { api } = collector(grid(TREND_PAGE_ROWS + 1, 24));
+    expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual([]);
+  });
+
+  it("asks for no more rows than collectors before the raised cap accept", () => {
+    expect(TREND_PAGE_ROWS).toBeLessThanOrEqual(1000);
   });
 
   it("stops reading once the load is aborted", async () => {

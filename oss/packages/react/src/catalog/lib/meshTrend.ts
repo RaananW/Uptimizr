@@ -1,32 +1,57 @@
 import type { CollectorApi, MeshTrendPoint, QueryParams } from "../../api";
 import { pickInterval } from "../../filters";
 
-/** Buckets to aim for across the range: enough for a sparkline to have a shape. */
-const TREND_BUCKETS = 24;
-
 /**
  * Rows per request. Older collectors answer a larger `limit` on this route with a
  * 400, so the panel stays at what every version accepts and reads more pages.
  */
 export const TREND_PAGE_ROWS = 1000;
 
-/** Pages to read before giving up, which bounds a project with thousands of meshes. */
-export const TREND_MAX_PAGES = 10;
+/**
+ * How finely to cut the range, best first, and how many pages each may take. A
+ * scene with too many meshes for the fine buckets gets the coarse ones.
+ */
+const RESOLUTIONS = [
+  { buckets: 24, maxPages: 5 },
+  { buckets: 8, maxPages: 10 },
+] as const;
 
 /**
- * Bucket width in seconds for the active range. An "all time" range has no lower
- * bound, so its first bucket is read from the collector (rows come oldest first).
- * `null` means that range holds no interactions at all.
+ * Read every (mesh, bucket) row at one interval, or `null` if that takes more than
+ * `maxPages`. With `giveUpEarly` it stops as soon as the pages so far suggest that
+ * the rest won't fit.
  */
-async function trendInterval(api: CollectorApi, params: QueryParams): Promise<number | null> {
-  const until = params.until ?? Date.now();
+async function readPages(
+  api: CollectorApi,
+  params: QueryParams,
+  opts: { interval: number; until: number; maxPages: number; giveUpEarly: boolean },
+  signal?: AbortSignal,
+): Promise<MeshTrendPoint[] | null> {
+  const points: MeshTrendPoint[] = [];
   let since = params.since;
-  if (since == null) {
-    const [oldest] = await api.topMeshesTrend({ ...params, limit: 1 });
-    if (!oldest) return null;
-    since = oldest.bucket;
+  for (let page = 1; page <= opts.maxPages && !signal?.aborted; page++) {
+    const rows = await api.topMeshesTrend({
+      ...params,
+      since,
+      interval: opts.interval,
+      limit: TREND_PAGE_ROWS,
+    });
+    if (rows.length < TREND_PAGE_ROWS) return points.concat(rows);
+
+    const lastBucket = rows[rows.length - 1]!.bucket;
+    const complete = rows.filter((row) => row.bucket < lastBucket);
+    // One bucket alone fills a page, so the next page would start at the same place.
+    if (complete.length === 0) return null;
+    points.push(...complete);
+    since = lastBucket;
+
+    if (opts.giveUpEarly) {
+      const bucketsRead = new Set(complete.map((row) => row.bucket)).size;
+      const bucketsLeft = (opts.until - lastBucket) / (opts.interval * 1000);
+      if (bucketsLeft / bucketsRead > opts.maxPages - page) return null;
+    }
   }
-  return pickInterval(until - since, TREND_BUCKETS);
+  return null;
 }
 
 /**
@@ -38,29 +63,29 @@ async function trendInterval(api: CollectorApi, params: QueryParams): Promise<nu
  * page instead. That bucket may itself be cut, so its rows are dropped and read
  * again with the next page.
  *
- * A trend too large for {@link TREND_MAX_PAGES} comes back empty: the leaderboard
- * then shows no trend, which is better than a wrong one.
+ * A trend that is too large even in coarse buckets comes back empty: the
+ * leaderboard then shows no trend, which is better than a wrong one.
  */
 export async function loadMeshTrend(
   api: CollectorApi,
   params: QueryParams,
   signal?: AbortSignal,
 ): Promise<MeshTrendPoint[]> {
-  const interval = await trendInterval(api, params);
-  if (interval == null) return [];
+  const until = params.until ?? Date.now();
+  let start = params.since;
+  if (start == null) {
+    // "All time" has no lower bound, so size the buckets by the oldest one.
+    const [oldest] = await api.topMeshesTrend({ ...params, limit: 1 });
+    if (!oldest) return [];
+    start = oldest.bucket;
+  }
 
-  const points: MeshTrendPoint[] = [];
-  let since = params.since;
-  for (let page = 0; page < TREND_MAX_PAGES && !signal?.aborted; page++) {
-    const rows = await api.topMeshesTrend({ ...params, since, interval, limit: TREND_PAGE_ROWS });
-    if (rows.length < TREND_PAGE_ROWS) return points.concat(rows);
-
-    const lastBucket = rows[rows.length - 1]!.bucket;
-    const complete = rows.filter((row) => row.bucket < lastBucket);
-    // One bucket alone fills a page, so the next page would start at the same place.
-    if (complete.length === 0) return [];
-    points.push(...complete);
-    since = lastBucket;
+  for (const [i, { buckets, maxPages }] of RESOLUTIONS.entries()) {
+    const interval = pickInterval(until - start, buckets);
+    const giveUpEarly = i < RESOLUTIONS.length - 1;
+    const points = await readPages(api, params, { interval, until, maxPages, giveUpEarly }, signal);
+    if (points) return points;
+    if (signal?.aborted) break;
   }
   return [];
 }

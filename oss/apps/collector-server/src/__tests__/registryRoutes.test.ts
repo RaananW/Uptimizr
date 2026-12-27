@@ -151,9 +151,9 @@ describe("metric registry ↔ collector query routes", () => {
     });
   }
 
-  // The registry's `maxRows` is what clients size their `limit` by: the agent
-  // tools publish it, and the panel catalog is tested against it in
-  // `@uptimizr/react`. A route that accepts less answers those clients with a 400.
+  // The registry's `maxRows` is what clients size their `limit` by: the panel
+  // catalog is tested against it in `@uptimizr/react`. A route that accepts less
+  // answers those clients with a 400.
   // `insight_movers` is the one exception: its `limit` caps risers, fallers and
   // unmoved metrics separately, so `maxRows` is three times the largest `limit`.
   it("accepts a `limit` up to the registry's maxRows on every endpoint", () => {

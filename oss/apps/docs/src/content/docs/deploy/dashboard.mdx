@@ -151,7 +151,9 @@ two things the plain Mesh-rankings list doesn't: a per-row **trend sparkline** (
 the active range) and an **input-source split** (mouse / touch / keyboard / gamepad / XR) you can
 expand per row. It reads `GET /api/v1/meshes/sources` for the source split and
 `GET /api/v1/meshes/trend` for the sparkline. In a scene with many meshes the panel reads the trend in
-several requests. If it is still too long to read in full, the rows show a dash instead of a trend.
+several requests, and with hundreds of active meshes it uses fewer, wider time buckets. If the trend is
+still too long to read in full, for example with 1,000 meshes active at once, the rows show a dash
+instead of a trend.
 
 :::note[Active interactions only — gaze is excluded]
 The leaderboard counts **active** interactions only — `mesh_interaction` events (hover / pick /
