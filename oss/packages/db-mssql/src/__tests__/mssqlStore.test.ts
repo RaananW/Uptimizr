@@ -411,9 +411,13 @@ describe.skipIf(!available)("mssql store", () => {
   it("pages a session dated after 2038 by a wrong client clock (#407)", async () => {
     const late = Date.UTC(2099, 0, 1);
     await insertEvents(ms, [
-      ev("frame_perf", late),
-      ev("frame_perf", late + 1),
-      ev("frame_perf", late + 2),
+      ev("frame_perf", late, { fps: 60 }),
+      ev("node_transform", late + 1, {
+        nodeId: "door",
+        position: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+      }),
+      ev("frame_perf", late + 2, { fps: 60 }),
     ]);
     const read: AnyEvent[] = [];
     for await (const event of streamSessionEvents(ms, PID, "s1", 1)) read.push(event);
