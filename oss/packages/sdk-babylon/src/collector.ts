@@ -1699,8 +1699,9 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
 
           if (want.hoverDwell && (isClick || info.type === POINTER.DOWN)) {
             // Resolve a move still waiting for its pick first, so acting on a mesh
-            // right after moving onto it counts too (#416).
-            if (pendingHover) updateHover(pick, source, pendingHover.at);
+            // right after moving onto it counts too (#416). It gets a pick of its own:
+            // with `scene.skipPointerDownPicking` a press comes with an empty one.
+            resolvePendingHover();
             if (hoverMesh != null && hitMesh === hoverMesh) hoverActed = true;
           }
 

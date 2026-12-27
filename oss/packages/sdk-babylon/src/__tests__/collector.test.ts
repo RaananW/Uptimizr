@@ -1428,11 +1428,11 @@ describe("babylonCollector", () => {
           move("mouse");
         },
         /** A press or click where the pointer is; Babylon supplies its pick. */
-        act: (type: number) =>
+        act: (type: number, pickInfo: unknown = pickAt(point.pointerX)) =>
           onPointerObservable.trigger({
             type,
             event: { pointerType: "mouse", button: 0 },
-            pickInfo: pickAt(point.pointerX),
+            pickInfo,
           }),
         frame: () => onBeforeRenderObservable.trigger({}),
         hovers: () => events.filter((e) => e.type === "hover_dwell"),
@@ -1488,6 +1488,21 @@ describe("babylonCollector", () => {
         expect(h.hovers()).toEqual([]);
       });
     }
+
+    // With `scene.skipPointerDownPicking` Babylon hands the press an empty pick.
+    it("does not take a press without a pick for leaving the mesh", () => {
+      const h = start({ right: "Cube" });
+      h.move(); // 1000: picked (Cube)
+      h.now.value = 3000;
+      h.move(); // 3000: picked (Cube)
+      h.now.value = 3050;
+      h.move(501); // still on Cube: pending
+      h.act(POINTER_DOWN, { hit: false });
+      h.now.value = 3090;
+      h.act(POINTER_TAP);
+      h.handle.stop();
+      expect(h.hovers()).toEqual([]);
+    });
   });
 
   it("respects hoverMeshAllowlist on the connector's own hover pick (#48)", () => {
