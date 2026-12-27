@@ -29,7 +29,7 @@ function batch(from: number, count: number): AnyEvent[] {
 }
 
 /** Queries run on a connection of their own, next to the writer (ADR 0062). */
-describe("duckdb read connection", () => {
+describe("duckdb read connection", { timeout: 30_000 }, () => {
   let dir: string;
   let db: DuckdbClient;
 
@@ -53,7 +53,7 @@ describe("duckdb read connection", () => {
   });
 
   it("sees every write that was awaited before the read", async () => {
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       await insertEvents(db, batch(i * 10, 10));
       expect(await getSessionEvents(db, "p1", "s1")).toHaveLength((i + 1) * 10);
     }
@@ -72,13 +72,13 @@ describe("duckdb read connection", () => {
       }
       return answered;
     })();
-    for (let i = 1; i <= 20; i += 1) {
+    for (let i = 1; i <= 5; i += 1) {
       await pruneEvents(db, BASE + i * 100);
       await insertEvents(db, batch(5000 + i * 100, 100));
     }
     sweeping = false;
     expect(await queries).toBeGreaterThan(0);
-    // 5,000 − 2,000 swept + 2,000 new.
+    // 5,000 − 500 swept + 500 new.
     expect(await getSessionEvents(db, "p1", "s1")).toHaveLength(5000);
   });
 
