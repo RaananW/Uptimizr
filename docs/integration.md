@@ -1756,6 +1756,13 @@ uptimizr new-key <projectId> --capabilities query,query:raw --label "replay"
 > `uptimizr new-project`, `pnpm db:seed` and the repo's local provisioning
 > scripts already carry it.
 
+**Listing and revoking keys.** `uptimizr list-keys [projectId]` prints each key's
+id, prefix, label, capabilities, rate limit and created/revoked times, never the
+key or its hash. `uptimizr revoke-key <keyId>` revokes one by id, permanently.
+On DuckDB, stop the collector first (one process per file); on the other stores
+the key is refused from the next request. A live token the key already minted
+works until `LIVE_TOKEN_TTL_MS` passes, and an open live stream stays open.
+
 **Per-key rate limits.** `--rate-limit-max` / `--rate-limit-window-ms` give a key
 its own budget, bucketed on the key id rather than the client IP. Keys without
 one fall back to the collector's `COLLECTOR_RATE_LIMIT_*` defaults. Ingestion is

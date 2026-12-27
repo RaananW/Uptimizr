@@ -39,7 +39,7 @@ Migrations run on store creation — idempotent, forward-only (ADR 0007) and ser
 advisory lock, so several collector instances may boot concurrently against one database.
 Postgres 14+ is supported (tested against 16).
 
-`uptimizr init` / `new-project` / `new-key` / `migrate` / `regions` all honour `COLLECTOR_STORE`,
+`uptimizr init` / `new-project` / `new-key` / `list-keys` / `revoke-key` / `migrate` / `regions` all honour `COLLECTOR_STORE`,
 so export the store + connection variables before running them and the project you mint lives in
 Postgres. A local Postgres is available from [`infra/docker`](../../../infra/docker)
 (`pnpm stack:up`).

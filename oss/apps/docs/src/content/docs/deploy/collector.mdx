@@ -1,7 +1,7 @@
 ---
 title: Run the collector
 description: Self-host the Uptimizr collector from npm — the OSS default needs no Docker, just a single DuckDB file.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-27
 ---
 
 import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -381,6 +381,24 @@ Keys minted by `uptimizr init` / `uptimizr new-project` already carry `query:raw
 self-host needs no second key: switch `ENABLE_RAW_SESSION_RETENTION` on and replay works. Only
 keys issued before this release, or narrowed deliberately with `new-key`, need re-minting.
 :::
+
+**List and revoke keys.** `list-keys` prints every key in the store, or one project's: its id, prefix,
+label, capabilities, rate limit, and when it was created and revoked. It can't show the key itself,
+because only a hash is stored. `revoke-key` takes the **id**, not the key:
+
+```bash
+npx -p @uptimizr/collector-server uptimizr list-keys [projectId]
+npx -p @uptimizr/collector-server uptimizr revoke-key <keyId>
+```
+
+- **DuckDB:** stop the collector first, because only one process can open the file. The key is refused
+  once the collector starts again.
+- **Postgres, SQL Server, ClickHouse:** run it while the collector is up. The key is refused from the
+  next request.
+- A live token the key already minted works until it expires (`LIVE_TOKEN_TTL_MS`, 15 minutes by
+  default), and a live stream that is already open stays open. Restart the collector to close open
+  streams.
+- Revoking can't be undone. Mint a new key with `new-key` instead.
 
 **Per-key rate limits.** `--rate-limit-max` / `--rate-limit-window-ms` give a key its own budget,
 bucketed on the key id instead of the client IP. Keys without one fall back to

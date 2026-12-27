@@ -152,3 +152,37 @@ export async function resolveApiKey(
     rateLimit: record.rateLimit,
   };
 }
+
+/**
+ * Every API key, revoked ones included, oldest first; `projectId` narrows the
+ * list to one project. A record never holds the key or its hash.
+ */
+export async function listApiKeys(
+  client: PostgresClient,
+  projectId?: string,
+): Promise<ApiKeyRecord[]> {
+  const where = projectId == null ? "" : "WHERE project_id = $1";
+  const rows = await client.query<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM api_keys ${where} ORDER BY created_at, id`,
+    projectId == null ? [] : [projectId],
+  );
+  return rows.map(toApiKeyRecord);
+}
+
+/**
+ * Revoke a key by its **id**, so {@link resolveApiKey} no longer accepts it.
+ * Returns the record, or `null` when no key has that id. Revoking a key twice
+ * keeps the time of the first revocation. There is no way to undo it.
+ */
+export async function revokeApiKey(
+  client: PostgresClient,
+  id: string,
+): Promise<ApiKeyRecord | null> {
+  const rows = await client.query<ApiKeyReadRow>(
+    `UPDATE api_keys SET revoked_at = COALESCE(revoked_at, now() AT TIME ZONE 'utc')
+      WHERE id = $1
+      RETURNING ${API_KEY_COLS}`,
+    [id],
+  );
+  return rows[0] ? toApiKeyRecord(rows[0]) : null;
+}

@@ -31,18 +31,20 @@ mint one with `uptimizr new-key <projectId> --capabilities query` instead.
 
 ### CLI (ADR 0029)
 
-| Command                        | What it does                                                         |
-| ------------------------------ | -------------------------------------------------------------------- |
-| `uptimizr init [name]`         | Secret + store + migrations + first project/owner key + `.env`.      |
-| `uptimizr serve`               | Run the ingestion + query API. The default when no command is given. |
-| `uptimizr new-project <name>`  | Mint an additional project + owner API key.                          |
-| `uptimizr new-key <projectId>` | Mint an additional key on an existing project (see the flags below). |
-| `uptimizr migrate`             | Apply store migrations.                                              |
-| `uptimizr regions set <scene>` | Replace a scene's named regions from `--file <regions.json>`.        |
-| `uptimizr regions get <scene>` | Print a scene's named regions as JSON.                               |
-| `uptimizr agent report`        | Run a read-only agent once and write a Markdown report (see below).  |
-| `uptimizr subscriptions …`     | `list`, `add --file`, `remove <id>`, `test <id>` (see below).        |
-| `uptimizr help`                | Usage.                                                               |
+| Command                          | What it does                                                          |
+| -------------------------------- | --------------------------------------------------------------------- |
+| `uptimizr init [name]`           | Secret + store + migrations + first project/owner key + `.env`.       |
+| `uptimizr serve`                 | Run the ingestion + query API. The default when no command is given.  |
+| `uptimizr new-project <name>`    | Mint an additional project + owner API key.                           |
+| `uptimizr new-key <projectId>`   | Mint an additional key on an existing project (see the flags below).  |
+| `uptimizr list-keys [projectId]` | List keys (id, prefix, label, grants, limits, dates), never the keys. |
+| `uptimizr revoke-key <keyId>`    | Revoke a key by id, permanently. On DuckDB, stop the collector first. |
+| `uptimizr migrate`               | Apply store migrations.                                               |
+| `uptimizr regions set <scene>`   | Replace a scene's named regions from `--file <regions.json>`.         |
+| `uptimizr regions get <scene>`   | Print a scene's named regions as JSON.                                |
+| `uptimizr agent report`          | Run a read-only agent once and write a Markdown report (see below).   |
+| `uptimizr subscriptions …`       | `list`, `add --file`, `remove <id>`, `test <id>` (see below).         |
+| `uptimizr help`                  | Usage.                                                                |
 
 `new-key` flags: `--capabilities <list>` (comma-separated; default `query`), `--label <name>`,
 and the paired `--rate-limit-max <n>` / `--rate-limit-window-ms <ms>`:

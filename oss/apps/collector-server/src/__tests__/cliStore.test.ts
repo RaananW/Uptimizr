@@ -61,6 +61,24 @@ describe("openCliStore (duckdb)", () => {
   });
 });
 
+describe("list-keys / revoke-key (#329)", () => {
+  it("lists what new-key minted and revokes it by id", async () => {
+    const store = await openCliStore({ COLLECTOR_STORE: "duckdb", DUCKDB_PATH: ":memory:" });
+    try {
+      const project = await store.createProject("Agent Key");
+      const { record } = await store.createApiKey(project.id, { label: "agent" });
+      expect(await store.listApiKeys(project.id)).toEqual([record]);
+      expect(await store.listApiKeys("nope")).toEqual([]);
+
+      expect((await store.revokeApiKey(record.id))?.revokedAt).toBeInstanceOf(Date);
+      expect((await store.listApiKeys())[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(await store.revokeApiKey("nope")).toBeNull();
+    } finally {
+      await store.close();
+    }
+  });
+});
+
 describe("createOwnerApiKey (what `init` / `new-project` mint)", () => {
   it("is the full owner set: query, query:raw and annotate", () => {
     // Pinned deliberately: the first key drives the dashboard, session replay,

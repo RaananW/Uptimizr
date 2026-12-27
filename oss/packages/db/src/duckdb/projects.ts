@@ -103,10 +103,10 @@ export async function createApiKey(
   const cols = toApiKeyColumns(options);
   await client.run(
     `INSERT INTO api_keys (id, project_id, key_hash, key_prefix, capability, capabilities,
-                           label, rate_limit_max, rate_limit_window_ms)
+                           label, rate_limit_max, rate_limit_window_ms, created_at)
      VALUES ($id, $projectId, $keyHash, $keyPrefix, $capability, $capabilities,
              CAST($label AS VARCHAR), CAST($rateLimitMax AS BIGINT),
-             CAST($rateLimitWindowMs AS BIGINT))`,
+             CAST($rateLimitWindowMs AS BIGINT), make_timestamp($createdAtUs))`,
     {
       id,
       projectId,
@@ -117,6 +117,8 @@ export async function createApiKey(
       label: cols.label,
       rateLimitMax: cols.rateLimitMax,
       rateLimitWindowMs: cols.rateLimitWindowMs,
+      // Not the column default: `now()` is stored in the host's time zone.
+      createdAtUs: Date.now() * 1000,
     },
   );
   const rows = await client.all<ApiKeyReadRow>(
@@ -150,4 +152,38 @@ export async function resolveApiKey(
     label: record.label,
     rateLimit: record.rateLimit,
   };
+}
+
+/**
+ * Every API key, revoked ones included, oldest first; `projectId` narrows the
+ * list to one project. A record never holds the key or its hash.
+ */
+export async function listApiKeys(
+  client: DuckdbClient,
+  projectId?: string,
+): Promise<ApiKeyRecord[]> {
+  const where = projectId == null ? "" : "WHERE project_id = $projectId";
+  const rows = await client.all<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM api_keys ${where} ORDER BY created_at, id`,
+    projectId == null ? undefined : { projectId },
+  );
+  return rows.map(toApiKeyRecord);
+}
+
+/**
+ * Revoke a key by its **id**, so {@link resolveApiKey} no longer accepts it.
+ * Returns the record, or `null` when no key has that id. Revoking a key twice
+ * keeps the time of the first revocation. There is no way to undo it.
+ */
+export async function revokeApiKey(client: DuckdbClient, id: string): Promise<ApiKeyRecord | null> {
+  await client.run(
+    `UPDATE api_keys SET revoked_at = make_timestamp($revokedAtUs)
+      WHERE id = $id AND revoked_at IS NULL`,
+    { id, revokedAtUs: Date.now() * 1000 },
+  );
+  const rows = await client.all<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM api_keys WHERE id = $id`,
+    { id },
+  );
+  return rows[0] ? toApiKeyRecord(rows[0]) : null;
 }

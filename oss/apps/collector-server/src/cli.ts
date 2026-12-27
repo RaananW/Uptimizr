@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parseCapabilityList } from "@uptimizr/db";
+import { parseCapabilityList, type ApiKeyRecord } from "@uptimizr/db";
 import { sceneIdSchema, sceneRegionsSchema, type SceneRegion } from "@uptimizr/schema";
 import {
   createOwnerApiKey,
@@ -26,6 +26,8 @@ import {
  * - `new-key <id>`       — mint an additional API key on an existing project,
  *                          with an explicit capability set, label and per-key
  *                          rate limit (#309, ADR 0051 §7).
+ * - `list-keys [id]`     — list API keys, for one project or all (#329).
+ * - `revoke-key <id>`    — revoke an API key by its id (#329).
  * - `migrate`            — apply store migrations.
  * - `regions set|get`    — declare / read a scene's named regions (ADR 0051 §2).
  * - `agent report`       — run a read-only analytics agent once and write a
@@ -237,6 +239,60 @@ async function cmdNewKey(args: string[]): Promise<void> {
         apiKey: key,
       })}\n`,
     );
+  } finally {
+    await db.close();
+  }
+}
+
+/** One line per key, for `list-keys`' stderr summary. */
+function summarizeKey(key: ApiKeyRecord): string {
+  const limit = key.rateLimit
+    ? `${key.rateLimit.max} requests / ${key.rateLimit.windowMs} ms`
+    : "collector default";
+  return (
+    `${key.id}  ${key.keyPrefix}…  ${key.label ?? "(no label)"}  [${key.capabilities.join(", ")}]\n` +
+    `    project ${key.projectId} · rate limit: ${limit} · created ${key.createdAt.toISOString()}` +
+    (key.revokedAt ? ` · REVOKED ${key.revokedAt.toISOString()}` : "")
+  );
+}
+
+/**
+ * `uptimizr list-keys [projectId]` — every API key in the store, or one project's.
+ * An operator command like `new-key`: it opens the store directly and needs no key.
+ * It can only show the stored prefix; the key itself was never stored.
+ */
+async function cmdListKeys(args: string[]): Promise<void> {
+  loadLocalEnv();
+  const projectId = parseFlags(args).rest[0];
+  const db = await openCliStore();
+  try {
+    if (projectId != null && !(await db.getProject(projectId))) {
+      throw new Error(`No project ${JSON.stringify(projectId)} in this store.`);
+    }
+    const keys = await db.listApiKeys(projectId);
+    for (const key of keys) console.error(summarizeKey(key));
+    if (keys.length === 0) console.error("No API keys.");
+    process.stdout.write(`${JSON.stringify(keys, null, 2)}\n`);
+  } finally {
+    await db.close();
+  }
+}
+
+/** `uptimizr revoke-key <keyId>` — revoke a key by its id. Safe to repeat. */
+async function cmdRevokeKey(args: string[]): Promise<void> {
+  loadLocalEnv();
+  const id = parseFlags(args).rest[0];
+  if (!id) throw new Error("Usage: uptimizr revoke-key <keyId> (see: uptimizr list-keys)");
+  // Never echo a pasted key back into a terminal or a CI log.
+  if (id.startsWith("utk_")) {
+    throw new Error("That is an API key. Pass its id instead: `uptimizr list-keys` prints it.");
+  }
+  const db = await openCliStore();
+  try {
+    const key = await db.revokeApiKey(id);
+    if (!key) throw new Error(`No API key with id ${JSON.stringify(id)} in this store.`);
+    console.error(`✓ API key ${key.id} (${key.label ?? key.keyPrefix + "…"}) is revoked`);
+    process.stdout.write(`${JSON.stringify(key)}\n`);
   } finally {
     await db.close();
   }
@@ -490,6 +546,9 @@ function printUsage(): void {
       "  uptimizr serve                run the ingestion + query API (default)",
       "  uptimizr new-project <name>   mint an additional project + owner API key",
       "  uptimizr new-key <projectId>  mint an additional API key on an existing project",
+      "  uptimizr list-keys [projectId]",
+      "                                list API keys with their ids, never the keys themselves",
+      "  uptimizr revoke-key <keyId>   revoke an API key; this can't be undone",
       "  uptimizr migrate              apply store migrations",
       "  uptimizr regions set <sceneId> --file <regions.json>",
       "                                declare a scene's named regions (replaces the set)",
@@ -558,6 +617,12 @@ async function main(): Promise<void> {
       return;
     case "new-key":
       await cmdNewKey(rest);
+      return;
+    case "list-keys":
+      await cmdListKeys(rest);
+      return;
+    case "revoke-key":
+      await cmdRevokeKey(rest);
       return;
     case "migrate":
       await cmdMigrate();

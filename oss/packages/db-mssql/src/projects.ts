@@ -156,3 +156,37 @@ export async function resolveApiKey(
     rateLimit: record.rateLimit,
   };
 }
+
+/**
+ * Every API key, revoked ones included, oldest first; `projectId` narrows the
+ * list to one project. A record never holds the key or its hash.
+ */
+export async function listApiKeys(
+  client: MssqlClient,
+  projectId?: string,
+): Promise<ApiKeyRecord[]> {
+  const where = projectId == null ? "" : "WHERE project_id = @p1";
+  const rows = await client.query<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM dbo.api_keys ${where} ORDER BY created_at, id`,
+    projectId == null ? [] : [projectId],
+  );
+  return rows.map(toApiKeyRecord);
+}
+
+/**
+ * Revoke a key by its **id**, so {@link resolveApiKey} no longer accepts it.
+ * Returns the record, or `null` when no key has that id. Revoking a key twice
+ * keeps the time of the first revocation. There is no way to undo it.
+ */
+export async function revokeApiKey(client: MssqlClient, id: string): Promise<ApiKeyRecord | null> {
+  await client.query(
+    `UPDATE dbo.api_keys SET revoked_at = SYSUTCDATETIME()
+      WHERE id = @p1 AND revoked_at IS NULL`,
+    [id],
+  );
+  const rows = await client.query<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM dbo.api_keys WHERE id = @p1`,
+    [id],
+  );
+  return rows[0] ? toApiKeyRecord(rows[0]) : null;
+}

@@ -37,8 +37,8 @@ export type ClickhouseRow = Record<string, unknown>;
 export interface ClickhouseClient {
   /** Run a parameter-bound query and return all rows as plain-JS objects. */
   query<T = ClickhouseRow>(sql: string, params?: Record<string, unknown>): Promise<T[]>;
-  /** Run a DDL/maintenance statement, ignoring any result set. */
-  command(sql: string): Promise<void>;
+  /** Run a statement that returns no rows (DDL, `INSERT … SELECT`), optionally parameter-bound. */
+  command(sql: string, params?: Record<string, unknown>): Promise<void>;
   /** Batched insert of row objects into `table` (column names must match). */
   insert(table: string, rows: readonly Record<string, unknown>[]): Promise<void>;
   /** Close the client and release pooled connections. */
@@ -80,8 +80,8 @@ export function createClickhouseClient(settings: ClickhouseSettings): Clickhouse
       });
       return rs.json<T>();
     },
-    async command(sql: string) {
-      await client.command({ query: sql });
+    async command(sql: string, params?: Record<string, unknown>) {
+      await client.command({ query: sql, query_params: params });
     },
     async insert(table: string, rows: readonly Record<string, unknown>[]) {
       if (rows.length === 0) return;
