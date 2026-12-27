@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { anyEventSchema, LIMITS, SCHEMA_VERSION, type CollectRequest } from "@uptimizr/schema";
+import {
+  anyEventSchema,
+  LIMITS,
+  SCHEMA_VERSION,
+  type AnyEvent,
+  type CollectRequest,
+} from "@uptimizr/schema";
 import { UptimizrClient } from "../client.js";
 import type { WorkerLike } from "../processor.js";
 import type { CollectorContext, UptimizrConfig } from "../types.js";
@@ -543,8 +549,11 @@ describe("offload: stop() and a later start()", () => {
     const names = (batch: { events: Array<{ type: string; name?: string }> }) =>
       batch.events.map((e) => e.name ?? e.type);
     const onMain: string[][] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
-      onMain.push(names(JSON.parse(String(init!.body))));
+    const eventsOnMain: AnyEvent[] = [];
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const batch = JSON.parse(String(init!.body)) as CollectRequest;
+      eventsOnMain.push(...batch.events);
+      onMain.push(names(batch as never));
       return { ok: true, status: 202 } as Response;
     });
     const workers: Array<{
@@ -613,8 +622,81 @@ describe("offload: stop() and a later start()", () => {
       });
       return record;
     };
-    return { client, workers, onMain, aggregate };
+    return { client, workers, onMain, eventsOnMain, fetch, aggregate };
   }
+
+  it("keeps the scene, url and page data of the run that late worker events belong to", async () => {
+    for (const change of ["start()", "setScene() while stopped"] as const) {
+      const { client, workers, eventsOnMain, aggregate } = boot();
+      aggregate();
+      const one = { url: "https://site.test/one", pageMeta: { title: "One" } };
+      const two = { url: "https://site.test/two", pageMeta: { title: "Two" } };
+      client.start({ sceneId: "one", ...one });
+      const old = workers.at(-1)!;
+      const stopped = client.stop();
+      if (change === "start()") {
+        client.start({ sceneId: "two", ...two });
+      } else {
+        client.setScene("two");
+        client.start(two);
+      }
+      old.drained!("old window");
+      await stopped;
+      const again = client.stop();
+      workers.at(-1)!.drained!("new window");
+      await again;
+
+      const named = (name: string) =>
+        eventsOnMain.find((e) => (e as { name?: string }).name === name);
+      expect(named("old window")).toMatchObject({ sceneId: "one", ...one });
+      expect(named("new window")).toMatchObject({ sceneId: "two", ...two });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("does not wait for a main-thread request made while the client was stopped", async () => {
+    vi.useFakeTimers();
+    const { client, workers, fetch } = boot();
+    fetch.mockResolvedValue({ ok: false, status: 503 } as Response);
+    client.start();
+    await client.stop(); // refused: the events stay queued
+    fetch.mockReturnValue(new Promise(() => {}));
+    void client.flush(); // hangs, on the main thread
+    client.start();
+    fetch.mockResolvedValue({ ok: true, status: 202 } as Response);
+    let done = false;
+    void client.stop().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(3010);
+    expect(done).toBe(true);
+    expect(workers[1]!.terminate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send a small batch again either, with the real worker", async () => {
+    const real = await bootRealWorker([202]);
+    real.fetch.mockImplementation(() => new Promise(() => {}));
+    const { client, onMain } = boot({ createWorker: () => real.worker as unknown as Worker });
+    vi.useFakeTimers();
+    client.start();
+    void client.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(real.fetch).toHaveBeenCalledTimes(1);
+    const stopped = client.stop();
+    await vi.advanceTimersByTimeAsync(3010);
+    await stopped;
+    expect(onMain).toEqual([["session_end"]]); // session_start may have arrived
+  });
+
+  it("gives a custom transport the last batch once", async () => {
+    for (const offload of ["main", "worker"] as const) {
+      const send = vi.fn(async () => false);
+      const { client, workers, aggregate } = boot({ offload, transport: { send } });
+      aggregate();
+      client.start();
+      await client.stop();
+      expect(workers).toEqual([]); // a custom transport runs on the main thread
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  });
 
   it("does not send a batch again that may have arrived when the wait ends", async () => {
     for (const restart of ["never", "during the wait", "after it"] as const) {
@@ -795,6 +877,22 @@ describe("offload: stop() and a later start()", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(done).toBe(false); // the first run's batch is still being sent
     workers[0]!.batches[0]!.answer(true);
+    await stopped;
+  });
+
+  it("waits for the newer run too when the older one ends first", async () => {
+    const { client, workers } = boot();
+    client.start();
+    void client.flush();
+    void client.stop();
+    client.start();
+    void client.flush();
+    let done = false;
+    const stopped = client.stop().then(() => (done = true));
+    workers[0]!.batches[0]!.answer(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(done).toBe(false); // the second run's batch is still being sent
+    workers[1]!.batches[0]!.answer(true);
     await stopped;
   });
 

@@ -234,9 +234,8 @@ for (const [reason, blocked] of [
 }
 
 /**
- * `stop()` while the worker is still sending, then a new `start()` on the same client.
- * The batch in flight used to be cut off, and the restarted client kept the stopped
- * worker, which sent nothing until the page closed.
+ * `start()` right after a `stop()` that nobody awaited, as in a component that remounts.
+ * It used to be ignored while `stop()` waited for the aggregation worker.
  */
 test("worker offload restarts right after stop() with an aggregating connector", async ({
   page,
@@ -262,7 +261,7 @@ test("worker offload restarts right after stop() with an aggregating connector",
       client.start();
       client.track("first");
       void client.flush();
-      void client.stop(); // not awaited, as in a component that remounts
+      void client.stop();
       client.start();
       client.track("second");
       await client.stop();
@@ -294,6 +293,11 @@ test("worker offload restarts right after stop() with an aggregating connector",
     ]);
 });
 
+/**
+ * `stop()` while the worker is still sending, then a new `start()` on the same client.
+ * The batch in flight used to be cut off, and the restarted client kept the stopped
+ * worker, which sent nothing until the page closed.
+ */
 test("worker offload loses nothing to stop(), and delivers again after a restart", async ({
   page,
   request,
