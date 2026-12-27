@@ -1,7 +1,7 @@
 ---
 title: Analytics for Unity, Godot and Unreal web exports
 description: Add heatmaps, FPS tracking and replay to Unity WebGL, Godot and Unreal web exports. See what you get with no engine code and what needs a small bridge.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-27
 ---
 
 Unity, Godot and Unreal web exports compile to WebAssembly and render into a `<canvas>`, so there's no
@@ -10,7 +10,8 @@ that works immediately with no engine changes, and a bridged tier that adds worl
 small shim you copy into your project.
 
 :::note[Web exports only]
-Uptimizr measures 3D on the web. Native desktop, mobile, console and headset builds aren't supported.
+These packages cover web builds. There's no SDK for native desktop, mobile, console or headset builds, but
+you can [write your own client](/docs/connectors/write-your-own-client/) and send events to the same collector.
 :::
 
 ## What each tier captures

@@ -86,7 +86,8 @@ oss/        Open-source product (Apache-2.0)
               and the connectors: sdk-babylon, sdk-babylon-lite, sdk-three, sdk-r3f, sdk-playcanvas,
               sdk-aframe, plus the web-export tier (web-export foundation + unity, godot, unreal)
 examples/   playground — multi-engine demo scene for end-to-end testing;
-            godot-web-export and unity-web-export — engine sample projects
+            godot-web-export and unity-web-export — engine sample projects;
+            godot-native-client — a native game with its own client
 infra/      docker-compose for the optional ClickHouse, Postgres and SQL Server engines
 docs/       architecture, phase plans, and ADRs
 ```

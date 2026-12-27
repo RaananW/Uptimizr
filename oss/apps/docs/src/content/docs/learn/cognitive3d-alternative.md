@@ -1,7 +1,7 @@
 ---
 title: Uptimizr vs Cognitive3D
 description: An open-source alternative to Cognitive3D for web 3D scenes. Compare engines, hosting, licensing and replay, and see when Cognitive3D is the better fit.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-27
 ---
 
 Uptimizr and Cognitive3D both measure how people behave in 3D, but they aim at different work.
@@ -46,7 +46,8 @@ supports Mattercraft and Wonderland Engine, which Uptimizr doesn't have dedicate
 
 ## When Cognitive3D is the better choice
 
-- You ship **native VR or AR apps** for headsets. Uptimizr only covers the web.
+- You ship **native VR or AR apps** for headsets. Uptimizr's connectors only cover the web, so you'd have
+  to [write your own client](/docs/connectors/write-your-own-client/).
 - You need **eye tracking or biometric sensors**. Cognitive3D lists these on its academic plan, while
   Uptimizr's gaze data comes from camera direction and XR input.
 - You want a **hosted service** with enterprise support and don't want to run anything yourself.

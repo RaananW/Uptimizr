@@ -59,8 +59,8 @@ postgres-data/
 /data/
 oss/apps/collector-server/data/
 
-# Godot import cache of the web-export sample project (examples/godot-web-export)
-examples/godot-web-export/.godot/
+# Godot import caches of the sample projects
+examples/*/.godot/
 
 # Agent-eval run artefacts (the committed baseline in eval/ is NOT ignored)
 oss/packages/agent-eval/report.md

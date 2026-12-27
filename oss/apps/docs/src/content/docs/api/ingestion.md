@@ -6,7 +6,8 @@ lastUpdated: 2026-12-27
 
 The SDK delivers events to a single ingestion endpoint. You normally never call this directly — a
 connector's `trackScene` (via `@uptimizr/sdk-core`) batches events and sends them for you — but the
-contract is documented here for custom transports and self-hosting.
+contract is documented here for custom transports and self-hosting. To send events from a native game or
+another engine, start with [Write your own client](/docs/connectors/write-your-own-client/).
 
 ## `POST /api/v1/collect`
 

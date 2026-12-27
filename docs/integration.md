@@ -168,6 +168,15 @@ invented IDs, no raw input text — ADR 0003). Godot (negate Z) and Unreal (z-up
 cm→m scale) follow the same two-tier model with their own native frames; see the
 [web-export connector docs](https://www.uptimizr.com/docs/connectors/web-export/).
 
+### Native games and other engines (your own client)
+
+There is no SDK for native builds (ADR 0045 leaves them out of scope). The
+[ingestion endpoint](#ingestion) takes JSON over HTTP, though, so a native game can send events with
+a client of its own. [Write your own client](https://www.uptimizr.com/docs/connectors/write-your-own-client/)
+covers the minimum events, delivery, coordinate conversion, privacy and what works differently, and
+[`examples/godot-native-client`](../examples/godot-native-client/README.md) is a working native Godot 4
+sample.
+
 ### Custom events
 
 Beyond the built-in channels, record your own domain events. Custom events are
