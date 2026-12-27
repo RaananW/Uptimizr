@@ -5,7 +5,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
 import { buildEventTypeCounts, duckdbDialect } from "../index.js";
 import { createDuckdbClient, type DuckdbClient } from "../duckdb/client.js";
-import { getSessionEvents, insertEvents, pruneEvents } from "../duckdb/events.js";
+import {
+  getSessionEvents,
+  getSessionMeta,
+  insertEvents,
+  pruneEvents,
+  streamSessionEvents,
+} from "../duckdb/events.js";
 import { migrateDuckdb } from "../duckdb/migrations.js";
 import { runDuckdbQuery } from "../duckdb/queries.js";
 
@@ -32,6 +38,7 @@ function batch(from: number, count: number): AnyEvent[] {
 describe("duckdb read connection", { timeout: 30_000 }, () => {
   let dir: string;
   let db: DuckdbClient;
+  let release = (): void => {};
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), "uptimizr-read-connection-"));
@@ -40,6 +47,7 @@ describe("duckdb read connection", { timeout: 30_000 }, () => {
   });
 
   afterEach(async () => {
+    release();
     await db.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -50,6 +58,35 @@ describe("duckdb read connection", { timeout: 30_000 }, () => {
     await insertEvents(db, batch(0, 10)).then(() => finished.push("ingest"));
     await query;
     expect(finished).toEqual(["ingest", "query"]);
+  });
+
+  it("answers every query and session read while a write holds the main connection", async () => {
+    const start = { ...batch(0, 1)[0], type: "session_start" } as AnyEvent;
+    const node = {
+      ...batch(1, 1)[0],
+      type: "node_transform",
+      nodeId: "door",
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+    } as AnyEvent;
+    await insertEvents(db, [start, node, ...batch(2, 3)]);
+    let released = false;
+    const write = db
+      .exclusive(() => new Promise<void>((resolve) => (release = resolve)))
+      .then(() => (released = true));
+
+    // A read that used the main connection would wait for the write, and time out.
+    const spec = buildEventTypeCounts("p1", {}, duckdbDialect);
+    expect(await runDuckdbQuery(db, spec)).not.toHaveLength(0);
+    expect(await getSessionEvents(db, "p1", "s1")).toHaveLength(5);
+    const streamed: AnyEvent[] = [];
+    for await (const event of streamSessionEvents(db, "p1", "s1")) streamed.push(event);
+    expect(streamed).toHaveLength(5);
+    expect(await getSessionMeta(db, "p1", "s1")).not.toBeNull();
+    expect(released).toBe(false);
+
+    release();
+    await write;
   });
 
   it("sees every write that was awaited before the read", async () => {

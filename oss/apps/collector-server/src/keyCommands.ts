@@ -1,5 +1,6 @@
 import type { ApiKeyRecord } from "@uptimizr/db";
 import { describeCliStore, openCliStore, resolveCliStoreKind, type CliStore } from "./cliStore.js";
+import { LOOKUP_CACHE_TTL_MS } from "./lookupCache.js";
 
 const LIST_USAGE = "Usage: uptimizr list-keys [projectId]";
 const REVOKE_USAGE = "Usage: uptimizr revoke-key <keyId> (see: uptimizr list-keys)";
@@ -110,6 +111,12 @@ export async function cmdRevokeKey(args: readonly string[]): Promise<void> {
       );
     } else {
       console.error(`✓ API key ${key.id} (${nameOf(key)}) is revoked`);
+      // With DuckDB no collector can be running: this command has the file open.
+      if (resolveCliStoreKind() !== "duckdb") {
+        console.error(
+          `  A running collector may still accept it for up to ${LOOKUP_CACHE_TTL_MS / 1000} seconds.`,
+        );
+      }
       const active = keys.some(
         (other) => other.projectId === key.projectId && other.id !== key.id && !other.revokedAt,
       );

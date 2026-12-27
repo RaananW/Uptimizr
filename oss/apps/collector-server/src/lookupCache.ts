@@ -12,6 +12,9 @@ export const LOOKUP_CACHE_TTL_MS = 5_000;
  * when the lookup started. Concurrent calls for one key share a lookup. A miss
  * (`isHit` false) or an error is never kept, so a key or project created a moment
  * ago is accepted at once; that also bounds the map to keys that exist.
+ *
+ * Timed with a monotonic clock: if the system clock moved back, `Date.now()` would
+ * keep a revoked key valid until it caught up.
  */
 function cached<T>(
   lookup: (key: string) => Promise<T>,
@@ -21,7 +24,7 @@ function cached<T>(
   const entries = new Map<string, { value: Promise<T>; expiresAt: number }>();
   return (key) => {
     const cacheKey = toCacheKey(key);
-    const now = Date.now();
+    const now = performance.now();
     const known = entries.get(cacheKey);
     if (known && now < known.expiresAt) return known.value;
 

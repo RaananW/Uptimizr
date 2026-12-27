@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ResolvedApiKey } from "@uptimizr/db";
+import { hashApiKey, type ResolvedApiKey } from "@uptimizr/db";
 import { buildApp } from "../app.js";
 import { loadConfig } from "../config.js";
 import { LOOKUP_CACHE_TTL_MS, withLookupCache } from "../lookupCache.js";
@@ -23,7 +23,7 @@ function setup() {
 
 describe("withLookupCache", () => {
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -58,6 +58,27 @@ describe("withLookupCache", () => {
     expect(await cache.resolveApiKey("utk_good")).toEqual(KEY);
     vi.advanceTimersByTime(LOOKUP_CACHE_TTL_MS);
     expect(await cache.resolveApiKey("utk_good")).toBeNull();
+  });
+
+  it("stops accepting a revoked key on time when the system clock moves back", async () => {
+    const { store, resolveApiKey } = setup();
+    const cache = withLookupCache(store);
+    await cache.resolveApiKey("utk_good");
+    resolveApiKey.mockResolvedValue(null);
+
+    vi.setSystemTime(Date.now() - 3_600_000);
+    vi.advanceTimersByTime(LOOKUP_CACHE_TTL_MS);
+    expect(await cache.resolveApiKey("utk_good")).toBeNull();
+  });
+
+  it("holds a key by its hash, never in plain text", async () => {
+    const { store } = setup();
+    const cache = withLookupCache(store);
+    const set = vi.spyOn(Map.prototype, "set");
+    await cache.resolveApiKey("utk_good");
+    const cacheKeys = set.mock.calls.map(([key]) => key as unknown);
+    set.mockRestore();
+    expect(cacheKeys).toEqual([hashApiKey("utk_good")]);
   });
 
   it("counts the TTL from the start of a slow lookup", async () => {
