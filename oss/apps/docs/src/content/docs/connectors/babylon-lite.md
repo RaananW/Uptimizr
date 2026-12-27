@@ -104,6 +104,9 @@ on a mesh, or leaves one, is always resolved. A press or click settles a move th
 so a mesh clicked right after the pointer reaches it is not reported as hesitation. Each episode is
 timed from the move itself.
 
+If a GPU pick fails, for example because the device was lost, the click or move is still sent with its
+screen position, but without a mesh or a hit point.
+
 ## Replay and heatmaps in your own scene
 
 - [Session replay](/docs/guides/replay/) plays a visitor's session in your scene, also while it is live, with
