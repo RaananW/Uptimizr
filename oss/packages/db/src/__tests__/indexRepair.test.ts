@@ -163,6 +163,26 @@ describe("duckdb index repair at boot", { timeout: 30_000 }, () => {
     await db.close();
   });
 
+  // The read connection opens before the repair and doesn't take part in it (ADR 0062).
+  it("repairs the indexes for a client that has already read, and deletes beside a query", async () => {
+    const remove = await deletes[2]![1]();
+    const db = await createDuckdbClient(file);
+    const panels = () => db.read<{ n: number }>("SELECT count(*) AS n FROM panel_specs");
+    expect(await panels()).toEqual([{ n: 1 }]);
+    await migrateDuckdb(db);
+
+    const finished: string[] = [];
+    const query = db
+      .read("SELECT sum(a.range * b.range) AS n FROM range(10000) a, range(10000) b")
+      .then(() => finished.push("query"));
+    expect(await remove(db)).toBe(true);
+    finished.push("delete");
+    await query;
+    expect(finished).toEqual(["delete", "query"]);
+    expect(await panels()).toEqual([{ n: 0 }]);
+    await db.close();
+  });
+
   it("recovers a file that a delete already invalidated", async () => {
     const remove = await deletes[2]![1]();
     const broken = await createDuckdbClient(file);

@@ -651,5 +651,7 @@ export async function migrateDuckdb(client: DuckdbClient): Promise<void> {
   // Flush the WAL into the main file. `ALTER TABLE ... ADD COLUMN` entries crash
   // DuckDB's WAL replay on the next open, so checkpointing here keeps a
   // file-backed store reopenable after a schema change. No-op for `:memory:`.
+  // After the schema changes above it fails if a query that started before them is
+  // still running, so run migrations before the client serves any.
   await client.run("CHECKPOINT;");
 }

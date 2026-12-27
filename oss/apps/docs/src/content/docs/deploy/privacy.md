@@ -129,7 +129,8 @@ baseline or a subscription's window.
   never event content.
 - **A sweep scans the event tables.** On DuckDB, ingest and metadata reads, such as annotations
   and API keys, wait while it runs, because it also rebuilds the indexes on those tables: about 0.7 s
-  for about a million surviving rows in testing. Analytics queries and session reads don't wait.
+  for about a million surviving rows in testing. Analytics queries and session reads don't wait, unless the
+  collector has to look up their API key again, which it does every 5 seconds.
 
 ### Deleted is not the same as gone from disk
 
