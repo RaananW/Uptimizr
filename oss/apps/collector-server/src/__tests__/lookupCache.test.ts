@@ -107,6 +107,24 @@ describe("withLookupCache", () => {
     expect(resolveApiKey).toHaveBeenCalledTimes(2);
   });
 
+  it("never mints a live token for a key that was just revoked", async () => {
+    const { store, resolveApiKey } = setup();
+    const config = loadConfig({ VISITOR_HASH_SECRET: "secret", AUDIT_RETENTION_DAYS: "0" });
+    const app = await buildApp({ store, config });
+    const headers = { "x-api-key": "utk_good" };
+    const read = () => app.inject({ url: "/api/v1/whoami", headers });
+    const mint = () => app.inject({ method: "POST", url: "/api/v1/live/token", headers });
+
+    expect((await read()).statusCode).toBe(200);
+    expect((await mint()).statusCode).toBe(200);
+    resolveApiKey.mockResolvedValue(null);
+
+    // Reads may still use the remembered key; a token would outlive it.
+    expect((await read()).statusCode).toBe(200);
+    expect((await mint()).statusCode).toBe(401);
+    await app.close();
+  });
+
   it("serves a dashboard's requests and ingest batches with one lookup each", async () => {
     const { store, resolveApiKey, projectExists } = setup();
     const config = loadConfig({ VISITOR_HASH_SECRET: "secret", AUDIT_RETENTION_DAYS: "0" });

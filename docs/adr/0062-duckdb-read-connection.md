@@ -38,6 +38,8 @@ between 600 and 770 MB in every variant.
 3. **The collector remembers a valid API key and project for 5 seconds**, in front of the store, so it
    applies to every engine. Concurrent requests share one lookup. An unknown key or project is never
    remembered, so one that was just created works at once. Keys are held by hash.
+4. **`POST /api/v1/live/token` skips that cache.** A live token outlives the key that minted it, so a key
+   revoked a moment ago must not get a new one.
 
 ## Consequences
 

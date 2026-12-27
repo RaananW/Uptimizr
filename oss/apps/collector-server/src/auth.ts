@@ -22,6 +22,10 @@ import { readLiveToken, type LiveTokenClaims, type LiveTokenResult } from "./liv
  */
 
 declare module "fastify" {
+  interface FastifyContextConfig {
+    /** Look this route's API key up in the store, past the lookup cache (ADR 0062). */
+    freshKey?: boolean;
+  }
   interface FastifyRequest {
     /**
      * What this request's `x-api-key` resolved to, or `null` when

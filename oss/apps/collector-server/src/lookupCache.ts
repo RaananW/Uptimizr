@@ -41,7 +41,7 @@ function cached<T>(
  * Put a short-lived cache in front of the two lookups that run on almost every
  * request: the API key, and the project of an ingest batch (#406, ADR 0062). It
  * sits above the store, so every engine saves the round trip. API keys are held
- * by hash, never in plain text.
+ * by hash, never in plain text. A route that sets `freshKey` skips the cache.
  */
 export function withLookupCache(store: CollectorStore): CollectorStore {
   return {

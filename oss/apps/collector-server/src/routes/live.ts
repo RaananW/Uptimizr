@@ -142,7 +142,8 @@ export const liveRoutes: FastifyPluginAsync<Options> = async (app, options) => {
   // and the key must be allowed to read it itself. The response repeats the id,
   // so a backend can tell this answer from an older collector's, which ignores
   // the body and returns a token for the whole project.
-  r.post("/api/v1/live/token", { schema: { body: tokenBody } }, async (req, reply) => {
+  const tokenRoute = { schema: { body: tokenBody }, config: { freshKey: true } };
+  r.post("/api/v1/live/token", tokenRoute, async (req, reply) => {
     const resolved = await requireCapability(req, reply, store, "query");
     if (!resolved) return reply;
     reply.header("cache-control", "no-store");
