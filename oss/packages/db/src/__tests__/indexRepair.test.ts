@@ -62,7 +62,8 @@ const fire = (db: DuckdbClient, subscriptionId: string, seq: number): Promise<vo
  * from the index, and deleting one is a FATAL that invalidates the whole database.
  * `disable_checkpoint_on_shutdown` leaves the WAL behind, as a crash would.
  */
-describe("duckdb index repair at boot", () => {
+// Every test opens the file several times, and a CI disk can be many times slower.
+describe("duckdb index repair at boot", { timeout: 30_000 }, () => {
   let dir: string;
   let file: string;
   const open = async (): Promise<DuckdbClient> => {
@@ -143,9 +144,15 @@ describe("duckdb index repair at boot", () => {
   });
 
   it("trims the firing log", async () => {
-    await damage(async (db) => {
-      for (let seq = 0; seq < MAX_SUBSCRIPTION_EVENTS; seq++) await fire(db, "sub_1", seq);
-    });
+    // One insert: recording them one by one is a commit to disk for each.
+    await damage((db) =>
+      db.run(
+        `INSERT INTO subscription_events (id, subscription_id, project_id, "at")
+         SELECT 'evt_' || i, 'sub_1', 'p1', make_timestamp($start + i * 1000000)
+           FROM range(${MAX_SUBSCRIPTION_EVENTS}) r(i)`,
+        { start: at(0).getTime() * 1000 },
+      ),
+    );
 
     const db = await open();
     await fire(db, "sub_1", MAX_SUBSCRIPTION_EVENTS);
