@@ -125,8 +125,9 @@ or `scene.constantlyUpdateMeshUnderPointer`: the connector runs its own read-onl
 changes those settings.
 
 On Babylon, three.js and PlayCanvas, the connector picks for hover at most once per `pickIntervalMs`
-while the pointer moves, plus once on the next frame after the pointer comes to rest, so no hover is
-missed and `dwellMs` is accurate to about `pickIntervalMs`. react-three-fiber and A-Frame capture
+while the pointer moves, plus once on the next frame after the pointer comes to rest, so a resting
+pointer is always resolved and `dwellMs` is accurate to about `pickIntervalMs`. A hover that lasts
+barely longer than `minDwellMs` can therefore fall on either side of it. react-three-fiber and A-Frame capture
 through the three.js connector and always use the default. Babylon Lite has no `pickIntervalMs`: its
 hover picks follow `pointerMoveThrottleMs`.
 

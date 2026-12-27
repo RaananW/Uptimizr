@@ -1298,9 +1298,10 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       let hoverSource: InputSource | undefined;
       // Hover raycast cadence (#416): when hover was last resolved, and the latest
       // move since then that still awaits a raycast (resolved on the next frame once
-      // the interval elapses).
+      // the interval elapses). Its own time is kept, because that is when the pointer
+      // reached the object, however late the raycast runs.
       let lastHoverPick = Number.NEGATIVE_INFINITY;
-      let pendingHoverMove: PointerEventView | undefined;
+      let pendingHover: { ev: PointerEventView; at: number } | undefined;
 
       const flushHover = (now: number) => {
         if (hoverMesh !== undefined && !hoverActed) {
@@ -1319,26 +1320,42 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         hoverSource = undefined;
       };
 
+      // Apply what was under the pointer at time `at`.
       const trackHover = (
-        now: number,
+        at: number,
         mesh: string | undefined,
         source: InputSource | undefined,
       ) => {
-        lastHoverPick = now;
-        pendingHoverMove = undefined;
+        lastHoverPick = ctx.now();
+        pendingHover = undefined;
         // Only track allowlisted meshes (or all, when no allowlist is given).
         const target =
           mesh !== undefined && (!hoverMeshAllowlist || hoverMeshAllowlist.has(mesh))
             ? mesh
             : undefined;
         if (target === hoverMesh) return;
-        flushHover(now);
+        flushHover(at);
         if (target !== undefined) {
           hoverMesh = target;
-          hoverStartMs = now;
+          hoverStartMs = at;
           hoverActed = false;
           hoverSource = source;
         }
+      };
+
+      const resolvePendingHover = () => {
+        if (!pendingHover) return;
+        const { ev, at } = pendingHover;
+        const { hitMesh, source } = buildBase(ev);
+        trackHover(at, hitMesh, source);
+      };
+
+      // A press or click on the hovered object makes the episode an action, not
+      // hesitation. It resolves a move still waiting for its raycast first, so acting
+      // on an object right after moving onto it counts too.
+      const actOnHover = (hitMesh: string | undefined, source: InputSource | undefined) => {
+        if (pendingHover) trackHover(pendingHover.at, hitMesh, source);
+        if (hitMesh !== undefined && hitMesh === hoverMesh) hoverActed = true;
       };
 
       // A move that arrives before the hover interval has elapsed is only remembered;
@@ -1346,24 +1363,25 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       // that comes to rest is always resolved (#416).
       if (want.hoverDwell) {
         frameCallbacks.push(() => {
-          if (!pendingHoverMove) return;
-          const now = ctx.now();
-          if (now - lastHoverPick < hoverPickIntervalMs) return;
-          const { hitMesh, source } = buildBase(pendingHoverMove);
-          trackHover(now, hitMesh, source);
+          if (ctx.now() - lastHoverPick >= hoverPickIntervalMs) resolvePendingHover();
         });
         ensureFrameendBound();
       }
 
       const onPointerMove = (raw: unknown) => {
         const ev = raw as PointerEventView;
+        // A move still waiting after a whole interval means no frame ran (a hidden tab):
+        // resolve it first, or the time without frames would count as dwell.
+        if (pendingHover && ctx.now() - pendingHover.at > hoverPickIntervalMs) {
+          resolvePendingHover();
+        }
         // Raycast budget (#416): a move that will neither emit a `pointer_move`
         // (throttled) nor resolve a due hover does not raycast at all.
         const now = ctx.now();
         const emitMove = want.pointerMove && now - lastPointerMove >= pointerThrottleMs;
         const hoverDue = want.hoverDwell && now - lastHoverPick >= hoverPickIntervalMs;
         if (!emitMove && !hoverDue) {
-          if (want.hoverDwell) pendingHoverMove = ev;
+          if (want.hoverDwell) pendingHover = { ev, at: now };
           return;
         }
         const { screen, hitPoint, hitMesh, source } = buildBase(ev);
@@ -1384,10 +1402,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         const ev = raw as PointerEventView;
         if (type === "pointer_down" && want.hoverDwell) {
           const { hitMesh, source } = buildBase(ev);
-          // The press resolves a move still waiting for its raycast, so pressing an
-          // object right after moving onto it still counts as acting on it.
-          if (pendingHoverMove) trackHover(ctx.now(), hitMesh, source);
-          if (hitMesh !== undefined && hitMesh === hoverMesh) hoverActed = true;
+          actOnHover(hitMesh, source);
         }
         if (!want.buttons) return;
         const { screen, hitPoint, hitMesh, source } = buildBase(ev);
@@ -1408,10 +1423,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         const ev = raw as PointerEventView;
         if (clickGuard.isDrag(ev)) return;
         const { screen, hitPoint, hitMesh, source, hit } = buildBase(ev);
-        // A click on the hovered object marks the episode as acted-on (suppressed).
-        if (want.hoverDwell && hitMesh !== undefined && hitMesh === hoverMesh) {
-          hoverActed = true;
-        }
+        if (want.hoverDwell) actOnHover(hitMesh, source);
         if (want.clicks) {
           ctx.emit({
             type: "pointer_click",
@@ -1504,8 +1516,9 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         }
       }
 
-      // Trailing flush: report an in-progress hover episode on stop.
-      if (want.hoverDwell) stopCallbacks.push(() => flushHover(ctx.now()));
+      // Trailing flush: report an in-progress hover episode on stop. It ends at a move
+      // still waiting for its raycast, which may have left the object.
+      if (want.hoverDwell) stopCallbacks.push(() => flushHover(pendingHover?.at ?? ctx.now()));
 
       // Engine GPU context loss/restore. Babylon exposes engine observables;
       // PlayCanvas surfaces them as DOM events on the WebGL canvas. Each emits a

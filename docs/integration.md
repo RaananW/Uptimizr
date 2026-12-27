@@ -987,8 +987,9 @@ fills `pointer_move.hitMesh` / `hitPoint`.
 
 On Babylon, three.js and PlayCanvas, hover picks are bounded: at most one per
 `pickIntervalMs` while the pointer moves, plus one on the next frame once it comes
-to rest, so no hover is missed and `dwellMs` is timed to within about
-`pickIntervalMs`. react-three-fiber and A-Frame capture through the three.js
+to rest, so a resting pointer is always resolved and `dwellMs` is timed to within
+about `pickIntervalMs`. A hover that lasts barely longer than `minDwellMs` can
+therefore fall on either side of it. react-three-fiber and A-Frame capture through the three.js
 connector and always use the default. Babylon Lite has no `pickIntervalMs`: its hover
 picks follow `pointerMoveThrottleMs`.
 

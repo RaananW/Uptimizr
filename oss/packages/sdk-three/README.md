@@ -143,7 +143,8 @@ bucketed summary per window/episode:
   `minDwellMs` _without clicking it_ (a click is engagement, not hesitation).
   Enable `capture.hoverDwell` and tune via `hoverDwell`. While the pointer moves,
   hover raycasts run at most once per `hoverDwell.pickIntervalMs` (default `100`),
-  plus once on the next frame after the pointer comes to rest, so no hover is missed.
+  plus once on the next frame after the pointer comes to rest, so `dwellMs` is
+  accurate to about `pickIntervalMs`.
   Lower it to time `dwellMs` more finely, at the cost of more raycasts.
 
 ```ts
