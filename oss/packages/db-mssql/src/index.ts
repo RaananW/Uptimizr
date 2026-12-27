@@ -40,6 +40,8 @@ export {
   getProject,
   createApiKey,
   resolveApiKey,
+  listApiKeys,
+  revokeApiKey,
   hashApiKey,
   apiKeyPrefix,
   generateApiKey,

@@ -388,6 +388,33 @@ self-host needs no second key: switch `ENABLE_RAW_SESSION_RETENTION` on and repl
 keys issued before this release, or narrowed deliberately with `new-key`, need re-minting.
 :::
 
+**List and revoke keys.** `list-keys` prints every key in the store, or one project's: its id, prefix,
+label, capabilities, rate limit, and when it was created and revoked. It can't show the key itself,
+because only a hash is stored. `revoke-key` takes the **id**, not the key:
+
+```bash
+npx -p @uptimizr/collector-server uptimizr list-keys [projectId]
+npx -p @uptimizr/collector-server uptimizr revoke-key <keyId>
+```
+
+- **DuckDB:** stop the collector first, because only one process can open the file. The key is refused
+  once the collector starts again.
+- **Postgres, SQL Server, ClickHouse:** run it while the collector is up. The key is refused from the
+  next request.
+- Revoking can't be undone. Mint a new key with `new-key` instead.
+
+To cut off a leaked key at once, close its live access too. A live token the key already minted works
+until it expires (`LIVE_TOKEN_TTL_MS`, 15 minutes by default), even after a restart, and an open live
+stream stays open. So:
+
+1. Revoke the key.
+2. Set `LIVE_TOKEN_SECRET` to a new value. This invalidates every live token.
+3. Restart the collector, which also closes every open stream. Reload any dashboard that is open.
+
+Don't change `VISITOR_HASH_SECRET` for this. It also makes the visitor hashes, so everyone who
+already visited that day would be counted again. If you never set `LIVE_TOKEN_SECRET`, live tokens are signed with
+`VISITOR_HASH_SECRET`; setting it now is enough.
+
 **Per-key rate limits.** `--rate-limit-max` / `--rate-limit-window-ms` give a key its own budget,
 bucketed on the key id instead of the client IP. Keys without one fall back to
 `COLLECTOR_RATE_LIMIT_*`. Ingestion is untouched: it is keyless and keeps its own

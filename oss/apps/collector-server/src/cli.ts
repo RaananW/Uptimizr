@@ -11,6 +11,7 @@ import {
   resolveCliStoreKind,
   type CliStoreKind,
 } from "./cliStore.js";
+import { cmdListKeys, cmdRevokeKey } from "./keyCommands.js";
 
 /**
  * Unified `uptimizr` CLI (ADR 0029) — collapses the multi-step npm self-host
@@ -26,6 +27,8 @@ import {
  * - `new-key <id>`       — mint an additional API key on an existing project,
  *                          with an explicit capability set, label and per-key
  *                          rate limit (#309, ADR 0051 §7).
+ * - `list-keys [id]`     — list API keys, for one project or all (#329).
+ * - `revoke-key <id>`    — revoke an API key by its id (#329).
  * - `migrate`            — apply store migrations.
  * - `regions set|get`    — declare / read a scene's named regions (ADR 0051 §2).
  * - `agent report`       — run a read-only analytics agent once and write a
@@ -490,6 +493,9 @@ function printUsage(): void {
       "  uptimizr serve                run the ingestion + query API (default)",
       "  uptimizr new-project <name>   mint an additional project + owner API key",
       "  uptimizr new-key <projectId>  mint an additional API key on an existing project",
+      "  uptimizr list-keys [projectId]",
+      "                                list API keys with their ids, never the keys themselves",
+      "  uptimizr revoke-key <keyId>   revoke an API key; this can't be undone",
       "  uptimizr migrate              apply store migrations",
       "  uptimizr regions set <sceneId> --file <regions.json>",
       "                                declare a scene's named regions (replaces the set)",
@@ -558,6 +564,14 @@ async function main(): Promise<void> {
       return;
     case "new-key":
       await cmdNewKey(rest);
+      return;
+    case "list-keys":
+      loadLocalEnv();
+      await cmdListKeys(rest);
+      return;
+    case "revoke-key":
+      loadLocalEnv();
+      await cmdRevokeKey(rest);
       return;
     case "migrate":
       await cmdMigrate();

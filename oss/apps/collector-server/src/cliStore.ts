@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import type { SceneRegion } from "@uptimizr/schema";
 import {
   createDuckdbClient,
@@ -5,7 +6,9 @@ import {
   duckdbCreateProject,
   duckdbGetProject,
   duckdbGetSceneRegions,
+  duckdbListApiKeys,
   duckdbPutSceneRegions,
+  duckdbRevokeApiKey,
   migrateDuckdb,
   readDbSettings,
   type ApiKeyCapability,
@@ -19,8 +22,10 @@ import {
   createProject as chCreateProject,
   getProject as chGetProject,
   getSceneRegions as chGetSceneRegions,
+  listApiKeys as chListApiKeys,
   migrateClickhouse,
   putSceneRegions as chPutSceneRegions,
+  revokeApiKey as chRevokeApiKey,
 } from "@uptimizr/db-clickhouse";
 import {
   createApiKey as msCreateApiKey,
@@ -29,8 +34,10 @@ import {
   ensureMssqlDatabase,
   getProject as msGetProject,
   getSceneRegions as msGetSceneRegions,
+  listApiKeys as msListApiKeys,
   migrateMssql,
   putSceneRegions as msPutSceneRegions,
+  revokeApiKey as msRevokeApiKey,
   resolveMssqlConfig,
 } from "@uptimizr/db-mssql";
 import {
@@ -39,8 +46,10 @@ import {
   createProject as pgCreateProject,
   getProject as pgGetProject,
   getSceneRegions as pgGetSceneRegions,
+  listApiKeys as pgListApiKeys,
   migratePostgres,
   putSceneRegions as pgPutSceneRegions,
+  revokeApiKey as pgRevokeApiKey,
 } from "@uptimizr/db-postgres";
 
 /**
@@ -70,6 +79,10 @@ export interface CliStore {
     projectId: string,
     options?: CreateApiKeyOptions,
   ): Promise<{ key: string; record: ApiKeyRecord }>;
+  /** Every key, revoked ones included, optionally for one project. Never the key or its hash. */
+  listApiKeys(projectId?: string): Promise<ApiKeyRecord[]>;
+  /** Revoke a key by id; `null` when there is no such key. Keeps the first revocation time. */
+  revokeApiKey(id: string): Promise<ApiKeyRecord | null>;
   /** Look a project up so a command can fail fast on a wrong `--project`. */
   getProject(projectId: string): Promise<{ id: string; name: string } | null>;
   /**
@@ -193,6 +206,30 @@ export function renderEnv(
   return `${lines.join("\n")}\n`;
 }
 
+/** Which store the CLI is about to open, without its credentials, so a wrong one is noticed. */
+export function describeCliStore(env: NodeJS.ProcessEnv = process.env): string {
+  const kind = resolveCliStoreKind(env);
+  const settings = readDbSettings(env);
+  switch (kind) {
+    case "duckdb":
+      return `duckdb (${resolve(settings.duckdb.path)})`;
+    case "postgres": {
+      const url = URL.parse(settings.postgres.url);
+      return url
+        ? `postgres (${url.host}${url.pathname}, schema ${settings.postgres.schema})`
+        : kind;
+    }
+    case "mssql": {
+      const { server, database } = resolveMssqlConfig(settings.mssql);
+      return `mssql (${server}/${database ?? settings.mssql.database})`;
+    }
+    case "clickhouse": {
+      const url = URL.parse(settings.clickhouse.url);
+      return url ? `clickhouse (${url.host}/${settings.clickhouse.database})` : kind;
+    }
+  }
+}
+
 /**
  * Open the store selected by `COLLECTOR_STORE` and apply its migrations, the
  * same way `serve` does on boot, then hand back the metadata helpers the CLI
@@ -211,6 +248,8 @@ export async function openCliStore(env: NodeJS.ProcessEnv = process.env): Promis
       return {
         createProject: (name) => duckdbCreateProject(db, name),
         createApiKey: (projectId, options) => duckdbCreateApiKey(db, projectId, options),
+        listApiKeys: (projectId) => duckdbListApiKeys(db, projectId),
+        revokeApiKey: (id) => duckdbRevokeApiKey(db, id),
         getProject: (projectId) => duckdbGetProject(db, projectId),
         putSceneRegions: (projectId, sceneId, regions) =>
           duckdbPutSceneRegions(db, projectId, sceneId, regions),
@@ -224,6 +263,8 @@ export async function openCliStore(env: NodeJS.ProcessEnv = process.env): Promis
       return {
         createProject: (name) => pgCreateProject(pgc, name),
         createApiKey: (projectId, options) => pgCreateApiKey(pgc, projectId, options),
+        listApiKeys: (projectId) => pgListApiKeys(pgc, projectId),
+        revokeApiKey: (id) => pgRevokeApiKey(pgc, id),
         getProject: (projectId) => pgGetProject(pgc, projectId),
         putSceneRegions: (projectId, sceneId, regions) =>
           pgPutSceneRegions(pgc, projectId, sceneId, regions),
@@ -239,6 +280,8 @@ export async function openCliStore(env: NodeJS.ProcessEnv = process.env): Promis
       return {
         createProject: (name) => msCreateProject(msc, name),
         createApiKey: (projectId, options) => msCreateApiKey(msc, projectId, options),
+        listApiKeys: (projectId) => msListApiKeys(msc, projectId),
+        revokeApiKey: (id) => msRevokeApiKey(msc, id),
         getProject: (projectId) => msGetProject(msc, projectId),
         putSceneRegions: (projectId, sceneId, regions) =>
           msPutSceneRegions(msc, projectId, sceneId, regions),
@@ -252,6 +295,8 @@ export async function openCliStore(env: NodeJS.ProcessEnv = process.env): Promis
       return {
         createProject: (name) => chCreateProject(ch, name),
         createApiKey: (projectId, options) => chCreateApiKey(ch, projectId, options),
+        listApiKeys: (projectId) => chListApiKeys(ch, projectId),
+        revokeApiKey: (id) => chRevokeApiKey(ch, id),
         getProject: (projectId) => chGetProject(ch, projectId),
         putSceneRegions: (projectId, sceneId, regions) =>
           chPutSceneRegions(ch, projectId, sceneId, regions),

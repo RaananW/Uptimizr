@@ -37,7 +37,7 @@ managed ClickHouse, point `CLICKHOUSE_URL` at the HTTPS endpoint (`https://<host
 inferred from the scheme; the connecting user needs `CREATE DATABASE`, or the database must
 already exist. Custom CA bundles / mutual-TLS client certs are not currently exposed.
 
-`uptimizr init` / `new-project` / `new-key` / `migrate` / `regions` all honour `COLLECTOR_STORE`,
+`uptimizr init` / `new-project` / `new-key` / `list-keys` / `revoke-key` / `migrate` / `regions` all honour `COLLECTOR_STORE`,
 so export the store + connection variables before running them and the project you mint lives in
 ClickHouse.
 

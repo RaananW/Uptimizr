@@ -186,8 +186,8 @@ the DuckDB file on a volume (DuckDB is single-writer — one collector process p
 file; back up by copying the file).
 
 > Installing as a dependency instead of via `npx`? `npm install @uptimizr/collector-server`
-> exposes the `uptimizr` CLI (`init` / `serve` / `new-project` / `new-key` / `migrate` /
-> `regions` / `agent` / `subscriptions`) plus the legacy `uptimizr-collector` bin;
+> exposes the `uptimizr` CLI (`init` / `serve` / `new-project` / `new-key` / `list-keys` /
+> `revoke-key` / `migrate` / `regions` / `agent` / `subscriptions`) plus the legacy `uptimizr-collector` bin;
 > `@uptimizr/db` exposes the DuckDB-only
 > `uptimizr-db-new-project` / `uptimizr-db-migrate`.
 
@@ -365,6 +365,11 @@ uptimizr new-key <projectId> --capabilities query,annotate --label "weekly-repor
 > any `query` key. Existing keys keep working for every aggregate endpoint; a key that drives
 > session replay or live-follow must be re-minted with `--capabilities query,query:raw`. Keys minted
 > by `init` / `new-project` already carry it.
+
+List keys with `uptimizr list-keys [projectId]` and revoke one with `uptimizr revoke-key <keyId>`. The
+list shows ids and prefixes, never the keys. On DuckDB, stop the collector first; on the other stores
+a revoked key is refused from the next request. Live tokens it already minted need one more step
+([details](https://www.uptimizr.com/docs/deploy/collector/)).
 
 `--rate-limit-max` / `--rate-limit-window-ms` give a key its own request budget, bucketed on the
 key id rather than the client IP; keys without one fall back to `COLLECTOR_RATE_LIMIT_*`.

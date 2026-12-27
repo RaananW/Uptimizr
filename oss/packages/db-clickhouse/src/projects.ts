@@ -152,3 +152,48 @@ export async function resolveApiKey(
     rateLimit: record.rateLimit,
   };
 }
+
+/**
+ * Every API key, revoked ones included, oldest first; `projectId` narrows the
+ * list to one project. A record never holds the key or its hash.
+ */
+export async function listApiKeys(
+  client: ClickhouseClient,
+  projectId?: string,
+): Promise<ApiKeyRecord[]> {
+  const where = projectId == null ? "" : "WHERE project_id = {projectId:String}";
+  const rows = await client.query<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM api_keys FINAL ${where} ORDER BY api_keys.created_at, id`,
+    projectId == null ? undefined : { projectId },
+  );
+  return rows.map(toApiKeyRecord);
+}
+
+/**
+ * Revoke a key by its **id**, so {@link resolveApiKey} no longer accepts it.
+ * Returns the record, or `null` when no key has that id. Revoking a key twice
+ * keeps the time of the first revocation. There is no way to undo it.
+ *
+ * `api_keys` is a `ReplacingMergeTree(version)`, so this inserts a newer version
+ * of the row; every read uses `FINAL` and sees only that one.
+ */
+export async function revokeApiKey(
+  client: ClickhouseClient,
+  id: string,
+): Promise<ApiKeyRecord | null> {
+  await client.command(
+    `INSERT INTO api_keys (id, project_id, key_hash, key_prefix, capability, capabilities, label,
+                           rate_limit_max, rate_limit_window_ms, created_at, revoked_at, version)
+     SELECT id, project_id, key_hash, key_prefix, capability, capabilities, label,
+            rate_limit_max, rate_limit_window_ms, created_at, now64(3),
+            greatest(version + 1, toUInt64(toUnixTimestamp64Milli(now64(3))))
+     FROM api_keys FINAL
+     WHERE id = {id:String} AND revoked_at IS NULL`,
+    { id },
+  );
+  const rows = await client.query<ApiKeyReadRow>(
+    `SELECT ${API_KEY_COLS} FROM api_keys FINAL WHERE id = {id:String}`,
+    { id },
+  );
+  return rows[0] ? toApiKeyRecord(rows[0]) : null;
+}

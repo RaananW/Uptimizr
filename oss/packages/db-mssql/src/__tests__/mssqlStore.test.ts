@@ -50,7 +50,14 @@ import {
   pruneEvents,
   streamSessionEvents,
 } from "../events.js";
-import { createApiKey, createProject, getProject, resolveApiKey } from "../projects.js";
+import {
+  createApiKey,
+  createProject,
+  getProject,
+  listApiKeys,
+  resolveApiKey,
+  revokeApiKey,
+} from "../projects.js";
 import { listAudit, pruneAudit, recordAudit } from "../audit.js";
 import {
   getSceneRepresentation,
@@ -261,6 +268,46 @@ describe.skipIf(!available)("mssql store", () => {
       label: "weekly-report-agent",
       rateLimit: { max: 60, windowMs: 60_000 },
     });
+  });
+
+  it("lists keys without the key or its hash, and revokes one by id (#329)", async () => {
+    const before = Date.now();
+    const project = await createProject(ms, "Demo");
+    const other = await createProject(ms, "Other");
+    const agent = await createApiKey(ms, project.id, {
+      capabilities: ["query", "annotate"],
+      label: "weekly-report-agent",
+      rateLimit: { max: 60, windowMs: 60_000 },
+    });
+    const elsewhere = await createApiKey(ms, other.id);
+
+    const listed = await listApiKeys(ms, project.id);
+    expect(listed).toEqual([agent.record]);
+    expect(Object.keys(listed[0]!).sort()).toEqual([
+      "capabilities",
+      "createdAt",
+      "id",
+      "keyPrefix",
+      "label",
+      "projectId",
+      "rateLimit",
+      "revokedAt",
+    ]);
+    expect(Math.abs(listed[0]!.createdAt.getTime() - before)).toBeLessThan(60_000);
+    const ids = (await listApiKeys(ms)).map((key) => key.id);
+    expect(ids).toContain(agent.record.id);
+    expect(ids).toContain(elsewhere.record.id);
+
+    const revoked = await revokeApiKey(ms, agent.record.id);
+    expect(revoked).toEqual({ ...agent.record, revokedAt: expect.any(Date) });
+    expect(Math.abs(revoked!.revokedAt!.getTime() - before)).toBeLessThan(60_000);
+    expect(await resolveApiKey(ms, agent.key)).toBeNull();
+    expect(await resolveApiKey(ms, elsewhere.key)).toMatchObject({ projectId: other.id });
+
+    // A second revocation keeps the first time, and the key stays listed.
+    expect(await revokeApiKey(ms, agent.record.id)).toEqual(revoked);
+    expect(await listApiKeys(ms, project.id)).toEqual([revoked]);
+    expect(await revokeApiKey(ms, "nope")).toBeNull();
   });
 
   it("grandfathers a legacy key that predates the capability set (#309)", async () => {

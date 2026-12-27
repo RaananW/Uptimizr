@@ -428,6 +428,8 @@ export {
   getProject as duckdbGetProject,
   createApiKey as duckdbCreateApiKey,
   resolveApiKey as duckdbResolveApiKey,
+  listApiKeys as duckdbListApiKeys,
+  revokeApiKey as duckdbRevokeApiKey,
 } from "./duckdb/projects.js";
 export {
   recordAudit as duckdbRecordAudit,

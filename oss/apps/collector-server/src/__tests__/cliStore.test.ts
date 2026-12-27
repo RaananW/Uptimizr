@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createOwnerApiKey,
+  describeCliStore,
   openCliStore,
   OWNER_KEY_CAPABILITIES,
   OWNER_KEY_LABEL,
@@ -34,6 +35,32 @@ describe("resolveCliStoreKind", () => {
   });
 });
 
+describe("describeCliStore", () => {
+  it("names each store without its credentials", () => {
+    const secret = { user: "admin", password: "hunter2" };
+    const described = [
+      describeCliStore({
+        COLLECTOR_STORE: "postgres",
+        POSTGRES_URL: `postgresql://${secret.user}:${secret.password}@db.local:5432/stats`,
+      }),
+      describeCliStore({
+        COLLECTOR_STORE: "mssql",
+        MSSQL_URL: `Server=sql.local,1433;Database=stats;User Id=${secret.user};Password=${secret.password}`,
+      }),
+      describeCliStore({
+        COLLECTOR_STORE: "clickhouse",
+        CLICKHOUSE_URL: `http://${secret.user}:${secret.password}@ch.local:8123`,
+        CLICKHOUSE_DATABASE: "stats",
+      }),
+    ];
+    expect(described).toEqual([
+      "postgres (db.local:5432/stats, schema public)",
+      "mssql (sql.local/stats)",
+      "clickhouse (ch.local:8123/stats)",
+    ]);
+  });
+});
+
 describe("openCliStore (duckdb)", () => {
   it("migrates the store and mints a project + API key", async () => {
     const store = await openCliStore({ COLLECTOR_STORE: "duckdb", DUCKDB_PATH: ":memory:" });
@@ -55,6 +82,24 @@ describe("openCliStore (duckdb)", () => {
       const { record } = await store.createApiKey(project.id);
       expect(record.capabilities).toEqual(["query"]);
       expect(record.label).toBeNull();
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("list-keys / revoke-key (#329)", () => {
+  it("lists what new-key minted and revokes it by id", async () => {
+    const store = await openCliStore({ COLLECTOR_STORE: "duckdb", DUCKDB_PATH: ":memory:" });
+    try {
+      const project = await store.createProject("Agent Key");
+      const { record } = await store.createApiKey(project.id, { label: "agent" });
+      expect(await store.listApiKeys(project.id)).toEqual([record]);
+      expect(await store.listApiKeys("nope")).toEqual([]);
+
+      expect((await store.revokeApiKey(record.id))?.revokedAt).toBeInstanceOf(Date);
+      expect((await store.listApiKeys())[0]?.revokedAt).toBeInstanceOf(Date);
+      expect(await store.revokeApiKey("nope")).toBeNull();
     } finally {
       await store.close();
     }
