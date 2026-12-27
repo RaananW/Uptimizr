@@ -63,7 +63,11 @@ const STOP_WAIT_MS = 3000;
 async function settlesWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), ms);
+    timer = setTimeout(() => {
+      // One more task: after a long block of the main thread, answers that came in
+      // time are still waiting behind this timer.
+      timer = setTimeout(() => resolve(false), 0);
+    }, ms);
   });
   const settled = work.then(
     () => true,
@@ -91,6 +95,13 @@ function resolveConfig(config: UptimizrConfig): ResolvedConfig {
     captureShaderSource: config.captureShaderSource ?? false,
     debug: config.debug ?? false,
   };
+}
+
+/** One steady-state flush, however many `flush()` calls joined it. */
+interface FlushRun {
+  /** Set by each `flush()` call; the run does another round while it is set. */
+  requested: boolean;
+  done: Promise<void>;
 }
 
 /** A collector that is running, with the handle that tears it down. */
@@ -139,10 +150,13 @@ export class UptimizrClient {
   private currentScene: string = DEFAULT_SCENE_ID;
   private pageMeta?: AnyEvent["pageMeta"];
   private flushTimer: ReturnType<typeof setInterval> | undefined;
-  /** The running steady-state flush, if any. At most one runs at a time. */
-  private flushing: Promise<void> | undefined;
-  /** Set by each `flush()` call; the running flush does another round while it is set. */
-  private flushRequested = false;
+  /**
+   * The running steady-state flush, if any. At most one runs at a time, except that
+   * {@link stop} lets go of it: it then ends after the batch it is sending.
+   */
+  private flushRun: FlushRun | undefined;
+  /** Resolves when the last {@link stop} is done; unset while none is running. */
+  private stopping: Promise<void> | undefined;
   /** Consecutive failed steady-state sends; sets the backoff delay. */
   private failedSends = 0;
   /** Pending backoff retry. While it is set, the batch-size and interval triggers hold off. */
@@ -411,7 +425,8 @@ export class UptimizrClient {
     }
 
     this.queue.enqueue(finalEvent);
-    if (this.queue.size >= this.config.batchSize) {
+    // Not for what a worker still returns during `stop()`, which sends that itself.
+    if (this.started && this.queue.size >= this.config.batchSize) {
       this.flushForBatchSize();
     }
   }
@@ -556,31 +571,39 @@ export class UptimizrClient {
     if (opts?.unload) {
       return this.flushUnload();
     }
-    this.flushRequested = true;
-    this.flushing ??= this.runFlushRounds();
-    return this.flushing;
+    if (this.flushRun) {
+      this.flushRun.requested = true;
+      return this.flushRun.done;
+    }
+    const run: FlushRun = { requested: true, done: Promise.resolve() };
+    this.flushRun = run;
+    run.done = this.runFlushRounds(run);
+    return run.done;
   }
 
   /** Drive {@link flush} rounds until no further round was requested or one fails. */
-  private async runFlushRounds(): Promise<void> {
+  private async runFlushRounds(run: FlushRun): Promise<void> {
     try {
-      while (this.flushRequested) {
-        this.flushRequested = false;
-        if (!(await this.sendQueued())) {
+      while (run.requested) {
+        run.requested = false;
+        if (!(await this.sendQueued(run))) {
           return;
         }
       }
     } finally {
-      this.flushing = undefined;
+      if (this.flushRun === run) {
+        this.flushRun = undefined;
+      }
     }
   }
 
   /**
    * Send what is queued when the round starts, one bounded batch at a time.
    * Steady-state batches may be offloaded to a worker (ADR 0031). Resolves
-   * `false` after the first failed batch, which is re-queued in order.
+   * `false` after the first failed batch, which is re-queued in order, or once
+   * {@link stop} has let go of the run.
    */
-  private async sendQueued(): Promise<boolean> {
+  private async sendQueued(run: FlushRun): Promise<boolean> {
     let remaining = this.queue.size;
     while (remaining > 0 && this.queue.size > 0) {
       const taken = this.queue.take(
@@ -598,15 +621,20 @@ export class UptimizrClient {
       if (!ok) {
         // The worker posts an oversized batch in parts (#417): what it already
         // settled must not be sent again, and it counts as progress for the backoff.
-        if (handled > 0) this.endBackoff();
         const rest: TakenEvents = {
           events: taken.events.slice(handled),
           entries: taken.entries.slice(handled),
         };
         this.queue.requeue(rest);
         this.log("flush failed; re-queued", rest.events.length);
-        this.scheduleRetry();
+        if (this.flushRun === run) {
+          if (handled > 0) this.endBackoff();
+          this.scheduleRetry();
+        }
         return false;
+      }
+      if (this.flushRun !== run) {
+        return false; // the backoff and the rest of the queue belong to a later run
       }
       this.endBackoff();
     }
@@ -681,11 +709,30 @@ export class UptimizrClient {
     }
   }
 
-  /** End the session, paused or not: emit `session_end`, flush, and tear down collectors/timers. */
-  async stop(reason: "manual" | "hidden" | "unload" | "timeout" = "manual"): Promise<void> {
+  /**
+   * End the session, paused or not: emit `session_end`, flush, and tear down
+   * collectors/timers. With worker offload it waits up to {@link STOP_WAIT_MS} for what
+   * the workers still have; a call made meanwhile waits for the same. `start()` may be
+   * called at any time after it.
+   */
+  stop(reason: "manual" | "hidden" | "unload" | "timeout" = "manual"): Promise<void> {
     if (!this.started) {
-      return;
+      return this.stopping ?? Promise.resolve();
     }
+    const earlier = this.stopping;
+    const ended = this.endSession(reason);
+    const stopping = (earlier ? Promise.all([earlier, ended]).then(() => {}) : ended).finally(
+      () => {
+        if (this.stopping === stopping) {
+          this.stopping = undefined;
+        }
+      },
+    );
+    this.stopping = stopping;
+    return stopping;
+  }
+
+  private async endSession(reason: "manual" | "hidden" | "unload" | "timeout"): Promise<void> {
     this.resumers.length = 0; // a `resume()` from here on must not capture again
     this.currentScene = this.takePendingScene() ?? this.currentScene;
     const now = this.now();
@@ -706,44 +753,43 @@ export class UptimizrClient {
     for (const { handle } of this.running.splice(0)) {
       handle.stop();
     }
-    // Drain any worker-resident aggregator state so the final windows are
-    // finalized and their events queued on the main thread before we send
-    // (ADR 0031 §5). `postMessage` ordering guarantees every prior snapshot's
-    // events arrive before each sink's drain barrier resolves. `started` is still
-    // true here so those returned events queue normally.
-    const sinks = [...this.aggSinks, ...this.drainingSinks];
-    if (sinks.length > 0) {
-      await Promise.all(sinks.map((sink) => sink.drain()));
-    }
-
+    // Everything up to the first `await` runs in the caller's task, so a `start()` made
+    // right after `stop()` finds a stopped client, with nothing of this run left in it.
     this.started = false;
     this.paused = false;
     this.clearRetryTimer();
-    // Let go of the worker(s) now and dispose of them below, so that a `start()` made
-    // while this waits gets its own.
     const worker = this.workerProcessor;
     if (worker) {
       this.useMainProcessor();
       this.workerReleased = true;
     }
-    const openSinks = [...this.aggSinks, ...this.drainingSinks];
+    const sending = worker ? this.flushRun?.done : undefined;
+    this.flushRun = undefined;
+    const sinks = [...this.aggSinks, ...this.drainingSinks];
     this.aggSinks.clear();
     this.drainingSinks.clear();
-    // Terminal flush on the main thread (beacon-reliable, ADR 0031). It cannot include
-    // a batch the worker is still sending, and terminating the worker would cut that
-    // one off. So it goes first, in case the page is closing, and the worker then gets
-    // a moment to finish. What it could not deliver is back in the queue by then.
-    const sending = worker ? this.flushing : undefined;
+
+    // What the workers still owe: the events of the last aggregation windows (ADR 0031 §5;
+    // `postMessage` ordering puts them before the answer to `drain()`), and the outcome of
+    // a batch being sent, which terminating the worker would cut off. All of it shares one
+    // deadline, because a worker that hangs never answers.
+    const owed = [...sinks.map((sink) => sink.drain()), ...(sending ? [sending] : [])];
+    const settled = owed.length > 0 && settlesWithin(Promise.allSettled(owed), STOP_WAIT_MS);
     try {
+      // First, on the main thread (beacon-reliable, ADR 0031), in case the page is closing.
       await this.flush({ unload: true });
-      if (sending && (await settlesWithin(sending, STOP_WAIT_MS)) && !this.started) {
-        await this.flush({ unload: true });
-      }
+      await settled;
     } finally {
-      for (const sink of openSinks) {
+      for (const sink of sinks) {
         sink.dispose();
       }
       worker?.dispose();
+    }
+    if (owed.length > 0) {
+      await sending; // settled by now: `dispose()` ended what was in flight
+      if (!this.started) {
+        await this.flush({ unload: true });
+      }
     }
   }
 

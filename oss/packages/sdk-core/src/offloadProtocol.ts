@@ -98,6 +98,8 @@ export interface WorkerProgressMessage {
   id: number;
   /** As {@link WorkerResultMessage.handled}, so far. */
   handled: number;
+  /** Leading events that may have reached the server: `handled` plus the part posted now. */
+  sent: number;
 }
 
 /** Finalized events produced by the worker-resident aggregator (#10). */

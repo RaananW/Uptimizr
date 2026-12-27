@@ -379,9 +379,11 @@ than about 5 seconds to show, so may later visibility time and node movement. A 
 you host yourself and pass through `createWorker` must come from the same SDK version as
 the page.
 
-`stop()` sends what is queued at once, then gives a batch the worker is still sending up to
-3 seconds to finish. Await it before you tear the page down. A later `start()` opens a new
-worker.
+`stop()` sends what is queued at once, then waits up to 3 seconds for the workers: for a batch
+that is still being sent, and for the last events of the connectors. Await it before you tear the
+page down. If the server has not answered a batch by then, its events are not sent again, because
+they may have arrived; only what was never posted still goes out. You can call `start()` at any
+time after `stop()`, without awaiting it. It opens new workers.
 
 When `sendBeacon` refuses a batch outside the page-exit flush (beacons still in flight
 use up the quota, or one event is bigger than it), the default transport sends it with

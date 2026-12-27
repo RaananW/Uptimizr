@@ -162,7 +162,7 @@ describe("connector-side aggregation offload (ADR 0031 follow-up)", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("drains the final window on stop before the terminal flush", async () => {
+  it("sends the end of the session at once on stop, then the drained final window", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response);
     const fake = makeFakeWorker();
     const { collector, snap } = snapshotCollector();
@@ -188,14 +188,15 @@ describe("connector-side aggregation offload (ADR 0031 follow-up)", () => {
 
     await client.stop("manual");
 
-    // stop() emitted the final visibilityFlush (collector handle.stop), drained
-    // it (the worker echoed the mesh_visibility back), and only then ran the
-    // terminal main-thread flush — so the event reaches the wire, not lost.
+    // stop() emitted the final visibilityFlush (collector handle.stop) and sent what was
+    // queued without waiting, in case the page is closing. The worker then echoed the
+    // mesh_visibility back, and a second main-thread flush sent it.
     expect(fake.msgs("flushUnload")).toHaveLength(1);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]!.body)) as {
-      events: EventInput[];
-    };
-    expect(body.events.some((e) => (e as { type: string }).type === "mesh_visibility")).toBe(true);
+    const requests = fetchSpy.mock.calls.map(([, init]) =>
+      (JSON.parse(String(init!.body)) as { events: EventInput[] }).events.map((e) => e.type),
+    );
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toContain("session_end");
+    expect(requests[1]).toEqual(["mesh_visibility"]);
   });
 });

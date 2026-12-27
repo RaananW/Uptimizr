@@ -39,7 +39,11 @@ export interface Processor {
    * worker may be torn down with the page before an async post completes.
    */
   processUnload(batch: CollectRequest): Promise<boolean>;
-  /** Release resources (e.g. terminate the worker). Idempotent. */
+  /**
+   * Release resources (e.g. terminate the worker). Idempotent. Sends in flight resolve
+   * `false`. Events that may already have reached the server count as handled, because
+   * sending them again could store them twice.
+   */
   dispose(): void;
 }
 
@@ -175,6 +179,8 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
   /** `handled` counts the leading events the worker has settled so far (#417). */
   interface PendingSend {
     handled: number;
+    /** Leading events that may have reached the server, including the unanswered part. */
+    sent: number;
     settle(ok: boolean): void;
   }
   const pending = new Map<number, PendingSend>();
@@ -199,6 +205,9 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
       return;
     }
     send.handled = data.handled ?? send.handled;
+    if (data.type === "progress") {
+      send.sent = data.sent ?? send.handled;
+    }
     if (data.type === "result") {
       pending.delete(data.id);
       send.settle(data.ok);
@@ -238,6 +247,7 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
       return new Promise<boolean>((resolve) => {
         pending.set(id, {
           handled: 0,
+          sent: 0,
           settle(ok) {
             if (!ok && this.handled > 0) onPartial?.(this.handled);
             resolve(ok);
@@ -257,6 +267,9 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
     processUnload: (batch) => options.unloadTransport.send(batch, { unload: true }),
     dispose: () => {
       if (!disposed) {
+        for (const send of pending.values()) {
+          send.handled = Math.max(send.handled, send.sent);
+        }
         shutDown();
       }
     },
