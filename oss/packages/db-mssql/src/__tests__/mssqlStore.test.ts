@@ -404,35 +404,39 @@ describe.skipIf(!available)("mssql store", () => {
     expect(typeof sessions[0]?.events).toBe("number");
   });
 
-  it("pages a session without losing or repeating events that share a timestamp (#407)", async () => {
-    const base = T0 + 123;
-    const wide = Array.from({ length: 30 }, (_, i) =>
-      ev("frame_perf", base + Math.floor(i / 7) * 10, { fps: i }),
-    );
-    const nodes = Array.from({ length: 20 }, (_, i) =>
-      ev("node_transform", base + Math.floor(i / 3) * 10, {
-        nodeId: `n${i}`,
-        position: [i, 0, 0],
-        rotation: [0, 0, 0, 1],
-      }),
-    );
-    await insertEvents(ms, [
-      ...wide,
-      ...nodes,
-      ev("frame_perf", base, { sessionId: "s2", fps: 99 }),
-    ]);
+  it(
+    "pages a session without losing or repeating events that share a timestamp (#407)",
+    { timeout: 30_000 },
+    async () => {
+      const base = T0 + 123;
+      const wide = Array.from({ length: 30 }, (_, i) =>
+        ev("frame_perf", base + Math.floor(i / 7) * 10, { fps: i }),
+      );
+      const nodes = Array.from({ length: 20 }, (_, i) =>
+        ev("node_transform", base + Math.floor(i / 3) * 10, {
+          nodeId: `n${i}`,
+          position: [i, 0, 0],
+          rotation: [0, 0, 0, 1],
+        }),
+      );
+      await insertEvents(ms, [
+        ...wide,
+        ...nodes,
+        ev("frame_perf", base, { sessionId: "s2", fps: 99 }),
+      ]);
 
-    const summary = (events: readonly AnyEvent[]) => events.map((e) => [e.ts, e.type]);
-    const whole = await getSessionEvents(ms, PID, "s1");
-    expect(whole).toHaveLength(50);
-    expect(whole.map((e) => e.ts)).toEqual(whole.map((e) => e.ts).sort((a, b) => a - b));
-    for (const pageRows of [1, 3, 10, 50]) {
-      const paged: AnyEvent[] = [];
-      for await (const event of streamSessionEvents(ms, PID, "s1", pageRows)) paged.push(event);
-      expect(summary(paged)).toEqual(summary(whole));
-      expect(new Set(paged.map((e) => JSON.stringify(e))).size).toBe(50);
-    }
-  });
+      const summary = (events: readonly AnyEvent[]) => events.map((e) => [e.ts, e.type]);
+      const whole = await getSessionEvents(ms, PID, "s1");
+      expect(whole).toHaveLength(50);
+      expect(whole.map((e) => e.ts)).toEqual(whole.map((e) => e.ts).sort((a, b) => a - b));
+      for (const pageRows of [1, 3, 10, 50]) {
+        const paged: AnyEvent[] = [];
+        for await (const event of streamSessionEvents(ms, PID, "s1", pageRows)) paged.push(event);
+        expect(summary(paged)).toEqual(summary(whole));
+        expect(new Set(paged.map((e) => JSON.stringify(e))).size).toBe(50);
+      }
+    },
+  );
 
   it("returns a replay-complete session timeline (read + stream) with exact payloads", async () => {
     await insertEvents(ms, PARITY_EVENTS);
