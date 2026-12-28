@@ -54,10 +54,9 @@ function isEnvelope(data: unknown, format: unknown): data is Record<string, unkn
  * request with the bare rows (or the bare record) it always returned.
  *
  * The registry's numeric columns are strict `z.number()`: since ADR 0051 §2 the
- * *collector* guarantees numbers, coercing each dialect's wire format
- * (ClickHouse's string-encoded 64-bit integers, `pg`'s `int8`) at the single
- * point rows leave its driver. So this is a check, not a repair — the advertised
- * schema describes the API, and normalising here would hide a store regression.
+ * *collector* guarantees numbers, coercing each dialect's wire format at the single
+ * point rows leave its driver. For a collector that doesn't, `tool.repairAnswer` has
+ * already parsed the string-encoded numbers, so this is only a check.
  *
  * If the payload does not match the schema it is passed through unchanged; the
  * SDK's own output validation then reports the offending column by name, which
@@ -217,7 +216,8 @@ export function createMcpServer(
       async (args) => {
         try {
           const { path, params } = tool.buildRequest(args as Record<string, unknown>);
-          const data = await client.get(path, params);
+          const answer = await client.get(path, params);
+          const data = tool.repairAnswer?.(args as Record<string, unknown>, answer) ?? answer;
           tool.checkAnswer?.(args as Record<string, unknown>, data);
           const text = JSON.stringify(data);
           if (!tool.outputSchema) return { content: [{ type: "text", text }] };

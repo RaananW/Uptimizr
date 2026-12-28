@@ -52,6 +52,13 @@ export interface ReadTool {
   structuredContent?: (data: unknown) => Record<string, unknown>;
   buildRequest: (args: Record<string, unknown>) => ReadToolRequest;
   /**
+   * The collector's response with string-encoded numbers parsed, where the registry
+   * says there is a number (`coerceAnswer` in `@uptimizr/metrics`). A current
+   * collector sends numbers, and its response comes back as it is. Apply it before
+   * anything reads or validates the response.
+   */
+  repairAnswer?: (args: Record<string, unknown>, data: unknown) => unknown;
+  /**
    * Throws when the collector's response doesn't answer `args`, with a message for
    * the agent. An older collector ignores a parameter it doesn't know, for example.
    * Call it before showing the response.

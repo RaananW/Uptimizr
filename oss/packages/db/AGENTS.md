@@ -156,7 +156,9 @@ Numeric columns are strict `z.number()` — the schema describes the API, not th
 `runClickhouseQuery`, `runPostgresQuery`, `runMssqlQuery`) calls `coerceRows(spec.metric, rows)` at
 the one point rows leave the driver, so a string-encoded 64-bit integer or decimal becomes a number
 before any consumer sees it. `null` passes through — an aggregate over an empty set is "no
-samples", not `0`, which is why nine perf/resource metrics declare nullable columns.
+samples", not `0`, which is why nine perf/resource metrics declare nullable columns. What counts as a
+number is decided in `@uptimizr/metrics` (`coerce.ts`), which the agent clients share;
+`query/coerce.ts` here only adds the junk policy below.
 
 - **Do not** reintroduce `z.coerce.number()` in `registry.ts`: a registry test proves that
   string-encoded rows _fail_ the strict schema and _pass_ after `coerceRows`, which is what pins

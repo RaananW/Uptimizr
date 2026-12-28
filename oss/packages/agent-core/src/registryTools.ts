@@ -38,6 +38,7 @@ import {
   NARRATIVE_LIMITS,
   REQUIRED_FILTERS,
   allMetrics,
+  coerceAnswer,
   maxLimit,
   resultFormatSchema,
   structuredEnvelopeSchema,
@@ -580,12 +581,8 @@ function checkFiltersApplied(
  * A third one covers version skew: a column in {@link COLUMNS_ADDED_LATER} may be
  * missing altogether.
  *
- * The schema still *coerces*: `@uptimizr/db` declares numeric columns with
- * `z.coerce.number()` because ClickHouse renders 64-bit integers as strings over
- * HTTP, so parsing a result with this schema normalises those strings to JSON
- * numbers (ADR 0051 §2). `@uptimizr/mcp` parses with it before sending
- * `structuredContent`, which is what makes the advertised schema true on every
- * store engine.
+ * Numeric columns stay strict numbers. A string-encoded one is repaired before the
+ * schema sees it (`ReadTool.repairAnswer`), so what still fails is out of contract.
  */
 function outputRowSchema(metric: MetricDefinition): z.ZodType {
   const shape: Record<string, z.ZodType> = {};
@@ -713,6 +710,7 @@ export function metricToTool(metric: MetricDefinition): ReadTool | undefined {
       if (acceptsFormat && params.format == null) params.format = DEFAULT_TOOL_FORMAT;
       return { path, params };
     },
+    repairAnswer: (_args, data) => coerceAnswer(metric, data),
     ...(FILTERS_ADDED_LATER[metric.id] && {
       checkAnswer: (args: Record<string, unknown>, data: unknown) =>
         checkFiltersApplied(metric, args, data),

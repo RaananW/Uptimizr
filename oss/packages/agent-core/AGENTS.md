@@ -116,6 +116,11 @@ It picks the envelope the rows arrive in and filters nothing (ADR 0051 §2). The
 sends it explicitly, so the collector's own default stays `full` and the dashboard is unaffected.
 A tool's `outputSchema` describes all three envelopes, so whichever one comes back validates.
 
+If you call a tool's `buildRequest` yourself, pass the response through `tool.repairAnswer?.(args, data)`
+first and then to `tool.checkAnswer?.(args, data)`, as `runAgent` and `@uptimizr/mcp` do. The first
+parses numbers that an older collector sent as strings, the second throws when the response doesn't
+answer the request.
+
 | `format`  | Returns                                                                                                                                                                                         | Use it when                                                                     |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | `summary` | A bounded digest — `ranked` top rows, a `series` trend, merged spatial `clusters` or a single `record` — with shares, a sample size, the metric's `caveats` and a templated `reading` sentence. | **Ask for it** whenever a model reads the result and you do not need every row. |

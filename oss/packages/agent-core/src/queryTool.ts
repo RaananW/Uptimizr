@@ -27,7 +27,7 @@
 
 import { z } from "zod";
 import { queryV1Schema } from "@uptimizr/schema";
-import { allMetrics } from "@uptimizr/metrics";
+import { allMetrics, coerceAnswer, getMetric } from "@uptimizr/metrics";
 import type { ReadTool, ReadToolRequest } from "./tools.js";
 
 /** The tool name, also the `operationId` of the endpoint it calls. */
@@ -133,5 +133,6 @@ export const queryTool: ReadTool = {
     path: QUERY_PATH,
     params: { q: JSON.stringify(args) },
   }),
+  repairAnswer: (args, data) => coerceAnswer(getMetric(String(args.metric)), data),
   structuredContent: (data: unknown) => ({ result: data }),
 };
