@@ -1,5 +1,20 @@
 # @uptimizr/sdk-core
 
+## 1.5.0
+
+### Minor Changes
+
+- 1027d77: While the page is open, batches are sent with `fetch` instead of `navigator.sendBeacon` and settled by the collector's answer, so a batch that fails because the collector or its store is briefly unavailable is sent again instead of being lost. The page-exit flush still uses only `sendBeacon`. On the main thread and with `offload: "worker"`, a request without an answer is given up after 45 seconds, retries are spread by jitter, and a batch refused for a used-up `keepalive` quota goes out without `keepalive` at once. Every request carries `meta.batchId`, the same for each attempt of a batch, because a batch whose answer was lost is now sent, and stored, twice. Also with `offload: "worker"`, an event that comes back from the worker after a `setScene()` keeps the scene it was captured in.
+
+  If a proxy stands in front of your collector, check two things before you update. Every answer to the `POST` now needs the CORS headers, errors included: the page can't read one without them, so the batch is sent again and again, and later events wait behind it. And a cross-origin `fetch` sends no cookies, unlike a beacon, so a proxy that checks one now refuses batches. With `debug: true`, the SDK logs a hint after three attempts in a row without a readable answer.
+
+### Patch Changes
+
+- ad093d8: Three small fixes to `stop()`. With `offload: "worker"`, the last connector events of a run keep its scene, url and page data when `start()` follows before they are back from the worker. `stop()` no longer waits for a main-thread request that a `flush()` made while the client was stopped. And a custom `transport` that refuses the last batch is no longer given it twice when a connector is attached.
+- 81cd55b: Fix `offload: "worker"` losing a backlog of large events. The worker posted up to 1,000 events in one request, however large, so after an outage a batch could pass the collector's 1 MiB body limit and be dropped with a `413`. The worker now splits a batch over about 900 KB and posts the parts in order. When a part fails, only that part and what follows it are retried.
+- 211b237: Fix `offload: "worker"` delivering nothing when the worker file does not load, for example because its URL is wrong or a `worker-src` policy blocks it. The browser reports that after the worker is created, and `flush()` and `stop()` then never settled. The client now switches to the main thread for sending and aggregation, and keeps the events already in the queue; performance and bone samples captured before the failure may be lost. A worker that stops part-way through a large batch no longer causes the parts already accepted to be sent again.
+- 3589a6e: Fix `stop()` and a later `start()`. With `offload: "worker"`, a batch the worker was still sending was cut off, so `flush()` followed at once by `stop()` could lose it, `session_start` included, and a restarted client kept using the stopped worker, so nothing was sent until the page closed. `stop()` now sends `session_end` at once and then waits up to 3 seconds for the workers, one that never answers included, and `start()` opens new ones. In every mode, `start()` right after a `stop()` that was not awaited is no longer ignored when a connector is attached, and calling `stop()` twice no longer sends `session_end` twice.
+
 ## 1.4.1
 
 ### Patch Changes

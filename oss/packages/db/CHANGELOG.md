@@ -1,5 +1,38 @@
 # @uptimizr/db
 
+## 2.3.0
+
+### Minor Changes
+
+- 3a608fc: Add `uptimizr list-keys [projectId]` and `uptimizr revoke-key <keyId>` on all four stores. `list-keys` prints each key's id, prefix, label, capabilities, rate limit and dates, never the key or its hash. `revoke-key` revokes a key by its id. The store packages export `listApiKeys` and `revokeApiKey` (`duckdbListApiKeys` and `duckdbRevokeApiKey` in `@uptimizr/db`). On DuckDB, a new key's creation time is now stored in UTC instead of the host's time zone.
+- 8385e02: Ingest no longer waits behind dashboard queries on the DuckDB store. Analytics queries and session reads now run on a second connection to the same file, exposed as `DuckdbClient.read`. On every store, the collector also remembers a valid API key and project for 5 seconds instead of looking them up on every request, so a revoked key can keep working for up to 5 seconds. Unknown keys and projects are never remembered, and minting a live token always checks the key again.
+- f2ac80d: Read a session for replay in pages instead of all at once, on every store. The first events of a long session arrive right away, the collector no longer holds the whole session in memory, and it keeps answering other requests while it reads. No query stays open while a slow client consumes the stream. `@uptimizr/db` exports the shared pager (`readSessionPages`) for store implementations.
+
+  **Plan a pause on Postgres and SQL Server if you track nodes.** The first start after the upgrade builds a new index on `node_samples`, and the collector accepts no requests until that is done: about 8 seconds for 4.6 million samples on Postgres in our test, where the index took 159 MB of disk. Other running collectors can't store node samples in the meantime, and on SQL Server an event batch with node samples that waits longer than 15 seconds is lost, so upgrade in a quiet period. Raise your supervisor's startup limit, because an interrupted build starts again from the beginning. The collector prints a line before and after the build. See "Upgrades that build an index" in the collector docs.
+
+  `migratePostgres` and `migrateMssql` take an `onProgress` callback for those lines, and say when they wait for another instance. SQL Server migrations no longer stop at the driver's 15-second limit; they fail if they wait more than two minutes for a table in use (`lockTimeoutMs`).
+
+- 436e285: `GET /api/v1/paths` (`aggregate_paths`) accepts `region`, as a box or the id of a registered scene region, like the other spatial endpoints. It clips each path to the camera samples inside the box; a visitor who leaves and comes back keeps both visits, with a jump in `ts` between them. `buildAggregateTrajectories` and the store contract take `RegionOptions`, and the agent tool gains the same argument. The `region` text of every spatial tool now also says that it takes a region id, together with `scene`.
+- 9ec075e: `truncated` is now `true` whenever a metric's own default `limit` cut the result. Most metrics return far fewer rows than `limits.maxRows` when a request names no `limit`, but the `table` and `summary` formats and the `query` endpoint compared with `maxRows`. `aggregate_paths` could return 20,000 of 60,000 points and say `truncated: false`. `compare` and the `order` caveat had the same mistake. The reverse is fixed too: a metric that always returns all its rows, such as `pointer_heatmap`, no longer says `truncated: true` when a small `limit` is sent, nor does one whose answer is a single row, such as `perf_summary`. And `insight_movers`, `insight_scene_health` and `session_narrative` say exactly whether they left something out. When rows may be missing, the `reading` sentence now says that its shares and totals are of the returned rows. No endpoint returns more or fewer rows than before.
+
+  The registry now declares each default as `limits.defaultLimit`, and the aggregation builders read it from there. `@uptimizr/metrics` exports `defaultLimit(id)`, `rowCap(metric, { limit, tier })` and `GENERIC_DEFAULT_LIMIT`. The new field also appears in the `uptimizr://capabilities` resource and in `x-uptimizr-limits` in the OpenAPI document. Each generated agent tool states its default on `limit`, or that `limit` has no effect; `insight_movers` says that its `limit` counts per group.
+
+### Patch Changes
+
+- 2ff6f8b: Fix the DuckDB audit-log cleanup (`AUDIT_RETENTION_DAYS`), which could leave a collector refusing every API key and failing ingest after every restart, while `/health` still answered `ok`. After an unclean exit, opening the database file in another tool, such as the DuckDB CLI, could leave rows out of an index, and the cleanup's next delete then invalidated the whole database. The cleanup now drops and rebuilds the index around the delete, as the event cleanup already does, which also repairs an affected file.
+- 5439322: Fix DuckDB deletes that could leave a collector refusing every API key and failing ingest. A restart helped only until the next such delete. After an unclean exit, opening the database file in another tool, such as the DuckDB CLI, could leave rows out of an index. Deleting an annotation, a saved analysis, a saved panel or a subscription, or recording a subscription firing, then invalidated the whole database. The collector now rebuilds those tables' indexes at every start, which also repairs an affected file.
+- ed63468: Store creation and update dates in UTC on the DuckDB store. On a host in another time zone, the dates of projects, API keys, annotations, saved analyses, glossary terms, panels, scenes and subscriptions were off by the host's UTC offset, so a new annotation could be dated an hour in the future. Event times, retention, key revocation, the audit log and subscription firings were not affected. Dates that are already stored stay as they are, because the zone they were written in isn't recorded. On a host ahead of UTC, this shows for as long as the offset after the upgrade: items created shortly before it can sort as newer than new ones, a new item can be missing from a limited "newest first" list, and a panel's updated date can be earlier than its created date.
+- 317a0b5: Keep passwords out of error messages after common mistakes in a store's address: an unescaped `/`, `?` or `#` in a ClickHouse password, a `,` or a space instead of `;` before `Password=` in a SQL Server connection string, or a Postgres address without `postgres://`. The collector and the `uptimizr` CLI now refuse such a setting with a message that doesn't repeat it. This can't cover every mistake, so still treat logs as sensitive if a store address was wrong.
+
+  `list-keys` and `revoke-key` show the store's host, database and schema only when all of them are plain names. The CLI refuses an argument that contains an API key (`utk_…`), without repeating it. `list-keys` and `revoke-key` also run on Node 22.0 now.
+
+  `createDuckdbClient` releases the database file when opening it fails halfway, so the same process can try again.
+
+- Updated dependencies [178803c]
+- Updated dependencies [436e285]
+- Updated dependencies [9ec075e]
+  - @uptimizr/metrics@0.3.0
+
 ## 2.2.4
 
 ### Patch Changes

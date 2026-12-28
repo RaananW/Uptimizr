@@ -1,5 +1,18 @@
 # @uptimizr/babylon-lite
 
+## 1.2.2
+
+### Patch Changes
+
+- 7a9a785: Fix `hover_dwell` on Babylon Lite reporting a mesh the visitor clicked. A press or click that came right after the pointer reached the mesh, before that move had been picked, was not matched to the hover, so the mesh was reported as hesitation. The press or click now settles the move first.
+- 1a3a32d: Handle a failed GPU pick on Babylon Lite. A pick that was rejected, because the device was lost, `stop()` came during it or a custom `picker` failed, reached the page as an unhandled rejection, and the `pointer_click` or `pointer_move` it belonged to was lost. The event is now sent with its screen position and no mesh, the first failure after each start is logged as a warning, and a hover whose length or outcome a failed pick makes uncertain is left out. A custom `picker` that throws no longer breaks the start when `capture.gaze` is on.
+- Updated dependencies [1027d77]
+- Updated dependencies [ad093d8]
+- Updated dependencies [81cd55b]
+- Updated dependencies [211b237]
+- Updated dependencies [3589a6e]
+  - @uptimizr/sdk-core@1.5.0
+
 ## 1.2.1
 
 ### Patch Changes

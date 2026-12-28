@@ -1,5 +1,61 @@
 # @uptimizr/collector-server
 
+## 2.6.0
+
+### Minor Changes
+
+- f230934: `AUDIT_RETENTION_DAYS` no longer reads a typo such as `30d` as "keep forever". A value that is not a number, or is negative, now stops the collector at startup with a message that names the setting, as `EVENT_RETENTION_DAYS` already does.
+
+  **Action required** if you set `AUDIT_RETENTION_DAYS` to a negative number or a word to keep audit rows forever: `-1` and words such as `forever` used to do that, and now stop the collector. Set `0` instead. Replace a value with a unit, such as `30 days`, with the number alone (`30`). Audit rows older than that are then deleted. Deployments that leave it unset, blank or at a number of 0 or more are unaffected.
+
+- 3a608fc: Add `uptimizr list-keys [projectId]` and `uptimizr revoke-key <keyId>` on all four stores. `list-keys` prints each key's id, prefix, label, capabilities, rate limit and dates, never the key or its hash. `revoke-key` revokes a key by its id. The store packages export `listApiKeys` and `revokeApiKey` (`duckdbListApiKeys` and `duckdbRevokeApiKey` in `@uptimizr/db`). On DuckDB, a new key's creation time is now stored in UTC instead of the host's time zone.
+- 8385e02: Ingest no longer waits behind dashboard queries on the DuckDB store. Analytics queries and session reads now run on a second connection to the same file, exposed as `DuckdbClient.read`. On every store, the collector also remembers a valid API key and project for 5 seconds instead of looking them up on every request, so a revoked key can keep working for up to 5 seconds. Unknown keys and projects are never remembered, and minting a live token always checks the key again.
+- 436e285: `GET /api/v1/paths` (`aggregate_paths`) accepts `region`, as a box or the id of a registered scene region, like the other spatial endpoints. It clips each path to the camera samples inside the box; a visitor who leaves and comes back keeps both visits, with a jump in `ts` between them. `buildAggregateTrajectories` and the store contract take `RegionOptions`, and the agent tool gains the same argument. The `region` text of every spatial tool now also says that it takes a region id, together with `scene`.
+
+### Patch Changes
+
+- 178803c: Each generated agent tool now states the largest `limit` its own endpoint accepts, instead of 1,000 for all of them. `insight_scene_health` (10), `insight_movers` (50), `custom_event_vocabulary` (200) and `variant_leaderboard` (500) no longer invite a request the collector answers with a 400, and tools such as `aggregate_paths` and `position_heatmap` can ask for as many rows as their endpoint returns. `@uptimizr/metrics` exports `maxLimit(metric)` and the `MetricLimits` type.
+
+  Tools whose answer can run to thousands of rows now say so on `limit`, and suggest `format=summary`. The `limits` of 13 metrics gain an optional `maxLimit`, which also appears in the `uptimizr://capabilities` resource and in `x-uptimizr-limits` in the OpenAPI document. It applies to the metric's own endpoint and tool; the `query` tool still goes by `maxRows`.
+
+  Upgrade the collector before `@uptimizr/mcp` or `@uptimizr/agent-core`: collector 2.5.3 and earlier refuse a `mesh_trend` `limit` above 1,000, and the tool now offers 2,000.
+
+- ed63468: Store creation and update dates in UTC on the DuckDB store. On a host in another time zone, the dates of projects, API keys, annotations, saved analyses, glossary terms, panels, scenes and subscriptions were off by the host's UTC offset, so a new annotation could be dated an hour in the future. Event times, retention, key revocation, the audit log and subscription firings were not affected. Dates that are already stored stay as they are, because the zone they were written in isn't recorded. On a host ahead of UTC, this shows for as long as the offset after the upgrade: items created shortly before it can sort as newer than new ones, a new item can be missing from a limited "newest first" list, and a panel's updated date can be earlier than its created date.
+- 317a0b5: Keep passwords out of error messages after common mistakes in a store's address: an unescaped `/`, `?` or `#` in a ClickHouse password, a `,` or a space instead of `;` before `Password=` in a SQL Server connection string, or a Postgres address without `postgres://`. The collector and the `uptimizr` CLI now refuse such a setting with a message that doesn't repeat it. This can't cover every mistake, so still treat logs as sensitive if a store address was wrong.
+
+  `list-keys` and `revoke-key` show the store's host, database and schema only when all of them are plain names. The CLI refuses an argument that contains an API key (`utk_…`), without repeating it. `list-keys` and `revoke-key` also run on Node 22.0 now.
+
+  `createDuckdbClient` releases the database file when opening it fails halfway, so the same process can try again.
+
+- ef694de: Fix the Part-popularity leaderboard panel, which always failed with "Too big: expected number to be <=1000". The panel now reads the trend in pages of 1000 rows, so it works with any collector version and no longer loses the newest buckets in scenes with many meshes. With hundreds of active meshes it uses wider time buckets, and a trend that is still too long to read in full, for example with 1,000 meshes active at once, shows as a dash. `GET /api/v1/meshes/trend` now accepts a `limit` up to 2000, the cap its metric already declared, so an older dashboard loads the panel again once the collector is updated. Scenes with many meshes also need the updated dashboard: an older one still reads only the first 2000 rows, which can show a wrong trend. The panel also reads up to 1000 mesh and input-source pairs instead of 400, and says so when that isn't all of them, because totals and ranks may then be off. The rising or falling arrow now compares equal halves of the time range and leaves out buckets that the range cuts off, so steady activity no longer shows as rising. If you render `MeshLeaderboardView` yourself, pass the new `trendWindow` prop to get this.
+- f2ac80d: Read a session for replay in pages instead of all at once, on every store. The first events of a long session arrive right away, the collector no longer holds the whole session in memory, and it keeps answering other requests while it reads. No query stays open while a slow client consumes the stream. `@uptimizr/db` exports the shared pager (`readSessionPages`) for store implementations.
+
+  **Plan a pause on Postgres and SQL Server if you track nodes.** The first start after the upgrade builds a new index on `node_samples`, and the collector accepts no requests until that is done: about 8 seconds for 4.6 million samples on Postgres in our test, where the index took 159 MB of disk. Other running collectors can't store node samples in the meantime, and on SQL Server an event batch with node samples that waits longer than 15 seconds is lost, so upgrade in a quiet period. Raise your supervisor's startup limit, because an interrupted build starts again from the beginning. The collector prints a line before and after the build. See "Upgrades that build an index" in the collector docs.
+
+  `migratePostgres` and `migrateMssql` take an `onProgress` callback for those lines, and say when they wait for another instance. SQL Server migrations no longer stop at the driver's 15-second limit; they fail if they wait more than two minutes for a table in use (`lockTimeoutMs`).
+
+- 9ec075e: `truncated` is now `true` whenever a metric's own default `limit` cut the result. Most metrics return far fewer rows than `limits.maxRows` when a request names no `limit`, but the `table` and `summary` formats and the `query` endpoint compared with `maxRows`. `aggregate_paths` could return 20,000 of 60,000 points and say `truncated: false`. `compare` and the `order` caveat had the same mistake. The reverse is fixed too: a metric that always returns all its rows, such as `pointer_heatmap`, no longer says `truncated: true` when a small `limit` is sent, nor does one whose answer is a single row, such as `perf_summary`. And `insight_movers`, `insight_scene_health` and `session_narrative` say exactly whether they left something out. When rows may be missing, the `reading` sentence now says that its shares and totals are of the returned rows. No endpoint returns more or fewer rows than before.
+
+  The registry now declares each default as `limits.defaultLimit`, and the aggregation builders read it from there. `@uptimizr/metrics` exports `defaultLimit(id)`, `rowCap(metric, { limit, tier })` and `GENERIC_DEFAULT_LIMIT`. The new field also appears in the `uptimizr://capabilities` resource and in `x-uptimizr-limits` in the OpenAPI document. Each generated agent tool states its default on `limit`, or that `limit` has no effect; `insight_movers` says that its `limit` counts per group.
+
+- Updated dependencies [178803c]
+- Updated dependencies [2ff6f8b]
+- Updated dependencies [5439322]
+- Updated dependencies [ed63468]
+- Updated dependencies [317a0b5]
+- Updated dependencies [3a608fc]
+- Updated dependencies [8385e02]
+- Updated dependencies [f2ac80d]
+- Updated dependencies [436e285]
+- Updated dependencies [9ec075e]
+  - @uptimizr/agent-core@1.4.0
+  - @uptimizr/metrics@0.3.0
+  - @uptimizr/mcp@1.3.0
+  - @uptimizr/db@2.3.0
+  - @uptimizr/db-clickhouse@2.3.0
+  - @uptimizr/db-mssql@2.3.0
+  - @uptimizr/db-postgres@2.3.0
+
 ## 2.5.3
 
 ### Patch Changes

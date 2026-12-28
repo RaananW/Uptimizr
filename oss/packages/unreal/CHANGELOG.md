@@ -1,5 +1,17 @@
 # @uptimizr/unreal
 
+## 0.3.10
+
+### Patch Changes
+
+- Updated dependencies [1027d77]
+- Updated dependencies [ad093d8]
+- Updated dependencies [81cd55b]
+- Updated dependencies [211b237]
+- Updated dependencies [3589a6e]
+  - @uptimizr/sdk-core@1.5.0
+  - @uptimizr/web-export@0.3.10
+
 ## 0.3.9
 
 ### Patch Changes
