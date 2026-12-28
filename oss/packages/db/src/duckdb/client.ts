@@ -94,6 +94,31 @@ async function readAll<T>(
   return reader.getRowObjects().map(convertRow) as T[];
 }
 
+/** Open the connections of a client, or close the instance if that fails: it locks the file. */
+async function openConnections(instance: DuckDBInstance) {
+  const opened: DuckDBConnection[] = [];
+  try {
+    const connection = await instance.connect();
+    opened.push(connection);
+    // `now()` in a `TIMESTAMP` column is stored in the session's time zone, by default
+    // the host's, and every reader takes it as UTC. `GLOBAL` covers both connections.
+    // Don't pass it to `create`: DuckDB applies options before it loads its built-in ICU,
+    // so it would download another copy, and fail to open without a network.
+    await connection.run("SET GLOBAL TimeZone = 'UTC'");
+    const readConnection = await instance.connect();
+    return { connection, readConnection };
+  } catch (error) {
+    for (const resource of [...opened, instance]) {
+      try {
+        resource.closeSync();
+      } catch {
+        // The error that made opening fail says more, and the rest still has to be closed.
+      }
+    }
+    throw error;
+  }
+}
+
 /** Open (or create) a DuckDB store at `path`. Use `":memory:"` for tests. */
 export async function createDuckdbClient(path: string): Promise<DuckdbClient> {
   // DuckDB opens/creates the file but not its parent directory; ensure it
@@ -103,13 +128,7 @@ export async function createDuckdbClient(path: string): Promise<DuckdbClient> {
     await mkdir(dirname(path), { recursive: true });
   }
   const instance = await DuckDBInstance.create(path);
-  const connection = await instance.connect();
-  // `now()` in a `TIMESTAMP` column is stored in the session's time zone, by default
-  // the host's, and every reader takes it as UTC. `GLOBAL` covers both connections.
-  // Don't pass it to `create`: DuckDB applies options before it loads its built-in ICU,
-  // so it would download another copy, and fail to open without a network.
-  await connection.run("SET GLOBAL TimeZone = 'UTC'");
-  const readConnection = await instance.connect();
+  const { connection, readConnection } = await openConnections(instance);
   const enqueue = createQueue();
   const enqueueRead = createQueue();
 

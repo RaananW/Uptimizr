@@ -53,23 +53,35 @@ export interface ClickhouseClient {
  * target database already exists by the time this client runs any statement.
  */
 export function createClickhouseClient(settings: ClickhouseSettings): ClickhouseClient {
-  const client: ClickHouseClient = createClient({
-    url: settings.url,
-    username: settings.username,
-    password: settings.password,
-    database: settings.database,
-    clickhouse_settings: {
-      // Emit 64-bit integers as JSON numbers (not quoted strings) so rows match
-      // the plain-number shapes the DuckDB client returns.
-      output_format_json_quote_64bit_integers: 0,
-      // SQL-standard empty-set aggregates (sum/avg/max/quantile -> NULL, count
-      // -> 0), matching DuckDB so the shared aggregations agree over empty input.
-      aggregate_functions_null_for_empty: 1,
-      // Resolve a SELECT alias that shadows a source column (e.g. `... AS ts`,
-      // `... AS day`) to the column in WHERE/GROUP BY/ORDER BY, as DuckDB does.
-      prefer_column_name_to_alias: 1,
-    },
-  });
+  let client: ClickHouseClient;
+  try {
+    // A failed lookup would repeat such a host, and with it settings that belong elsewhere.
+    if (/[=;&]/.test(new URL(settings.url).host)) throw new Error("Invalid host");
+    client = createClient({
+      url: settings.url,
+      username: settings.username,
+      password: settings.password,
+      database: settings.database,
+      clickhouse_settings: {
+        // Emit 64-bit integers as JSON numbers (not quoted strings) so rows match
+        // the plain-number shapes the DuckDB client returns.
+        output_format_json_quote_64bit_integers: 0,
+        // SQL-standard empty-set aggregates (sum/avg/max/quantile -> NULL, count
+        // -> 0), matching DuckDB so the shared aggregations agree over empty input.
+        aggregate_functions_null_for_empty: 1,
+        // Resolve a SELECT alias that shadows a source column (e.g. `... AS ts`,
+        // `... AS day`) to the column in WHERE/GROUP BY/ORDER BY, as DuckDB does.
+        prefer_column_name_to_alias: 1,
+      },
+    });
+  } catch {
+    // The original error repeats the URL, password included, and errors end up in logs.
+    throw new Error(
+      "The ClickHouse settings are not valid. The URL must start with http:// or https://. " +
+        "Check its host and port, and that the client knows every parameter after the ?. Special " +
+        "characters in its password, such as / ? # % and \\, must be percent-encoded.",
+    );
+  }
 
   return {
     async query<T = ClickhouseRow>(sql: string, params?: Record<string, unknown>) {

@@ -20,6 +20,7 @@
  * arrive as numbers.
  */
 
+import { isIP } from "node:net";
 import sql from "mssql";
 import type { MssqlSettings } from "@uptimizr/db";
 
@@ -49,12 +50,13 @@ export interface MssqlClient extends MssqlExecutor {
 /**
  * Guard an operator-supplied identifier (a database name) before interpolating
  * it into DDL. It comes from trusted env, not request input, but a strict
- * allow-list keeps the statements injection-proof.
+ * allow-list keeps the statements injection-proof. The message doesn't repeat the
+ * name: a `,` instead of a `;` in the connection string makes the password part of it.
  */
 export function assertSafeIdentifier(name: string, what = "SQL Server database name"): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new Error(
-      `Invalid ${what} ${JSON.stringify(name)}: ` +
+      `Invalid ${what}: ` +
         "expected letters, digits and underscores (starting with a letter or underscore).",
     );
   }
@@ -189,6 +191,21 @@ function makeExecutor(parent: RequestParent): MssqlExecutor {
 }
 
 /**
+ * Refuse a host or login that holds more than its name, as after a wrong separator in the
+ * connection string. The driver's and the server's errors would repeat it, password included.
+ */
+function refuseMalformedConfig({ server = "", user = "" }: sql.config): void {
+  const isIpv6 = isIP(server.replace(/^\[(.*)\]$/, "$1")) === 6;
+  if ((!isIpv6 && /[\s@=:;&/|]/.test(server)) || /(password|pwd)\s*[=:]/i.test(user)) {
+    throw new Error(
+      "Invalid SQL Server host name or login. In the connection string, separate the settings " +
+        "with ;, write a port after a comma (Server=host,1433), and give the login as User Id " +
+        "and Password.",
+    );
+  }
+}
+
+/**
  * Create a pooled SQL Server client from {@link MssqlSettings}. Connections are
  * established lazily on first use; a dropped connection is replaced by the
  * pool. The schema (tables in `dbo`) is created by `migrateMssql` on first
@@ -199,6 +216,7 @@ export function createMssqlClient(
   overrides: MssqlClientOverrides = {},
 ): MssqlClient {
   const config = resolveMssqlConfig(settings, overrides);
+  refuseMalformedConfig(config);
   const pool = new sql.ConnectionPool(config);
   // A connection dropped by the server would otherwise surface as an unhandled
   // 'error' event and crash the process; the pool replaces it lazily.

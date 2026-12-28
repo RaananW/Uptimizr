@@ -11,7 +11,7 @@ import {
   resolveCliStoreKind,
   type CliStoreKind,
 } from "./cliStore.js";
-import { cmdListKeys, cmdRevokeKey } from "./keyCommands.js";
+import { cmdListKeys, cmdRevokeKey, refusePastedKey } from "./keyCommands.js";
 
 /**
  * Unified `uptimizr` CLI (ADR 0029) — collapses the multi-step npm self-host
@@ -548,6 +548,7 @@ function printUsage(): void {
 
 async function main(): Promise<void> {
   const [cmd, ...rest] = process.argv.slice(2);
+  refusePastedKey(process.argv.slice(2));
   switch (cmd) {
     case undefined:
     case "serve": {
@@ -593,7 +594,8 @@ async function main(): Promise<void> {
       printUsage();
       return;
     default:
-      console.error(`Unknown command: ${cmd}\n`);
+      // A long one is more likely a secret, such as a key pasted without its prefix.
+      console.error(cmd.length > 30 ? "Unknown command.\n" : `Unknown command: ${cmd}\n`);
       printUsage();
       process.exit(1);
   }
