@@ -108,8 +108,11 @@ export function createCollectPost(
       } catch {
         if (!controller?.signal.aborted && ++unreadable === UNREADABLE_BEFORE_HINT && debug) {
           console.debug(
-            `[uptimizr] ${unreadable} attempts in a row got no readable answer from ${url}. The collector`,
-            "is unreachable, or its answer to the POST has no CORS headers (check any proxy in front of it).",
+            // Constant, because the console reads its first argument as a format string.
+            "[uptimizr] %d attempts in a row got no readable answer from %s. The collector is " +
+              "unreachable, or its answer to the POST has no CORS headers (check any proxy in front of it).",
+            unreadable,
+            url,
           );
         }
         return false;

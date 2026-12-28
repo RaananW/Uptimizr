@@ -1,3 +1,5 @@
+import { format } from "node:util";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createBeaconTransport } from "../transport.js";
@@ -226,13 +228,26 @@ describe("createBeaconTransport", () => {
     expect(debug).not.toHaveBeenCalled();
     for (let i = 0; i < 4; i++) await expect(logging.send(batch)).resolves.toBe(false); // kept
     expect(debug).toHaveBeenCalledTimes(1);
-    expect(debug.mock.calls[0]!.join(" ")).toContain("CORS");
+    expect(format(...debug.mock.calls[0]!)).toMatch(
+      /^\[uptimizr\] 3 attempts in a row .* from https:\/\/c\.test\/api\/v1\/collect\. .*CORS/,
+    );
 
     stubFetch(503); // readable, so the count starts again
     await logging.send(batch);
     stubFetch(new TypeError("Failed to fetch"));
     for (let i = 0; i < 2; i++) await logging.send(batch);
     expect(debug).toHaveBeenCalledTimes(1);
+    debug.mockRestore();
+  });
+
+  it("logs an endpoint with a % in it as it is", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    stubFetch(new TypeError("Failed to fetch"));
+    const logging = createBeaconTransport("https://c.test/%d%s%c%20x", { debug: true });
+    for (let i = 0; i < 3; i++) await logging.send(batch);
+    const message = format(...debug.mock.calls[0]!); // as the console renders it
+    expect(message).toContain("3 attempts");
+    expect(message).toContain("from https://c.test/%d%s%c%20x/api/v1/collect. The collector");
     debug.mockRestore();
   });
 

@@ -55,9 +55,9 @@ function sendBeacon(url: string, payload: string): boolean {
 /**
  * Wait for the answer to a batch. If the page goes away before it, leave the request to the
  * browser, or give the batch to a beacon when the request would go with the page: in a
- * browser without `keepalive`, when its quota was used up, or after a time limit. The collector may have the batch
- * already and then stores it twice; both carry the same batch ID. A body no beacon can
- * carry stays with the request.
+ * browser without `keepalive`, when its quota was used up, or after a time limit. The
+ * collector may have the batch already and then stores it twice; both carry the same batch
+ * ID. A body no beacon can carry stays with the request.
  */
 async function whilePageLives(post: CollectPost, url: string, payload: string): Promise<boolean> {
   let handedOver = false;
