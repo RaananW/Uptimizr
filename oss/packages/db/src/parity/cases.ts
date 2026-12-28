@@ -15,6 +15,7 @@
 
 import {
   buildCameraDirectionHeatmap,
+  buildViewCoverageHistogram,
   buildCameraDistance,
   buildCameraPositionHeatmap,
   buildClickGazeRay,
@@ -49,6 +50,7 @@ import {
   buildArPlacementSurfaces,
   buildFunnel,
   buildLoadBounceFunnel,
+  buildPerfChurn,
   buildPerfDaily,
   buildPerfSummary,
   buildRenderScaleTruth,
@@ -69,6 +71,7 @@ import {
   buildPointerHeatmap,
   buildMeshUvHeatmap,
   buildSceneCoverage,
+  buildSceneRetention,
   buildPerfHeatmap,
   buildSessionTrajectory,
   buildAggregateTrajectories,
@@ -89,6 +92,7 @@ import { compileQuery } from "../query/dsl/index.js";
 import { queryV1Schema } from "@uptimizr/schema";
 import type { ParityRow } from "./compare.js";
 import {
+  PARITY_CHANNELS_PROJECT_ID,
   PARITY_DAY,
   PARITY_DAY_RANGE,
   PARITY_PROJECT_ID,
@@ -111,6 +115,8 @@ export interface ParityCase {
 }
 
 const PID = PARITY_PROJECT_ID;
+/** Holds the channels {@link PID} leaves empty. */
+const CHANNELS = PARITY_CHANNELS_PROJECT_ID;
 
 const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   {
@@ -215,6 +221,23 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
       { azimuth_bin: 5, elevation_bin: 4, count: 1 },
       { azimuth_bin: 7, elevation_bin: 2, count: 1 },
     ],
+  },
+  {
+    name: "viewCoverageHistogram",
+    build: (d) => buildViewCoverageHistogram(PID, { ...PARITY_RANGE, bins: 2 }, d),
+    sortKeys: ["bucket"],
+    // A 2 x 2 grid (#146): s1 looks into two of the four cells (50%), s2 into one (25%).
+    golden: [
+      { bucket: 25, sessions: 1 },
+      { bucket: 50, sessions: 1 },
+    ],
+  },
+  {
+    name: "viewCoverageHistogramFull",
+    build: (d) => buildViewCoverageHistogram(PID, { ...PARITY_RANGE, bins: 1 }, d),
+    sortKeys: ["bucket"],
+    // With one cell both sessions cover 100%, which folds into the top bucket.
+    golden: [{ bucket: 75, sessions: 2 }],
   },
   {
     name: "cameraPositionHeatmap",
@@ -451,6 +474,31 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     ],
   },
   {
+    name: "meshBlindSpotsEngaged",
+    build: (d) => buildMeshBlindSpots(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["mesh"],
+    // The door is touched three times and hovered twice (900 + 300), the sign only seen. The lamp,
+    // the lever and the floor were never reported visible, so they are left out.
+    golden: [
+      {
+        mesh: "door",
+        visible_ms: 5000,
+        vis_samples: 1,
+        interactions: 3,
+        hover_ms: 1200,
+        hover_episodes: 2,
+      },
+      {
+        mesh: "sign",
+        visible_ms: 3000,
+        vis_samples: 1,
+        interactions: 0,
+        hover_ms: 0,
+        hover_episodes: 0,
+      },
+    ],
+  },
+  {
     name: "topMeshesBySource",
     build: (d) => buildTopMeshesBySource(PID, PARITY_RANGE, d),
     sortKeys: ["mesh", "source"],
@@ -481,31 +529,39 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   },
   {
     name: "meshInteractionKinds",
-    build: (d) => buildMeshInteractionKinds(PID, PARITY_RANGE, d),
+    build: (d) => buildMeshInteractionKinds(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["mesh", "kind"],
-    // No `mesh_interaction` fixtures in the parity set, so the per-(mesh,kind)
-    // breakdown is empty. Validates the GROUP/ORDER renders identically (empty)
-    // on both engines (#72); real grouping is covered by the DuckDB unit suite.
-    golden: [],
+    // d1 hovers the door once, picks it twice and drags the lamp; x1 selects the lever and
+    // teleports onto the floor (#72).
+    golden: [
+      { mesh: "door", kind: "hover", count: 1 },
+      { mesh: "door", kind: "pick", count: 2 },
+      { mesh: "lamp", kind: "drag", count: 1 },
+      { mesh: "lever", kind: "select", count: 1 },
+      { mesh: "floor", kind: "teleport", count: 1 },
+    ],
   },
   {
     name: "reachability",
-    build: (d) => buildReachability(PID, { ...PARITY_RANGE, bucketSize: 1 }, d),
+    build: (d) => buildReachability(CHANNELS, { ...PARITY_RANGE, bucketSize: 1 }, d),
     sortKeys: ["mesh", "bucket"],
-    // No `mesh_interaction` fixtures in the parity set, so the per-(mesh,band)
-    // distance histogram is empty. Validates the ASOF-join + GROUP/ORDER render
-    // identically (empty) on both engines (#151); real per-mesh distance
-    // bucketing is covered by the DuckDB unit suite.
-    golden: [],
+    // Distance to the camera sample before each interaction (#151): the door and the lever are
+    // 2.5 units away, the lamp 1.5 from d1's second position. The teleport has no point.
+    golden: [
+      { mesh: "door", bucket: 2, count: 3, avg_distance: 2.5 },
+      { mesh: "lamp", bucket: 1, count: 1, avg_distance: 1.5 },
+      { mesh: "lever", bucket: 2, count: 1, avg_distance: 2.5 },
+    ],
   },
   {
     name: "topInputActions",
-    build: (d) => buildTopInputActions(PID, PARITY_RANGE, d),
+    build: (d) => buildTopInputActions(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["action", "source"],
-    // No `input_action` fixtures in the parity set, so the shortcut leaderboard
-    // is empty. Validates the GROUP/ORDER renders identically (empty) on both
-    // engines (#75); real grouping is covered by the DuckDB unit suite.
-    golden: [],
+    // d1 presses the same shortcut twice and one gamepad button (#75).
+    golden: [
+      { action: "rotate-left", source: "keyboard", count: 2 },
+      { action: "reset", source: "gamepad", count: 1 },
+    ],
   },
   {
     // Custom-event vocabulary (ADR 0051 §5, design sketch §E.1). Three
@@ -588,6 +644,23 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     golden: [{ sessions: 2, total_long_frames: 8, median_rate: 2.5, worst_decile_rate: 2.9 }],
   },
   {
+    name: "perfChurn",
+    build: (d) => buildPerfChurn(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["sessions"],
+    // Three sessions end (#144). d1 had 20 fps and a 120 ms stall less than 30 s before, d2 a
+    // 150 ms stall, a1 nothing. x1 never ends, so it isn't counted.
+    golden: [{ sessions: 3, churn_sessions: 2, fps_churn_sessions: 1, stall_churn_sessions: 2 }],
+  },
+  {
+    name: "perfChurnEmpty",
+    build: (d) => buildPerfChurn(PID, PARITY_RANGE, d),
+    sortKeys: ["sessions"],
+    // No session_end in this project: the counts are 0 and the sums NULL.
+    golden: [
+      { sessions: 0, churn_sessions: 0, fps_churn_sessions: null, stall_churn_sessions: null },
+    ],
+  },
+  {
     name: "perfByDevice",
     build: (d) => buildPerfByDevice(PID, PARITY_RANGE, d),
     sortKeys: ["engine"],
@@ -618,6 +691,34 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     ],
   },
   {
+    name: "perfByDeviceDetails",
+    build: (d) => buildPerfByDevice(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["engine"],
+    // Every device field reported, among them a boolean that must read as `true` / `false`.
+    golden: [
+      {
+        engine: "webgpu",
+        is_mobile: "false",
+        renderer: "Apple M3",
+        browser: "Chrome",
+        os: "macOS",
+        sessions: 1,
+        samples: 1,
+        p50_fps: 20,
+      },
+      {
+        engine: "webgl2",
+        is_mobile: "true",
+        renderer: "Adreno 750",
+        browser: "Firefox",
+        os: "Android",
+        sessions: 1,
+        samples: 1,
+        p50_fps: 60,
+      },
+    ],
+  },
+  {
     name: "perfByScene",
     build: (d) => buildPerfByScene(PID, PARITY_RANGE, d),
     sortKeys: ["scene_id"],
@@ -630,6 +731,25 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   },
   {
     name: "resourcePercentiles",
+    build: (d) => buildResourcePercentiles(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["sessions"],
+    // d1 reports twice, d2 once. Per session p50 / p95: heap 200 / 290 and 500 / 500, textures
+    // 2000 / 2900 and 5000 / 5000, triangles 300 / 390 and 600 / 600. Then the median of the two.
+    golden: [
+      {
+        sessions: 2,
+        samples: 3,
+        p50_js_heap_bytes: 350,
+        p95_js_heap_bytes: 395,
+        p50_texture_bytes: 3500,
+        p95_texture_bytes: 3950,
+        p50_triangles: 450,
+        p95_triangles: 495,
+      },
+    ],
+  },
+  {
+    name: "resourcePercentilesEmpty",
     build: (d) => buildResourcePercentiles(PID, PARITY_RANGE, d),
     sortKeys: ["sessions"],
     // No resource_sample fixtures: no sessions contribute, so every percentile is
@@ -650,6 +770,13 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   },
   {
     name: "stabilityCounts",
+    build: (d) => buildStabilityCounts(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["context_losses"],
+    // d1 loses its context once and stalls three times, d2 stalls once.
+    golden: [{ context_losses: 1, compile_stalls: 4, incidents: 5 }],
+  },
+  {
+    name: "stabilityCountsEmpty",
     build: (d) => buildStabilityCounts(PID, PARITY_RANGE, d),
     sortKeys: ["incidents"],
     // No context_lost / compile_stall fixtures: all counts coalesce to 0.
@@ -743,60 +870,99 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     golden: [{ total_clicks: 3, dead_clicks: 0 }],
   },
   {
+    name: "deadClicksMissed",
+    build: (d) => buildDeadClicks(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["total_clicks"],
+    // Three of d1's four clicks hit the door, one hits nothing (#46).
+    golden: [{ total_clicks: 4, dead_clicks: 1 }],
+  },
+  {
     name: "rageClicks",
-    build: (d) => buildRageClicks(PID, PARITY_RANGE, d),
+    build: (d) => buildRageClicks(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["session_id", "mesh", "bucket"],
-    // The three clicks are on distinct meshes spread across time, so no burst
-    // reaches the default threshold. Validates the GROUP/HAVING renders the same
-    // (empty) result on both engines (#47).
-    golden: [],
+    // d1's three clicks on the door fall in the 2 s window at T0+6s. The fourth, at T0+7.5s, hits
+    // nothing and doesn't count (#47).
+    golden: [{ session_id: "d1", mesh: "door", bucket: PARITY_T0 + 6_000, clicks: 3 }],
   },
   {
     name: "hoverDwell",
-    build: (d) => buildHoverDwell(PID, PARITY_RANGE, d),
+    build: (d) => buildHoverDwell(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["mesh"],
-    // No hover_dwell fixtures in the parity set, so the per-mesh hesitation roll-up
-    // is empty. Validates the GROUP/ORDER renders identically on both engines (#48).
-    golden: [],
+    // Door 900 + 300, lamp 250 (#48).
+    golden: [
+      { mesh: "door", dwell_ms: 1200, max_dwell_ms: 900, episodes: 2 },
+      { mesh: "lamp", dwell_ms: 250, max_dwell_ms: 250, episodes: 1 },
+    ],
   },
   {
     name: "compileStalls",
-    build: (d) => buildCompileStalls(PID, PARITY_RANGE, d),
+    build: (d) => buildCompileStalls(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["phase"],
-    // No compile_stall fixtures in the parity set, so the per-phase compile-stall
-    // roll-up is empty. Validates the GROUP/ORDER renders identically on both
-    // engines (#42).
-    golden: [],
+    // d1: shader 120 + 40 and one of 10 without a phase. d2: pipeline 150 (#42).
+    golden: [
+      { phase: "shader", stalls: 2, total_ms: 160, avg_ms: 80, max_ms: 120 },
+      { phase: "pipeline", stalls: 1, total_ms: 150, avg_ms: 150, max_ms: 150 },
+      { phase: "", stalls: 1, total_ms: 10, avg_ms: 10, max_ms: 10 },
+    ],
   },
   {
     name: "arPlacementTimeToPlace",
-    build: (d) => buildArPlacementTimeToPlace(PID, PARITY_RANGE, d),
+    build: (d) => buildArPlacementTimeToPlace(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["bucket"],
-    // No ar_placement fixtures in the parity set, so the time-to-place histogram
-    // is empty. Validates the payload `timeToPlaceMs` extraction, the floor-bucket
-    // arithmetic, and the GROUP/ORDER render identically on both engines (#156).
-    golden: [],
+    // 2 s bins (#156): 1999.5 (x1) and 500 below 2 s, 4500 and 4100.5 below 6 s. An engine that
+    // rounds the first moves it up a bin; one that can't read the fraction bins both as 0.
+    golden: [
+      { bucket: 0, placements: 2 },
+      { bucket: 4000, placements: 2 },
+    ],
   },
   {
     name: "arPlacementAttempts",
-    build: (d) => buildArPlacementAttempts(PID, PARITY_RANGE, d),
+    build: (d) => buildArPlacementAttempts(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["attempts"],
-    // No ar_placement fixtures in the parity set, so the re-placement distribution
-    // is empty. Validates the payload `attempts` extraction and the GROUP/ORDER
-    // render identically on both engines (#156).
-    golden: [],
+    // 1 (x1), then 1, 3 and 2 (a1) (#156).
+    golden: [
+      { attempts: 1, placements: 2 },
+      { attempts: 2, placements: 1 },
+      { attempts: 3, placements: 1 },
+    ],
   },
   {
     name: "arPlacementSurfaces",
-    build: (d) => buildArPlacementSurfaces(PID, PARITY_RANGE, d),
+    build: (d) => buildArPlacementSurfaces(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["surface"],
-    // No ar_placement fixtures in the parity set, so the surface breakdown is
-    // empty. Validates the payload `surface`/`scale` extraction, the unknown
-    // coalesce, and the GROUP/ORDER render identically on both engines (#156).
-    golden: [],
+    // Floor at scale 1 (x1) and 0.5 (a1). a1's last placement reports no surface, which reads as
+    // `unknown` (#156).
+    golden: [
+      { surface: "floor", placements: 2, avg_scale: 0.75 },
+      { surface: "wall", placements: 1, avg_scale: 2 },
+      { surface: "unknown", placements: 1, avg_scale: 1.25 },
+    ],
   },
   {
     name: "resourceSummary",
+    build: (d) => buildResourceSummary(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["samples"],
+    // Heap 100, 300, 500, textures and triangles likewise. d1's second sample has no vertices and
+    // no geometry, so those average over two samples: (300 + 700) / 2 and (10 + 30) / 2 (#44).
+    golden: [
+      {
+        samples: 3,
+        avg_js_heap_bytes: 300,
+        max_js_heap_bytes: 500,
+        avg_triangles: 400,
+        max_triangles: 600,
+        avg_vertices: 500,
+        max_vertices: 700,
+        avg_texture_bytes: 3000,
+        max_texture_bytes: 5000,
+        avg_geometry_bytes: 20,
+        max_geometry_bytes: 30,
+      },
+    ],
+  },
+  {
+    name: "resourceSummaryEmpty",
     build: (d) => buildResourceSummary(PID, PARITY_RANGE, d),
     sortKeys: ["samples"],
     // No resource_sample fixtures in the parity set: count is 0 and every
@@ -820,21 +986,27 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   },
   {
     name: "capabilityChanges",
-    build: (d) => buildCapabilityChanges(PID, PARITY_RANGE, d),
+    build: (d) => buildCapabilityChanges(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["kind", "from", "to"],
-    // No capability_change fixtures in the parity set, so the per-transition
-    // roll-up is empty. Validates the GROUP/ORDER (with reserved-word aliases)
-    // renders identically on both engines (#49).
-    golden: [],
+    // d1 falls back once and reports a quality change without saying from what to what; x1 loses
+    // tracking twice (#49).
+    golden: [
+      { kind: "graphics-backend", from: "webgpu", to: "webgl2", changes: 1 },
+      { kind: "quality", from: "", to: "", changes: 1 },
+      { kind: "tracking", from: "tracked", to: "degraded", changes: 2 },
+    ],
   },
   {
     name: "cameraGestures",
-    build: (d) => buildCameraGestures(PID, PARITY_RANGE, d),
+    build: (d) => buildCameraGestures(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["kind"],
-    // No camera_gesture fixtures in the parity set, so the per-kind navigation
-    // roll-up is empty. Validates the GROUP/ORDER renders identically on both
-    // engines (ADR 0025).
-    golden: [],
+    // d1: orbit 500 + 300, zoom 200. x1: fly 100 + 1200, navigate 800 (ADR 0025).
+    golden: [
+      { kind: "orbit", gestures: 2, total_ms: 800, avg_ms: 400, max_ms: 500 },
+      { kind: "zoom", gestures: 1, total_ms: 200, avg_ms: 200, max_ms: 200 },
+      { kind: "fly", gestures: 2, total_ms: 1300, avg_ms: 650, max_ms: 1200 },
+      { kind: "navigate", gestures: 1, total_ms: 800, avg_ms: 800, max_ms: 800 },
+    ],
   },
   {
     name: "perfDaily",
@@ -890,6 +1062,38 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
       { event_type: "runtime_error", count: 1 },
       { event_type: "session_start", count: 2 },
       { event_type: "xr_boundary_proximity", count: 3 },
+    ],
+  },
+  {
+    name: "eventTypeCountsChannels",
+    build: (d) => buildEventTypeCounts(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["event_type"],
+    // Every channel the first project leaves empty. `node_transform` has a table of its own, so it
+    // isn't here; the suites read it back with the session.
+    golden: [
+      { event_type: "ar_placement", count: 4 },
+      { event_type: "asset_load", count: 5 },
+      { event_type: "camera_gesture", count: 6 },
+      { event_type: "camera_sample", count: 3 },
+      { event_type: "capability_change", count: 4 },
+      { event_type: "compile_stall", count: 4 },
+      { event_type: "context_lost", count: 1 },
+      { event_type: "context_restored", count: 1 },
+      { event_type: "focus_change", count: 1 },
+      { event_type: "frame_perf", count: 2 },
+      { event_type: "hover_dwell", count: 3 },
+      { event_type: "input_action", count: 3 },
+      { event_type: "mesh_interaction", count: 6 },
+      { event_type: "mesh_visibility", count: 2 },
+      { event_type: "pointer_click", count: 4 },
+      { event_type: "pointer_down", count: 1 },
+      { event_type: "pointer_up", count: 1 },
+      { event_type: "resource_sample", count: 3 },
+      { event_type: "scene_change", count: 5 },
+      { event_type: "session_end", count: 3 },
+      { event_type: "session_start", count: 4 },
+      { event_type: "viewport_resize", count: 1 },
+      { event_type: "visibility_change", count: 1 },
     ],
   },
   {
@@ -973,38 +1177,55 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   },
   {
     name: "xrSourceUsage",
-    build: (d) => buildXrSourceUsage(PID, PARITY_RANGE, d),
+    build: (d) => buildXrSourceUsage(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["source"],
-    // The fixtures use only `mouse`, so no immersive input source is present.
-    golden: [],
+    // x1 only. Controller: select, teleport, two flights and a tracking loss. Hand: one navigate
+    // and one tracking loss.
+    golden: [
+      { source: "xr-controller", interactions: 5, sessions: 1 },
+      { source: "hand", interactions: 2, sessions: 1 },
+    ],
   },
   {
     name: "xrAbandonment",
-    build: (d) => buildXrAbandonment(PID, PARITY_RANGE, d),
+    build: (d) => buildXrAbandonment(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["session_id"],
     ignoreColumns: ["started_at", "ended_at"],
-    // No session used an XR input source in the fixtures, so none qualifies.
-    golden: [],
+    // Only x1 uses an XR source: 7 of its 11 events.
+    golden: [{ session_id: "x1", events: 11, xr_interactions: 7 }],
   },
   {
     name: "xrLocomotion",
-    build: (d) => buildXrLocomotionComfort(PID, PARITY_RANGE, d),
+    build: (d) => buildXrLocomotionComfort(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["session_id"],
     ignoreColumns: ["started_at", "ended_at"],
-    // No session used an XR input source in the fixtures, so none qualifies.
-    golden: [],
+    // x1: two flights (100 + 1200) and one navigate (800), one of them a teleport (#148).
+    golden: [
+      {
+        session_id: "x1",
+        fly_gestures: 2,
+        navigate_gestures: 1,
+        teleports: 1,
+        locomotion_ms: 2100,
+      },
+    ],
   },
   {
     name: "trackingQuality",
-    build: (d) => buildTrackingQuality(PID, PARITY_RANGE, d),
+    build: (d) => buildTrackingQuality(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["session_id"],
     ignoreColumns: ["started_at", "ended_at"],
-    // No `capability_change { kind: "tracking" }` fixtures in the parity set, so no
-    // session qualifies and the result is empty on both engines. Validates that the
-    // per-session degraded-time roll-up (the `CASE`/`sum` split by source + the
-    // whole-session span join) renders identically on DuckDB and ClickHouse (#155).
-    // The degraded-share arithmetic is covered exhaustively by `trackingQuality.test.ts`.
-    golden: [],
+    // x1 loses its hands for 400 ms and a controller for 250 (#155). d1's capability changes are
+    // of other kinds.
+    golden: [
+      {
+        session_id: "x1",
+        degraded_ms: 650,
+        hand_degraded_ms: 400,
+        controller_degraded_ms: 250,
+        degraded_episodes: 2,
+      },
+    ],
   },
   {
     name: "interactionsBySource",
@@ -1016,6 +1237,26 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     golden: [
       { event_type: "pointer_click", source: "mouse", count: 3, sessions: 2 },
       { event_type: "pointer_move", source: "mouse", count: 1, sessions: 1 },
+    ],
+  },
+  {
+    name: "interactionsBySourceChannels",
+    build: (d) => buildInteractionsBySource(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["event_type", "source"],
+    // The remaining sources, and `mouse` for d1's camera gestures, which name none (ADR 0011).
+    golden: [
+      { event_type: "camera_gesture", source: "hand", count: 1, sessions: 1 },
+      { event_type: "camera_gesture", source: "mouse", count: 3, sessions: 1 },
+      { event_type: "camera_gesture", source: "xr-controller", count: 2, sessions: 1 },
+      { event_type: "hover_dwell", source: "mouse", count: 3, sessions: 1 },
+      { event_type: "input_action", source: "gamepad", count: 1, sessions: 1 },
+      { event_type: "input_action", source: "keyboard", count: 2, sessions: 1 },
+      { event_type: "mesh_interaction", source: "mouse", count: 3, sessions: 1 },
+      { event_type: "mesh_interaction", source: "touch", count: 1, sessions: 1 },
+      { event_type: "mesh_interaction", source: "xr-controller", count: 2, sessions: 1 },
+      { event_type: "pointer_click", source: "mouse", count: 4, sessions: 1 },
+      { event_type: "pointer_down", source: "mouse", count: 1, sessions: 1 },
+      { event_type: "pointer_up", source: "mouse", count: 1, sessions: 1 },
     ],
   },
   {
@@ -1042,17 +1283,28 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     ],
   },
   {
-    // Load → bounce funnel (#152): the fixtures carry no `asset_load` events, so
-    // no session has an initial load metric and the result is empty on both
-    // engines. Like `xrSourceUsage`/`xrAbandonment`, the value here is confirming
-    // the dialect-agnostic SQL (the `first_load`/`load_ms`/`engaged` CTE chain and
-    // the `CASE` banding over `payload.loadMs`) renders and executes identically on
-    // DuckDB and ClickHouse; the banding/bounce arithmetic is covered exhaustively
-    // by `loadBounce.test.ts`.
+    name: "sceneRetention",
+    build: (d) => buildSceneRetention(CHANNELS, PARITY_RANGE, d),
+    sortKeys: ["from_scene", "to_scene"],
+    // d1 goes from the hall to the attic, d2 there and back (#147).
+    golden: [
+      { from_scene: "hall", to_scene: "attic", sessions: 2 },
+      { from_scene: "attic", to_scene: "hall", sessions: 1 },
+    ],
+  },
+  {
     name: "loadBounceFunnel",
-    build: (d) => buildLoadBounceFunnel(PID, PARITY_RANGE, d),
+    build: (d) => buildLoadBounceFunnel(CHANNELS, PARITY_RANGE, d),
     sortKeys: ["band"],
-    golden: [],
+    // One session per band (#152): d1 999.5 ms, d2 2999.5, x1 3500, a1 6000. d2 and a1 never
+    // interact (a placement is none of the interaction types). Rounded up, d1 and d2 would each
+    // land one band higher.
+    golden: [
+      { band: 0, sessions: 1, bounced: 0 },
+      { band: 1, sessions: 1, bounced: 1 },
+      { band: 2, sessions: 1, bounced: 0 },
+      { band: 3, sessions: 1, bounced: 1 },
+    ],
   },
   {
     // Variant → conversion leaderboard (#150, #365), scored on one of its own

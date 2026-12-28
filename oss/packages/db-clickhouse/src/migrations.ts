@@ -476,7 +476,7 @@ export async function migrateClickhouse(
  * It comes from `CLICKHOUSE_DATABASE` (trusted env, not request input), but a
  * strict allow-list keeps the `CREATE DATABASE` statement injection-proof.
  */
-function assertSafeIdentifier(name: string): string {
+export function assertSafeIdentifier(name: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     throw new Error(
       `Invalid ClickHouse database name ${JSON.stringify(name)}: ` +

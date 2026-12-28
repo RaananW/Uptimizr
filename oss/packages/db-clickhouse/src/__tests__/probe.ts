@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readDbSettings } from "@uptimizr/db";
 import { createClickhouseClient, type ClickhouseClient } from "../client.js";
-import { migrateClickhouse } from "../migrations.js";
+import { assertSafeIdentifier, migrateClickhouse } from "../migrations.js";
 
 const SETTINGS = readDbSettings().clickhouse;
 
@@ -50,7 +50,7 @@ export function testDatabaseName(suite: string): string {
 async function dropDatabase(database: string): Promise<void> {
   const admin = createClickhouseClient({ ...SETTINGS, database: "default" });
   try {
-    await admin.command(`DROP DATABASE IF EXISTS ${database}`);
+    await admin.command(`DROP DATABASE IF EXISTS ${assertSafeIdentifier(database)}`);
   } finally {
     await admin.close();
   }

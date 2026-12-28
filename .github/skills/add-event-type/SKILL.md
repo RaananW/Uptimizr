@@ -35,6 +35,8 @@ ingestion, storage, and replay. Event shapes live **only** in `@uptimizr/schema`
      `buildX(projectId, opts, dialect)` builder in `@uptimizr/db` that renders a `QuerySpec`
      from the `Dialect` fragments (never hard-code engine SQL). Each store runs the _same_ builder
      with its own dialect. Add a `PARITY_CASES` entry so every engine stays provably equal.
+   - **Seed the new event** in `oss/packages/db/src/parity/fixtures.ts`. `parityCoverage.test.ts`
+     fails for an event type without a fixture and for a builder without a case that finds rows.
    - **A new aggregation needs a registry entry.** Add its `build*` name to
      `AGGREGATION_BUILDER_NAMES` and a `MetricDefinition` to `METRIC_REGISTRY` in
      `@uptimizr/metrics`, plus an evaluation case (`CONTRIBUTING.md` §Agent evaluation).
@@ -55,6 +57,7 @@ ingestion, storage, and replay. Event shapes live **only** in `@uptimizr/schema`
 - [ ] Captured/emitted in sdk-core and/or sdk-babylon
 - [ ] A promoted column has an additive migration in all four stores and is mapped in each writer
 - [ ] Aggregation defined once as a dialect-agnostic `buildX(..., dialect)` builder with a `PARITY_CASES` entry
+- [ ] The event is seeded in the parity fixtures
 - [ ] New aggregation has a `METRIC_REGISTRY` entry and an evaluation case
 - [ ] Handled in replay if it affects playback
 - [ ] Storage stays behind the `@uptimizr/db` contracts; privacy rules respected

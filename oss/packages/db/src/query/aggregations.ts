@@ -3135,7 +3135,8 @@ function funnelStepPredicate(bag: ParamBag, step: FunnelStepInput, i: number): s
  * visitors struggled to place, the AR analogue of a slow add-to-cart.
  *
  * `timeToPlaceMs` rides in the JSON `payload` (no promoted column, ADR 0048), so
- * it is read via the dialect's nullable-int JSON accessor and `coalesce`d to 0.
+ * it is read via the dialect's nullable JSON accessor and `coalesce`d to 0. It may
+ * have a fraction, on which the engines' integer casts disagree, so not `jsonInt`.
  */
 export function buildArPlacementTimeToPlace(
   projectId: string,
@@ -3148,7 +3149,7 @@ export function buildArPlacementTimeToPlace(
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
   const bucket = bag.add("bucketMs", "u32", opts.bucketMs ?? 2000);
-  const timeToPlace = d.jsonInt("payload", "timeToPlaceMs");
+  const timeToPlace = d.jsonFloat("payload", "timeToPlaceMs");
   return {
     query: `
       SELECT
@@ -3375,7 +3376,7 @@ const INTERACTION_EVENT_TYPES =
  * re-bounded by the range's `until` (a load near the window's end is not counted
  * as a false bounce). Sessions with no `asset_load` in scope are excluded.
  * `loadMs` lives in the `payload` JSON (it is not a promoted column), so it is
- * read with `jsonInt`.
+ * read with `jsonFloat` (it may have a fraction, on which integer casts disagree).
  *
  * Bands come from `opts.bands` (ascending exclusive upper bounds in ms), or the
  * `[1000, 3000, 5000]` default → four bands. The builder emits a plain `CASE`
@@ -3392,7 +3393,7 @@ export function buildLoadBounceFunnel(
   const pid = bag.add("projectId", "string", projectId);
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
-  const loadMs = d.jsonInt("payload", "loadMs");
+  const loadMs = d.jsonFloat("payload", "loadMs");
 
   const bands = opts.bands != null && opts.bands.length > 0 ? opts.bands : DEFAULT_LOAD_BANDS;
   const bandCase = `CASE\n${bands

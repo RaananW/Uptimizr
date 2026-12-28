@@ -40,7 +40,9 @@ export async function postgresReachable(connectionString: string): Promise<boole
 export function testSchemaName(suite: string): string {
   const started = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
   const unique = `uptimizr_run_${started}_${process.pid}_${randomBytes(4).toString("hex")}`;
-  const name = `${process.env.POSTGRES_TEST_SCHEMA || unique}_${suite}_test`;
+  // Lower case, which is what Postgres makes of an unquoted name. The suites also look the
+  // schema up by name, and there `Agent_A` would not match.
+  const name = `${process.env.POSTGRES_TEST_SCHEMA || unique}_${suite}_test`.toLowerCase();
   // Postgres cuts off a longer name, which could make two suites share a schema.
   if (name.length > 63) throw new Error(`POSTGRES_TEST_SCHEMA is too long: ${name}`);
   return name;
