@@ -2750,6 +2750,45 @@ describe("region= query filter (ADR 0040 §4 + ADR 0051 §2)", () => {
     await app.close();
   });
 
+  it("applies the region filter on the aggregate paths (#325)", async () => {
+    const received: Array<{ region?: readonly number[]; cameraType?: string } | undefined> = [];
+    const app = await buildApp({
+      store: makeStore({
+        getSceneRegions: async () => [stored],
+        aggregateTrajectories: async (_projectId, opts) => {
+          received.push(opts);
+          return [];
+        },
+      }),
+      config,
+    });
+    const get = (query: string) =>
+      app.inject({
+        method: "GET",
+        url: `/api/v1/paths?${query}`,
+        headers: { "x-api-key": "valid-key" },
+      });
+
+    expect((await get("scene=lobby&region=counter&cameraMode=first-person")).statusCode).toBe(200);
+    expect((await get("region=0,0,0,2,2,2")).statusCode).toBe(200);
+    expect((await get("scene=lobby")).statusCode).toBe(200);
+    expect(received.map((opts) => opts?.region)).toEqual([
+      stored.bounds,
+      [0, 0, 0, 2, 2, 2],
+      undefined,
+    ]);
+    expect(received[0]?.cameraType).toBe("free");
+
+    // The same refusals as the other spatial endpoints, before the store is asked.
+    const unknown = await get("scene=lobby&region=nope");
+    expect(unknown.statusCode).toBe(400);
+    expect(String(unknown.json().error)).toContain("unknown region");
+    expect((await get("region=counter")).statusCode).toBe(400);
+    expect((await get("scene=lobby&region=1,2,3")).statusCode).toBe(400);
+    expect(received).toHaveLength(3);
+    await app.close();
+  });
+
   it("applies the region filter on the spatial error heatmap", async () => {
     let received: { region?: readonly number[] } | undefined;
     const app = await buildApp({

@@ -106,6 +106,7 @@ describe.skipIf(!available)("clickhouse parity (vs golden)", () => {
       "cameraPositionHeatmap",
       "sessionTrajectory",
       "aggregateTrajectories",
+      "aggregateTrajectoriesRegion",
       "clickGazeRay",
       "flowHeatmap",
       "flowHeatmapByStandpoint",

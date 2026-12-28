@@ -84,6 +84,7 @@ describe.skipIf(!available)("postgres parity (vs golden, vs duckdb)", () => {
       "cameraPositionHeatmap",
       "sessionTrajectory",
       "aggregateTrajectories",
+      "aggregateTrajectoriesRegion",
       "clickGazeRay",
       "flowHeatmap",
       "flowHeatmapByStandpoint",

@@ -1951,7 +1951,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["session", "scene", "cameraMode"],
     grainDimensions: ["session"],
-    filters: ["since", "until", "cellSize", "limit", "scene", "cameraMode", "format"],
+    filters: ["since", "until", "cellSize", "limit", "scene", "cameraMode", "region", "format"],
     row: z.object({ session_id: text, ts: int, gx: int, gz: int }),
     columns: {
       session_id: { description: "Session the point belongs to.", unit: "id", label: true },
@@ -1968,9 +1968,10 @@ export const METRIC_REGISTRY = {
       "binning already removes sub-cell jitter, so repeated cells mean standing still.",
     caveats: [
       CAMERA_SAMPLED,
-      CELL_SIZE_SENSITIVE,
+      "The result shape depends on `cellSize`, which defaults to 1 world unit here: it is not derived from the scene bounds or the `region` box, so pass a smaller one for a small box.",
       "No single-session filter by design — this is the crowd view; use `session_trajectory` for one visitor.",
       "The row cap truncates *points*, not sessions, so a busy range can return partial paths.",
+      "`region` clips paths to the box: samples outside it are dropped, on height as well as X/Z. A visitor who leaves and comes back keeps both visits under one `session_id`, so a jump in `ts` can mean time spent outside the box, not a straight walk between the two cells.",
     ],
     sourceChannels: ["camera_sample"],
     related: ["session_trajectory", "position_heatmap", "backtrack_ratio"],

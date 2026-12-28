@@ -76,6 +76,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "cameraPositionHeatmap",
       "sessionTrajectory",
       "aggregateTrajectories",
+      "aggregateTrajectoriesRegion",
       "clickGazeRay",
       "flowHeatmap",
       "flowHeatmapByStandpoint",

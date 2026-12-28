@@ -50,6 +50,7 @@ describe("duckdb parity (vs golden)", () => {
       "cameraPositionHeatmap",
       "sessionTrajectory",
       "aggregateTrajectories",
+      "aggregateTrajectoriesRegion",
       "clickGazeRay",
       "flowHeatmap",
       "flowHeatmapByStandpoint",
