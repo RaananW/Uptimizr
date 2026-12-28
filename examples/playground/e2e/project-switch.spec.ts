@@ -240,6 +240,33 @@ test("the scene filter and the scene list go with the project", async ({ page })
   await expect(sceneFilter(page).locator("option")).toHaveText(["All scenes"]);
 });
 
+test("Load works while the page is refetching on its own", async ({ page }) => {
+  await openProjectA(page);
+  await expect(page.getByText("Up to date")).toBeVisible();
+
+  // A filter change makes the page refetch, and the answer takes a while.
+  const scenes = await hold(page, /\/api\/v1\/scenes\?/, usesKey(API_KEY));
+  await page.getByRole("button", { name: "Last 7 days" }).click();
+  await scenes.arrived;
+  await expect(page.getByText("Refreshing…")).toBeVisible();
+
+  // Load the next key with a plain mouse click, which doesn't wait for the button.
+  await page.getByPlaceholder("utk_…").fill("utk_no_such_key");
+  const button = (await page.locator("form button[type=submit]").boundingBox())!;
+  await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+  await expect(page.getByText(/^401/)).toBeVisible();
+
+  // The refetch of the project before answers late, and changes nothing.
+  const answered = page.waitForResponse(
+    (r) => r.url().includes("/api/v1/scenes?") && r.request().headers()["x-api-key"] === API_KEY,
+  );
+  scenes.release();
+  await answered;
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText(/^401/)).toBeVisible();
+  await expect(sceneFilter(page).locator("option")).toHaveText(["All scenes"]);
+});
+
 test("live visitors and pinned panels go with the project", async ({ page }) => {
   await send(newSession(), "session_start");
   await page.route(/\/api\/v1\/panels(\?|$)/, async (route) => {

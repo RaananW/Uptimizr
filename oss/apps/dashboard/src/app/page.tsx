@@ -752,12 +752,13 @@ export default function Page() {
             placeholder="utk_…"
           />
         </label>
+        {/* Never disabled: the page also refetches on its own, and a click on Load during
+            one of those refetches must not get lost. The filter bar shows the progress. */}
         <button
           type="submit"
-          disabled={status === "loading"}
-          className="rounded-md bg-amber px-4 py-2 text-sm font-medium text-ink transition hover:bg-ember disabled:opacity-50"
+          className="rounded-md bg-amber px-4 py-2 text-sm font-medium text-ink transition hover:bg-ember"
         >
-          {status === "loading" ? "Loading…" : "Load"}
+          Load
         </button>
       </form>
 
