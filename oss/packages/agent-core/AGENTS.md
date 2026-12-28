@@ -248,7 +248,9 @@ role and the output format legitimately differ.
 - Tool definitions are pure (`buildRequest`) and must stay unit-testable without a live collector.
 - The 20 tool names (and argument schemas) that shipped before the registry are a public contract:
   `src/__tests__/shippedToolCompat.test.ts` pins them against a frozen fixture. Widening a tool with
-  a new **optional** argument is fine; renaming one or making an argument required is not.
+  a new **optional** argument is fine, and so is raising an argument's maximum to what its route
+  accepts; both are listed in that test. Renaming an argument, making one required or lowering a
+  maximum is not.
 - Keep provider adapters thin and out of this package: implement `LlmProvider` in the consumer.
 - `ProviderResponse.usage` is **optional on every field**: a provider may report neither, one or
   both token counts, and a local backend reports nothing. Treat a missing number as "not reported",
