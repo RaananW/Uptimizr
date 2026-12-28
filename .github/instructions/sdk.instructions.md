@@ -19,8 +19,9 @@ small, dependency-light, and side-effect-free on import.
 
 ## `@uptimizr/sdk-core`
 
-- Owns session lifecycle, an in-memory **batching queue**, and a transport built on
-  `navigator.sendBeacon` (with a `fetch` keepalive fallback) plus retry/backoff.
+- Owns session lifecycle, an in-memory **batching queue**, and a transport that uses
+  `fetch` with retry/backoff while the page is open and only `navigator.sendBeacon` on page exit
+  (ADR 0064).
 - Configuration: `projectId`, collector `endpoint`, sampling rates, and flush thresholds.
 - Flush on batch-size, on an interval, and on `visibilitychange`/`pagehide`.
 - Framework-agnostic: no Babylon or DOM-3D specifics here.

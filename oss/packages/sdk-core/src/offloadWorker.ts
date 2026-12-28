@@ -1,7 +1,8 @@
 import type { AnyEvent, CollectRequest } from "@uptimizr/schema";
 
 import { createAggregator, type Aggregator } from "./aggregation/aggregator.js";
-import { isCollectResponseHandled } from "./collectResponse.js";
+import { partBatchId } from "./batchId.js";
+import { postCollect } from "./collectPost.js";
 import type { EventInput } from "./types.js";
 import { utf8Length } from "./utf8.js";
 import type {
@@ -49,6 +50,12 @@ const scope = self as unknown as WorkerScope;
  */
 const MAX_BODY_BYTES = 900_000;
 
+/**
+ * Bytes reserved for a part's envelope. A constant, not its measured size, so that what
+ * is left of a batch is cut in the same places next time and its parts keep their IDs.
+ */
+const PART_ENVELOPE_BYTES = 1000;
+
 /** Resolved collector URL, set by the `init` message before any batch arrives. */
 let collectUrl = "";
 
@@ -88,6 +95,7 @@ scope.addEventListener("message", (event) => {
         const out: WorkerEventsMessage = {
           type: "events",
           capturedAt: message.capturedAt,
+          scene: message.scene,
           events: eventBuffer,
         };
         eventBuffer = [];
@@ -128,18 +136,18 @@ async function dispatch(id: number, batch: CollectRequest): Promise<void> {
       const bytes = utf8Length(body);
       if (bytes <= MAX_BODY_BYTES) {
         announce(batch.events.length);
-        if (await post(body, bytes)) handled = batch.events.length;
+        if (await postCollect(collectUrl, body, scope.fetch).handled) handled = batch.events.length;
       } else {
         for (const events of splitEvents(batch)) {
-          const part = JSON.stringify({ ...batch, events });
+          const part = JSON.stringify({ ...batch, events, ...partMeta(batch, handled, events) });
           announce(events.length);
-          if (!(await post(part, utf8Length(part)))) break;
+          if (!(await postCollect(collectUrl, part, scope.fetch).handled)) break;
           handled += events.length;
         }
       }
     }
   } catch {
-    // Network or serialization failure: everything from `handled` on is retried.
+    // Serialization failure: everything from `handled` on is retried.
   }
   const result: WorkerResultMessage = {
     type: "result",
@@ -150,18 +158,16 @@ async function dispatch(id: number, batch: CollectRequest): Promise<void> {
   scope.postMessage(result);
 }
 
-/** POST one serialized body; `false` when it must be retried. */
-async function post(body: string, bytes: number): Promise<boolean> {
-  const res = await scope.fetch(collectUrl, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body,
-    // `keepalive` has a ~64 KB browser cap; only request it under the limit.
-    keepalive: bytes < 64_000,
-  });
-  // Same rule as the main-thread transport: 2xx and definitive 4xx are
-  // handled (a rejected batch must not re-queue), 5xx/408/429 retry.
-  return isCollectResponseHandled(res);
+/** A part is a batch to the collector, so it carries an ID of its own (ADR 0064). */
+function partMeta(
+  { meta }: CollectRequest,
+  offset: number,
+  events: AnyEvent[],
+): Pick<CollectRequest, "meta"> {
+  const id = meta?.batchId;
+  return typeof id === "string"
+    ? { meta: { ...meta, batchId: partBatchId(id, offset, events.length) } }
+    : {};
 }
 
 /**
@@ -170,17 +176,16 @@ async function post(body: string, bytes: number): Promise<boolean> {
  * it cannot take its neighbours down with it.
  */
 function splitEvents(batch: CollectRequest): AnyEvent[][] {
-  const envelope = utf8Length(JSON.stringify({ ...batch, events: [] }));
   const runs: AnyEvent[][] = [];
   let run: AnyEvent[] = [];
-  let bytes = envelope;
+  let bytes = PART_ENVELOPE_BYTES;
   for (const event of batch.events) {
     // +1 for the comma that separates it from its neighbour in the array.
     const size = utf8Length(JSON.stringify(event)) + 1;
     if (run.length > 0 && bytes + size > MAX_BODY_BYTES) {
       runs.push(run);
       run = [];
-      bytes = envelope;
+      bytes = PART_ENVELOPE_BYTES;
     }
     run.push(event);
     bytes += size;

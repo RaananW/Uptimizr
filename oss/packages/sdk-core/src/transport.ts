@@ -1,20 +1,23 @@
 import type { CollectRequest } from "@uptimizr/schema";
 import type { Transport, TransportSendOptions } from "./types.js";
-import { isCollectResponseHandled } from "./collectResponse.js";
+import { postCollect } from "./collectPost.js";
 
 /**
- * Default browser transport.
+ * Default browser transport (ADR 0064).
  *
- * Prefers `navigator.sendBeacon` so in-flight batches survive page unload, and
- * falls back to `fetch` with `keepalive` (and finally a plain `fetch`) in
- * environments where beacon is unavailable (including Node for tests).
+ * While the page is open a batch goes out with `fetch`, because only a response says
+ * whether the collector took it: 5xx, 408, 429, a network error and a request that
+ * takes too long are retried by the client. `keepalive` lets a request in flight
+ * outlive the page. One that cannot is handed to `navigator.sendBeacon` when the page
+ * is hidden or closed.
  *
- * `sendBeacon` returns `false` when the browser will not queue the body, usually
- * because the keepalive quota (64 KiB in Chromium, shared by the beacons in
- * flight) is used up. In steady state the batch then goes out with a plain
- * `fetch`, which has no quota and is settled by its response status (#418). The
- * page-exit flush stays beacon-only: a plain request may not outlive the page, so
- * a refused batch is reported as failed and re-queued (ADR 0006).
+ * The page-exit flush uses only `sendBeacon`, which the browser finishes after the page
+ * is gone. When it refuses a body, usually because its quota (64 KiB in Chromium,
+ * shared with the `keepalive` requests in flight) is used up, the batch is reported as
+ * failed and re-queued.
+ *
+ * Where there is no `sendBeacon` (Node, some embedded web views) `fetch` does both, and
+ * where there is no `fetch`, `sendBeacon` does.
  */
 export function createBeaconTransport(endpoint: string): Transport {
   const url = endpoint.replace(/\/$/, "") + "/api/v1/collect";
@@ -22,37 +25,54 @@ export function createBeaconTransport(endpoint: string): Transport {
   return {
     async send(batch: CollectRequest, options?: TransportSendOptions): Promise<boolean> {
       const payload = JSON.stringify(batch);
-
-      const nav = (globalThis as { navigator?: Navigator }).navigator;
-      if (nav && typeof nav.sendBeacon === "function") {
-        const blob = new Blob([payload], { type: "application/json" });
-        if (nav.sendBeacon(url, blob)) return true;
-        if (options?.unload) return false;
-        // Refused in steady state: send it with a plain fetch instead.
-        return post(url, payload, false);
+      const canFetch = typeof (globalThis as { fetch?: unknown }).fetch === "function";
+      if (hasBeacon() ? options?.unload || !canFetch : !canFetch) {
+        return sendBeacon(url, payload);
       }
-
-      return post(url, payload, payload.length < 64_000);
+      return postWhilePageLives(url, payload);
     },
   };
 }
 
-/** POST a serialized batch and classify the outcome; `false` when it must be retried. */
-async function post(url: string, payload: string, keepalive: boolean): Promise<boolean> {
-  const fetchFn = (globalThis as { fetch?: typeof fetch }).fetch;
-  if (typeof fetchFn !== "function") {
-    return false;
-  }
+function hasBeacon(): boolean {
+  const nav = (globalThis as { navigator?: Navigator }).navigator;
+  return typeof nav?.sendBeacon === "function";
+}
+
+/** Whether the browser queued `payload` as a beacon. */
+function sendBeacon(url: string, payload: string): boolean {
+  return (
+    hasBeacon() && navigator.sendBeacon(url, new Blob([payload], { type: "application/json" }))
+  );
+}
+
+/**
+ * POST a batch. If the page goes away before the answer, leave the request to the browser,
+ * or give the batch to a beacon when the request would go with the page: in a browser
+ * without `keepalive`, or when its quota was used up. The collector may have the batch
+ * already and then stores it twice; both carry the same batch ID. A body no beacon can
+ * carry stays with the request.
+ */
+async function postWhilePageLives(url: string, payload: string): Promise<boolean> {
+  const post = postCollect(url, payload, fetch);
+  let handedOver = false;
+  const onExit = (event: Event): void => {
+    if (event.type === "visibilitychange" && document.visibilityState !== "hidden") return;
+    if (handedOver) return;
+    if (post.outlivesPage()) {
+      if (event.type === "pagehide") post.leaveToBrowser();
+      return;
+    }
+    handedOver = sendBeacon(url, payload);
+    if (handedOver) post.abort();
+  };
+  const page = typeof document === "undefined" ? undefined : document;
+  page?.addEventListener("visibilitychange", onExit);
+  if (page) addEventListener("pagehide", onExit);
   try {
-    const res = await fetchFn(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: payload,
-      keepalive,
-    });
-    // 2xx and definitive 4xx are handled; 5xx, 408 and 429 are retryable.
-    return isCollectResponseHandled(res);
-  } catch {
-    return false;
+    return (await post.handled) || handedOver;
+  } finally {
+    page?.removeEventListener("visibilitychange", onExit);
+    if (page) removeEventListener("pagehide", onExit);
   }
 }

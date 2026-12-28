@@ -241,13 +241,14 @@ export async function loseAndRestoreContext(page: Page): Promise<boolean> {
 export async function readSessionEvents(
   request: APIRequestContext,
   sessionId: string,
+  apiKey: string = API_KEY,
 ): Promise<CapturedEvent[]> {
   // The collector enforces a per-client read rate limit; under a busy serial run
   // (dashboard query waves + sibling specs) a burst can 429 transiently. Honour the
   // limiter's retry window and back off rather than failing the round trip outright.
   for (let attempt = 0; ; attempt++) {
     const res = await request.get(`${COLLECTOR_URL}/api/v1/sessions/${sessionId}/events`, {
-      headers: { "x-api-key": API_KEY },
+      headers: { "x-api-key": apiKey },
     });
     if (res.status() === 429 && attempt < 5) {
       const retryAfter = Number(res.headers()["retry-after"]);

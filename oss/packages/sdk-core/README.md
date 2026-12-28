@@ -87,7 +87,7 @@ It calls your `close(start, end, durationMs)` once a burst has paused for `WHEEL
 | `batchSize`                  | 20            | Flush when this many events are queued (once a second).   |
 | `flushIntervalMs`            | 5000          | Periodic flush; `0` disables the timer.                   |
 | `maxQueueSize`               | 1000          | Cap on retained events; samples are dropped first.        |
-| `transport`                  | beacon/fetch  | Swap in a custom `Transport`.                             |
+| `transport`                  | fetch/beacon  | Swap in a custom `Transport`.                             |
 | `offload`                    | `"main"`      | `"worker"` runs serialization + dispatch in a Web Worker. |
 | `createWorker`               | —             | Custom worker factory for `offload: "worker"`.            |
 | `beforeSend`                 | —             | Inspect / modify / drop each event (filtering, privacy).  |
@@ -101,26 +101,38 @@ It calls your `close(start, end, durationMs)` once a burst has paused for `WHEEL
 
 ## Transport
 
-The default transport prefers `navigator.sendBeacon` (so batches survive page unload) and falls
-back to `fetch` with `keepalive`. When `sendBeacon` refuses a steady-state batch (the keepalive quota
-is used up by beacons in flight, or one event is bigger than it), the batch goes out with a plain
-`fetch` and is settled by its response status. The page-exit flush stays beacon-only, and a batch
-the browser refuses there is re-queued. `send(batch, options)` receives `options.unload === true` on
-the page-exit flush. A custom transport resolves `true` when the batch needs no
-further attempt — delivered **or definitively rejected** (a 4xx other than 408/429; re-sending an
-invalid payload can never succeed and would block later flushes) — and `false` only for transient
-failures (network error, 5xx, 408, 429), which the client re-queues. Provide your own via the `transport` option to integrate a
-different delivery mechanism.
+While the page is open, the default transport sends each batch with `fetch` and settles it by the
+response. A network error, a 5xx, 408 or 429, or no answer within 45 seconds means the batch is sent
+again, so a short outage of the collector loses nothing that fits in the queue while the page stays open. Requests ask for
+`keepalive`, so one in flight outlives the page. If the browser refuses that, because its quota is used up
+or one event is bigger than it, the batch goes out without `keepalive`; when the page is then hidden or
+closed before the answer, it is handed to `navigator.sendBeacon`.
+
+The page-exit flush (`visibilitychange` → hidden, `pagehide`, `stop()`) uses only `sendBeacon`, once. A
+batch the browser refuses there is re-queued.
+
+**A batch can arrive twice**, when the collector stored it but its answer was lost or came too late. The
+collector doesn't filter repeats. Every request carries `meta.batchId`, a random ID that is the same for
+each attempt of the same events and different for any other set of events, so a server of your own can
+recognise them. It is not a visitor or device ID: each batch gets a new one, kept in memory only.
+
+You can provide your own delivery with the `transport` option. `send(batch, options)` receives
+`options.unload === true` on the page-exit flush, and `batch.meta.batchId` to pass on. It resolves `true`
+when the batch needs no further attempt — delivered **or definitively rejected** (a 4xx other than
+408/429; re-sending an invalid payload can never succeed and would block later flushes) — and `false`
+only for transient failures (network error, 5xx, 408, 429), which the client re-queues. Batches go one at
+a time, so give a request that never settles a time limit.
 
 A flush sends the queue as batches of at most 1,000 events (`LIMITS.maxBatchEvents`) and about
-60 KB of JSON, one at a time and in order, so each fits under the browser's `sendBeacon` quota
-(64 KiB in Chromium). With `offload: "worker"` the worker posts with `fetch`, so a request can hold
+60 KB of JSON, one at a time and in order, so each fits under the browser's quota for `sendBeacon` and
+`keepalive` (64 KiB in Chromium). With `offload: "worker"` a request can hold
 up to about 900 KB of JSON, which stays under the collector's default 1 MiB body limit; the worker
 splits a larger batch itself and posts the parts in order. If a part fails, only that part and what
 follows it are retried. A custom transport receives the same bounded batches. Only one flush runs at a time; a
 `flush()` call made while one is running joins it. When a batch fails, it and everything after it
 stay queued in order, and the client retries after 1 s, doubling up to 60 s, instead of on every
-new event. The batch-size and interval triggers wait the backoff out; an explicit `flush()` still
+new event. Each wait is shortened by a random part of up to half, so that browsers that failed together
+don't all come back together. The batch goes out again as it was, before anything queued later. The batch-size and interval triggers wait the backoff out; an explicit `flush()` still
 tries at once, and the page-exit flush (`visibilitychange` → hidden, `pagehide`, `stop()`) ignores
 the backoff and hands every batch to `sendBeacon` straight away.
 
@@ -187,10 +199,10 @@ This is fully optional and safe by default:
   an open hover, are lost if its worker has not answered by then. You can call `start()` at any time
   after `stop()`, without awaiting it. It opens new workers.
 - **The final flush on page unload always runs on the main thread**, where `navigator.sendBeacon`
-  is reliable — so no events are lost when the tab closes.
-- **Same retry rule as the default transport.** The worker treats a 2xx or a definitive 4xx
-  (other than 408/429) as done and re-queues only network errors, 5xx, 408 and 429, so a rejected
-  batch never blocks later flushes.
+  is reliable. A batch the worker is sending at that moment ends with the page, and may not arrive.
+- **Same delivery rules as the default transport.** The worker treats a 2xx or a definitive 4xx
+  (other than 408/429) as done and re-queues only network errors, 5xx, 408, 429 and requests over the
+  time limit, so a rejected batch never blocks later flushes. Its requests carry batch IDs too.
 - **A custom `transport` takes precedence**: supplying one keeps delivery on the main thread
   (the worker cannot run your transport closure).
 

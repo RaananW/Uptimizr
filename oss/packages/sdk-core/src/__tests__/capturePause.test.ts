@@ -725,6 +725,7 @@ describe("delivery while paused", () => {
   });
 
   it("does not cut a running backoff short", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(1); // no jitter: the full second
     const r = recorder();
     r.state.ok = false;
     const client = makeClient(r.transport);

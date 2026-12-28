@@ -52,6 +52,8 @@ export interface WorkerSnapshotMessage {
   type: "snapshot";
   /** Capture timestamp (epoch ms) stamped on the page; carried onto emitted events. */
   capturedAt: number;
+  /** The scene it was captured in; carried onto the emitted events like `capturedAt`. */
+  scene?: string;
   /** The plain-number snapshot to ingest. */
   snapshot: Snapshot;
 }
@@ -107,6 +109,8 @@ export interface WorkerEventsMessage {
   type: "events";
   /** The `capturedAt` of the snapshot that produced these events (for `ts`). */
   capturedAt: number;
+  /** The `scene` of that snapshot. Missing from a worker file of an older version. */
+  scene?: string;
   /** Finalized, envelope-less events to emit on the page. */
   events: EventInput[];
 }

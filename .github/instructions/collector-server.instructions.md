@@ -27,7 +27,7 @@ The public-facing ingestion + query API. Treat all client input as untrusted.
   from them at query time. With the flag off, raw streams cannot be read through the API but remain
   in the store, readable by anyone with access to the database file or server. No automatic event
   deletion exists.
-- **Ingest is unauthenticated by design.** The SDK ships events with `navigator.sendBeacon`,
+- **Ingest is unauthenticated by design.** On page exit the SDK uses `navigator.sendBeacon`,
   which cannot attach secret headers, so the public `projectId` is the only credential (like a
   GA measurement ID). Compensate at the boundary: a batch must share one `projectId` (reject
   mixed batches `400`), the project must exist (`store.projectExists` → `401` otherwise), apply a
