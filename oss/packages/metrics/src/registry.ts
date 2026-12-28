@@ -399,7 +399,8 @@ export const FILTER_TARGETS: Readonly<Record<FilterId, FilterTarget>> = {
   limit: {
     option: "BuilderOptions",
     field: "limit",
-    description: "Maximum rows returned; the registry `limits.maxRows` is the hard cap.",
+    description:
+      "Maximum rows returned. A metric's own endpoint and tool accept up to `limits.maxLimit` where the registry declares one, else up to `limits.maxRows`. The `query` tool and endpoint never use `limits.maxLimit`: they refuse more than `limits.maxRows`, and more than their own maximum.",
   },
   cellSize: {
     option: "BuilderOptions",
@@ -800,6 +801,23 @@ export interface MetricComparison {
  */
 export type MetricDerivation = "insight";
 
+/** How much of one metric a caller can ask for, and how much a digest shows. */
+export interface MetricLimits {
+  /** The most rows a result can hold. No consumer can ask for an unbounded payload. */
+  maxRows: number;
+  /** Rows a `format=summary` digest shows. */
+  maxSummaryRows: number;
+  /**
+   * The largest `limit` the metric's own endpoint and tool accept, where that is
+   * not `maxRows`. Read it through `maxLimit()`. Two kinds of metric declare it:
+   * one whose result has a fixed size, so its route takes the shared `limit` and
+   * ignores it, and `insight_movers`, whose `limit` counts rows per group.
+   *
+   * The query DSL doesn't use it: `validateQuery()` holds a query to `maxRows`.
+   */
+  maxLimit?: number;
+}
+
 /**
  * Everything a consumer needs to call a metric, read its result and judge how
  * far to trust it.
@@ -874,7 +892,7 @@ export interface MetricDefinition {
   /** Per-column semantics, keyed by column name. */
   columns: Readonly<Record<string, ColumnSemantics>>;
   /** Registry-declared caps, so no consumer can ask for an unbounded payload. */
-  limits: { maxRows: number; maxSummaryRows: number };
+  limits: MetricLimits;
   /** How to read the result. */
   interpretation: string;
   /** Small-sample, capture-gating and sampling-rate warnings. */
@@ -1839,7 +1857,7 @@ export const METRIC_REGISTRY = {
         measure: true,
       },
     },
-    limits: { maxRows: 4, maxSummaryRows: 4 },
+    limits: { maxRows: 4, maxSummaryRows: 4, maxLimit: 1000 },
     interpretation:
       "Coverage is the fraction of the `bins × bins` direction grid a session visited, so it is " +
       "relative to `bins`: a coarser grid makes every session look more thorough. Keep `bins` fixed " +
@@ -2613,7 +2631,7 @@ export const METRIC_REGISTRY = {
         rateOf: "total_clicks",
       },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "The rate is `dead_clicks / total_clicks`. Some background clicking is normal in an orbit " +
       "scene (people click empty space to deselect); the signal is a *change* in the rate or an " +
@@ -3111,7 +3129,7 @@ export const METRIC_REGISTRY = {
       min_fps: { description: "Worst single sample.", unit: "fps" },
       p50_fps: { description: "Median FPS across samples.", unit: "fps" },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "Samples are pooled, so a long or high-refresh session dominates. For a headline that treats " +
       "each visitor equally, use `perf_distribution`; for the resolution behind the number, " +
@@ -3169,7 +3187,7 @@ export const METRIC_REGISTRY = {
       },
       scale_samples: { description: "Samples that reported a render scale at all.", unit: "count" },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "The downscaled share is `downscaled_samples / scale_samples` — it is deliberately left to " +
       "the caller so it stays integer-exact across engines. A high share next to a good FPS means " +
@@ -3216,7 +3234,7 @@ export const METRIC_REGISTRY = {
       },
       p95_fps: { description: "Median across sessions of each session's p95 FPS.", unit: "fps" },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "`p05_fps` is the 'bad moments' number and the one users feel; `p50_fps` is the typical " +
       "experience. A wide p05→p95 spread means inconsistent frame pacing, which reads worse than a " +
@@ -3260,7 +3278,7 @@ export const METRIC_REGISTRY = {
         measure: true,
       },
     },
-    limits: { maxRows: 100, maxSummaryRows: 8 },
+    limits: { maxRows: 100, maxSummaryRows: 8, maxLimit: 1000 },
     interpretation:
       "A bimodal shape is the classic desktop-vs-mobile split — confirm it with `perf_by_device` " +
       "rather than treating the average as representative of either group.",
@@ -3301,7 +3319,7 @@ export const METRIC_REGISTRY = {
         unit: "ms",
       },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "16.7 ms is the 60 Hz budget and 11.1 ms the 90 Hz XR budget. `p95_ms` is what makes a scene " +
       "feel janky even when `p50_ms` looks fine.",
@@ -3351,7 +3369,7 @@ export const METRIC_REGISTRY = {
         unit: "ratio",
       },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "A `median_rate` near zero with a high `worst_decile_rate` is the signature of a device-class " +
       "problem: most visitors are fine, a tenth are not. Follow it into `perf_by_device`.",
@@ -3416,7 +3434,7 @@ export const METRIC_REGISTRY = {
         unit: "sessions",
       },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "This is correlation, not causation — a session that ends after a dip may have ended anyway. " +
       "Compare the churn rate against a period with fewer dips before acting.",
@@ -3700,7 +3718,7 @@ export const METRIC_REGISTRY = {
       avg_geometry_bytes: { description: "Mean resident geometry memory.", unit: "bytes" },
       max_geometry_bytes: { description: "Peak resident geometry memory.", unit: "bytes" },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "Peaks matter more than averages here: a device runs out of memory at the peak. Read it " +
       "against the device caps in `session_meta`, not against an absolute budget.",
@@ -3756,7 +3774,7 @@ export const METRIC_REGISTRY = {
       },
       p95_triangles: { description: "Median session's peak submitted triangles.", unit: "count" },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "The distribution-honest companion to `resource_summary`: a single heavy session no longer " +
       "sets the headline footprint.",
@@ -3795,7 +3813,7 @@ export const METRIC_REGISTRY = {
       compile_stalls: { description: "`compile_stall` events in scope.", unit: "count" },
       incidents: { description: "Sum of both.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1, maxSummaryRows: 1 },
+    limits: { maxRows: 1, maxSummaryRows: 1, maxLimit: 1000 },
     interpretation:
       "An empty range reports `0`, never null. Normalise by session count (`list_sessions`) before " +
       "comparing periods — raw incident counts track traffic.",
@@ -4839,7 +4857,7 @@ export const METRIC_REGISTRY = {
           "metric — that `aboveMinSample` was decided on.",
       },
     },
-    limits: { maxRows: 150, maxSummaryRows: 10 },
+    limits: { maxRows: 150, maxSummaryRows: 10, maxLimit: 50 },
     interpretation:
       "Read the rows in order: risers first, then fallers, then the ones that did not move. |z| is " +
       "'how many typical swings': under ~2 the move is inside this metric's ordinary noise, over " +

@@ -11,7 +11,8 @@
  * The generated catalog is asserted to be a *superset*: same names, every
  * shipped parameter present and identical, the same required parameters, and
  * any parameter the generator adds must be optional (an old caller that omits it
- * is still valid). The widening is pinned below so it stays reviewable.
+ * is still valid). The widening is pinned below so it stays reviewable, and so is
+ * the one shipped argument whose maximum has been raised since.
  */
 
 import { describe, expect, it } from "vitest";
@@ -77,6 +78,17 @@ const EXPECTED_ADDED_PARAMS: Readonly<Record<string, readonly string[]>> = {
   xr_sources: ["bins", "format"],
   xr_abandonment: ["bins", "format"],
   xr_locomotion: ["bins", "format"],
+};
+
+/**
+ * Shipped tools whose `limit` maximum is now higher than the 1,000 every
+ * hand-written tool stated. The route always accepted more; the generated schema
+ * says so since it reads each route's maximum from the registry. A call that was
+ * valid still is. A maximum may never go **down** here. The description keeps the
+ * shipped sentence and adds how to keep a large answer small.
+ */
+const RAISED_LIMITS: Readonly<Record<string, number>> = {
+  aggregate_paths: 50_000,
 };
 
 describe("shipped tool compatibility", () => {
@@ -145,7 +157,19 @@ describe("shipped tool compatibility", () => {
       it("is generated with an identical definition for every shipped parameter", () => {
         expect(actual).toBeDefined();
         for (const [param, schema] of Object.entries(expected.properties ?? {})) {
-          expect(actual?.properties?.[param], `${name}.${param}`).toEqual(schema);
+          const raised = param === "limit" ? RAISED_LIMITS[name] : undefined;
+          if (raised == null) {
+            expect(actual?.properties?.[param], `${name}.${param}`).toEqual(schema);
+            continue;
+          }
+          const shipped = schema as { maximum: number; description: string };
+          expect(raised).toBeGreaterThan(shipped.maximum);
+          const { description, ...bounds } = actual?.properties?.[param] as typeof shipped;
+          expect({ ...bounds, description: shipped.description }, `${name}.${param}`).toEqual({
+            ...shipped,
+            maximum: raised,
+          });
+          expect(description.startsWith(`${shipped.description} `)).toBe(true);
         }
       });
 

@@ -260,6 +260,9 @@ function nullRow(metric: MetricDefinition): Record<string, unknown> {
 
 /** What the collector answers with for `format=table`. */
 function tableEnvelope(metric: MetricDefinition, rows: readonly unknown[]): unknown {
+  // Not `metric.limits` itself: the collector sends these two and keeps `maxLimit`,
+  // which bounds a request rather than describing an answer.
+  const { maxRows, maxSummaryRows } = metric.limits;
   return {
     meta: {
       metric: metric.id,
@@ -268,7 +271,7 @@ function tableEnvelope(metric: MetricDefinition, rows: readonly unknown[]): unkn
       sampleSize: { sessions: null, events: 3 },
       rows: rows.length,
       truncated: false,
-      limits: metric.limits,
+      limits: { maxRows, maxSummaryRows },
     },
     rows,
   };
