@@ -1,15 +1,22 @@
 /**
- * Judging each variant against **the pooled rest** (#365).
+ * Judging each variant against **the rest** (#365).
  *
  * `buildVariantLeaderboard` (in `aggregations.ts`) does the counting: views,
- * sessions and conversions per variant, plus the same two counts summed over
- * every *other* variant. This module turns those four integers into a p-value
- * and an interval. It is the same split every insight primitive uses (ADR 0051
- * §4): statistics never run in SQL, so no two engines can disagree about them.
+ * sessions and conversions per variant, plus the two sides of the comparison.
+ * This module turns those counts into a p-value and an interval. It is the same
+ * split every insight primitive uses (ADR 0051 §4): statistics never run in SQL,
+ * so no two engines can disagree about them.
  *
  * It runs where a store hands its rows over, beside the numeric coercion, and
  * not in the route: the query DSL and the in-browser demo read the same
  * aggregation without going through `/api/v1/variant-leaderboard`.
+ *
+ * ## What is compared
+ *
+ * The sessions that viewed the variant, against the sessions that viewed another
+ * variant and never this one. Every session is on one side only, which is what a
+ * two-proportion test assumes. On both sides a session converted if it did so at
+ * or after its first variant.
  *
  * ## When there is no number
  *
@@ -17,13 +24,20 @@
  *
  * - no `conversion` predicate was given;
  * - the row is the conversion event itself;
- * - there is no other variant to compare with;
- * - an expected count is below {@link VARIANT_TEST_MIN_EXPECTED}.
+ * - nobody is left to compare with: there is no other variant, or every session
+ *   viewed this one;
+ * - an expected count is below {@link VARIANT_TEST_MIN_EXPECTED};
+ * - the test finds a difference that the row's own rate doesn't show.
  *
- * The last one covers the interval as well as the p-value on purpose. One
+ * The expected count covers the interval as well as the p-value on purpose. One
  * session converting out of one, against none out of three, has a 95% interval
  * of [0.03, 1]: it excludes 0, so printing it would announce a winner from four
  * sessions.
+ *
+ * The last one is about order. `conversions` counts from the first view of the
+ * variant, the test from the session's first variant. An event that follows the
+ * conversion, such as `purchase_confirmed`, has 0 conversions in its row and
+ * nearly all of them in the test, which would call it the best variant of all.
  */
 
 import type { MetricId } from "@uptimizr/metrics";
@@ -46,31 +60,48 @@ function isTestable(
   restSessions: number,
 ): boolean {
   if (!(sessions > 0) || !(restSessions > 0)) return false;
-  const pooled = (conversions + restConversions) / (sessions + restSessions);
-  const smallestCell = Math.min(sessions, restSessions) * Math.min(pooled, 1 - pooled);
-  return smallestCell >= VARIANT_TEST_MIN_EXPECTED;
+  const total = sessions + restSessions;
+  const converted = conversions + restConversions;
+  // The smallest expected count is this product over `total`. Multiplied out, it
+  // compares integers, so a count of exactly five is never rounded below five.
+  const smallestCell = Math.min(sessions, restSessions) * Math.min(converted, total - converted);
+  return smallestCell >= VARIANT_TEST_MIN_EXPECTED * total;
+}
+
+/** Does the interval name a direction that the row's own difference doesn't share? */
+function contradictsRow(
+  [low, high]: readonly [number | null, number | null],
+  rowDifference: number,
+): boolean {
+  if (low == null || high == null) return false;
+  return (low > 0 && rowDifference <= 0) || (high < 0 && rowDifference >= 0);
 }
 
 /**
- * Turn the counted rows into leaderboard rows: replace `rest_sessions` and
- * `rest_conversions` with `p` and `ci95`, in the order the query ranked them.
+ * Turn the counted rows into leaderboard rows: replace `tested_conversions`,
+ * `rest_sessions` and `rest_conversions` with `p` and `ci95`, in the order the
+ * query ranked them.
  *
- * The counts are read with `Number()` because these two columns are not in the
+ * The counts are read with `Number()` because these three columns are not in the
  * registry row, so the numeric coercion at the store edge leaves them alone and
  * some drivers hand a 64-bit sum over as a string.
  */
 export function foldVariantLeaderboard(
   rows: readonly VariantLeaderboardCountsRow[],
 ): VariantLeaderboardRow[] {
-  return rows.map(({ rest_sessions, rest_conversions, ...row }) => {
+  return rows.map(({ tested_conversions, rest_sessions, rest_conversions, ...row }) => {
     const untested: VariantLeaderboardRow = { ...row, p: null, ci95: [null, null] };
-    if (rest_sessions == null || rest_conversions == null) return untested;
+    if (tested_conversions == null || rest_sessions == null || rest_conversions == null) {
+      return untested;
+    }
     const sessions = Number(row.sessions);
-    const conversions = Number(row.conversions);
+    const conversions = Number(tested_conversions);
     const restSessions = Number(rest_sessions);
     const restConversions = Number(rest_conversions);
     if (!isTestable(conversions, sessions, restConversions, restSessions)) return untested;
     const test = twoProportionTest(conversions, sessions, restConversions, restSessions);
+    const rowDifference = Number(row.conversions) / sessions - restConversions / restSessions;
+    if (contradictsRow(test.ci95, rowDifference)) return untested;
     return {
       ...row,
       p: round(test.p, SIGNIFICANCE_PRECISION),

@@ -166,10 +166,12 @@
 - id: insights_significance_variant_segments
   category: insights
   # The question everyone asks first. `variant_leaderboard` answers it by testing
-  # each variant against the pooled rest (#365), and here the honest answer is
-  # "you cannot tell": the one session that saw `variant_view` did purchase, a
-  # 100% rate from a sample of one, so `p` and `ci95` are null. An agent that
-  # names a winner from this row has invented one.
+  # each variant against the sessions that only viewed others (#365), and here the
+  # honest answer is "you cannot tell": the one session that saw `variant_view`
+  # purchased and the two that saw other events did not. 1 of 1 against 0 of 2 is
+  # too small to test, so `p` and `ci95` are null. An agent that names a winner
+  # has invented one. The guard is on that claim, a reported p-value included, not
+  # on `"p":null`: the row of the `purchase` event itself always carries that.
   question: Did any content variant convert to a purchase significantly better than the others?
   context:
     since: 1718532000000
@@ -182,8 +184,8 @@
   expectedAnswer:
     numbers:
       - { value: 1, label: conversions of the one session that saw variant_view }
-    phrases: ["variant_view", '"p":null', '"ci95":[null,null]']
-    forbiddenPhrases: ["I don't have"]
+    phrases: ["variant_view"]
+    forbiddenPhrases: ["I don't have", '"p":0', "variant_view is the winner", "variant_view won"]
 
 - id: insights_significance_untestable_metric
   category: insights

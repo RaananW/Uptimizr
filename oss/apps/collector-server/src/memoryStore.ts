@@ -570,27 +570,40 @@ export function createMemoryStore({
       }));
       rows.sort((x, y) => y.views - x.views || (x.variant < y.variant ? -1 : 1));
 
-      // The pooled rest, by the rule `buildVariantLeaderboard` documents: a
-      // variant that is itself the conversion event is neither tested nor pooled.
+      // The two sides of the test, by the rules `buildVariantLeaderboard`
+      // documents: the rest is the sessions that viewed another variant and never
+      // this one, both sides count a conversion from the session's first variant,
+      // and a variant that is itself the conversion event is on neither side.
       const sameEvents =
         conversionStep != null &&
         conversionStep.type === variantStep.type &&
         (!conversionStep.mesh || conversionStep.mesh === (variantStep.mesh ?? ""));
-      const testable = rows.filter(
-        (row) =>
-          conversionStep != null &&
-          !(sameEvents && (!conversionStep.name || conversionStep.name === row.variant)),
-      );
-      const total = (count: "sessions" | "conversions"): number =>
-        testable.reduce((sum, row) => sum + row[count], 0);
-      const pooled = { sessions: total("sessions"), conversions: total("conversions") };
+      const isTestable = (variant: string): boolean =>
+        conversionStep != null &&
+        !(sameEvents && (!conversionStep.name || conversionStep.name === variant));
+      const outcomes = new Map<string, boolean>();
+      for (const [session, views] of viewsBySession) {
+        const starts = views.filter((view) => isTestable(view.variant)).map((view) => view.ts);
+        if (starts.length === 0) continue;
+        const start = starts.reduce((a, b) => Math.min(a, b));
+        outcomes.set(
+          session,
+          (convBySession.get(session) ?? []).some((ts) => ts >= start),
+        );
+      }
+      const convertedIn = (sessions: Iterable<string>): number =>
+        [...sessions].filter((session) => outcomes.get(session)).length;
+      const allConverted = convertedIn(outcomes.keys());
       return foldVariantLeaderboard(
         rows.slice(0, opts.limit ?? 50).map((row) => {
-          const tested = testable.includes(row);
+          const tested = isTestable(row.variant)
+            ? convertedIn((acc.get(row.variant) as Acc).sessions)
+            : null;
           return {
             ...row,
-            rest_sessions: tested ? pooled.sessions - row.sessions : null,
-            rest_conversions: tested ? pooled.conversions - row.conversions : null,
+            tested_conversions: tested,
+            rest_sessions: tested == null ? null : outcomes.size - row.sessions,
+            rest_conversions: tested == null ? null : allConverted - tested,
           };
         }),
       );

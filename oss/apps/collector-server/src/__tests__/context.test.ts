@@ -125,7 +125,9 @@ describe("GET /api/v1/context", () => {
   it("reports freshness and the retention flag", async () => {
     expect(context.dataQuality.lastEventAt).toBeGreaterThan(Date.now() - 10 * 60_000);
     expect(context.dataQuality.sessions24h).toBe(2);
-    expect(context.dataQuality.events24h).toBe(PARITY_EVENTS.length);
+    expect(context.dataQuality.events24h).toBe(
+      PARITY_EVENTS.filter((event) => event.projectId === PARITY_PROJECT_ID).length,
+    );
     expect(context.dataQuality.retention.rawSessions).toBe(false);
 
     const retained = await buildTestApp({ enableRawSessionRetention: true });

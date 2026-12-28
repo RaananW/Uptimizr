@@ -96,6 +96,16 @@ describe("registryToTools", () => {
     expect(parsed).toEqual({ rows: [{ cells: 3, hits: 9, cellSize: 0.5 }] });
   });
 
+  it("accepts variant rows from a collector that predates p and ci95 (#365)", () => {
+    const { outputSchema } = byName("variant_leaderboard");
+    const old = { variant: "red", views: 3, sessions: 2, conversions: 1, avg_dwell_ms: 40 };
+    expect(outputSchema.parse({ rows: [old] })).toEqual({ rows: [old] });
+    const judged = { ...old, p: 0.02, ci95: [0.01, 0.2] };
+    expect(outputSchema.parse({ rows: [judged] })).toEqual({ rows: [judged] });
+    // Only those two: a row without its first-release columns is still refused.
+    expect(outputSchema.safeParse({ rows: [{ variant: "red" }] }).success).toBe(false);
+  });
+
   it("omits undefined params and forwards provided ones", () => {
     const { path, params } = byName("pointer_heatmap").buildRequest({ bins: 50, scene: "lobby" });
     expect(path).toBe("api/v1/heatmaps/pointer");

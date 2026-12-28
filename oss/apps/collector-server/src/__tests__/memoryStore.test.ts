@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
+import { createDuckdbStore } from "../duckdbStore.js";
 import { createMemoryStore } from "../memoryStore.js";
 
 function evt(partial: Partial<AnyEvent> & { type: string }): AnyEvent {
@@ -189,5 +190,28 @@ describe("memory store", () => {
       ["red", 0.000699],
       ["blue", expect.any(Number)],
     ]);
+  });
+
+  it("variantLeaderboard: judges overlapping sessions exactly like DuckDB (#365)", async () => {
+    const names = ["red", "blue", "green", "add_to_cart"];
+    // Deterministic journeys of one to four steps, repeats and conversions included.
+    const events = Array.from({ length: 400 }, (_, i) =>
+      Array.from({ length: 1 + (i % 4) }, (_, step) =>
+        evt({
+          type: "custom",
+          sessionId: `s${i}`,
+          ts: 1_000 + step * 1_000,
+          name: names[(i * 7 + step * (1 + (i % 5)) + Math.floor(i / 11)) % names.length],
+        } as Partial<AnyEvent> & { type: string }),
+      ),
+    ).flat();
+    const memory = createMemoryStore({ projectId: "p1", apiKey: "k1" });
+    const duckdb = await createDuckdbStore(":memory:");
+    await memory.insertEvents(events);
+    await duckdb.insertEvents(events);
+    const opts = { conversion: { type: "custom", name: "add_to_cart" } } as const;
+    const rows = await memory.variantLeaderboard("p1", opts);
+    expect(rows).toEqual(await duckdb.variantLeaderboard("p1", opts));
+    expect(rows.filter((row) => row.p != null).length).toBeGreaterThan(0);
   });
 });

@@ -175,7 +175,7 @@ level of scrutiny. You remain responsible for everything you submit: make sure i
 
 The analytics agent's read-tool catalog is generated from the metric registry, so every new metric
 becomes a tool an agent can call. `@uptimizr/agent-eval` (private, `oss/packages/agent-eval`)
-measures whether the agent then uses those tools correctly: a bank of 84 questions in
+measures whether the agent then uses those tools correctly: a bank of 85 questions in
 `cases/*.yaml`, asked against the seeded parity fixtures through the real collector, scored on tool
 selection, argument correctness and answer accuracy (ADR 0051 §8).
 

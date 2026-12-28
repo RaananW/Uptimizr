@@ -94,6 +94,7 @@ import {
   PARITY_PROJECT_ID,
   PARITY_RANGE,
   PARITY_T0,
+  PARITY_VARIANT_PROJECT_ID,
 } from "./fixtures.js";
 
 export interface ParityCase {
@@ -1041,7 +1042,7 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     // custom events. `add_to_cart` is viewed at T0+19s (s1) and T0+20s / +21s
     // (s2); only s1 reaches `level_complete` (T0+22s), 3 s after its view, which
     // is also the only view with a later boundary. `level_complete` *is* the
-    // conversion, so its rest is `null` and it is left out of `add_to_cart`'s,
+    // conversion, so it is not tested and is left out of `add_to_cart`'s rest,
     // which leaves nobody to compare with. Hand-verified.
     name: "variantLeaderboard",
     build: (d) =>
@@ -1058,6 +1059,7 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         sessions: 2,
         conversions: 1,
         avg_dwell_ms: 3000,
+        tested_conversions: 1,
         rest_sessions: 0,
         rest_conversions: 0,
       },
@@ -1067,32 +1069,57 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         sessions: 1,
         conversions: 1,
         avg_dwell_ms: 0,
+        tested_conversions: null,
         rest_sessions: null,
         rest_conversions: null,
       },
     ],
   },
   {
-    // The pooled rest itself (#365): scored on a `runtime_error` nobody meets
-    // after a view, both variants are testable and each is the other's rest.
-    // `limit: 1` returns one row and must not shrink the pool behind it.
+    // The rest itself (#365), on sessions that viewed several variants. It is
+    // the sessions that never viewed the row's variant: for green that is v1, v2,
+    // v5 and v6, of which v1 and v2 converted. v3 ordered before it saw green, so
+    // it is no conversion in green's row but is one in green's test, and it must
+    // not turn up in green's rest. v6 ordered before its first variant and counts
+    // nowhere. `limit` drops red's row and nobody's sessions. Hand-verified.
     name: "variantLeaderboardRest",
     build: (d) =>
       buildVariantLeaderboard(
-        PID,
-        { ...PARITY_RANGE, conversion: { type: "runtime_error" }, limit: 1 },
+        PARITY_VARIANT_PROJECT_ID,
+        { ...PARITY_RANGE, conversion: { type: "custom", name: "order" }, limit: 3 },
         d,
       ),
     sortKeys: ["variant"],
     golden: [
       {
-        variant: "add_to_cart",
+        variant: "blue",
         views: 3,
+        sessions: 3,
+        conversions: 2,
+        avg_dwell_ms: 1000,
+        tested_conversions: 2,
+        rest_sessions: 3,
+        rest_conversions: 1,
+      },
+      {
+        variant: "green",
+        views: 5,
         sessions: 2,
         conversions: 0,
-        avg_dwell_ms: 3000,
-        rest_sessions: 1,
-        rest_conversions: 0,
+        avg_dwell_ms: 0,
+        tested_conversions: 1,
+        rest_sessions: 4,
+        rest_conversions: 2,
+      },
+      {
+        variant: "order",
+        views: 4,
+        sessions: 4,
+        conversions: 4,
+        avg_dwell_ms: 1000,
+        tested_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
       },
     ],
   },

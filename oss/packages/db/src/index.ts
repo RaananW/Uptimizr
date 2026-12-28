@@ -216,7 +216,7 @@ export {
 export type { FoldCustomEventVocabularyOptions } from "./query/customEventVocabulary.js";
 // --- Variant leaderboard fold (#365) ---
 // The pure half of the leaderboard: each variant's conversion rate tested
-// against the pooled rest, from the counts the query returns.
+// against the rest, from the counts the query returns.
 export {
   foldMetricRows,
   foldVariantLeaderboard,
@@ -499,6 +499,7 @@ export {
 // runs DuckDB-vs-golden; the scale tier reuses these to run DuckDB-vs-ClickHouse.
 export {
   PARITY_PROJECT_ID,
+  PARITY_VARIANT_PROJECT_ID,
   PARITY_T0,
   PARITY_RANGE,
   PARITY_DAY_RANGE,

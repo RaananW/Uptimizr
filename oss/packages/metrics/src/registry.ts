@@ -4605,7 +4605,7 @@ export const METRIC_REGISTRY = {
     description:
       "For a product configurator (#150): per variant — a custom event grouped by its name — how " +
       "often it was viewed, over how many sessions, how many of those converted, whether that rate " +
-      "differs from the other variants' (`p` and `ci95`, against the pooled rest), and the mean " +
+      "differs from that of the sessions that only viewed others (`p` and `ci95`), and the mean " +
       "dwell before the visitor switched or converted. One row per variant, ranked by views.",
     builder: "buildVariantLeaderboard",
     endpoint: { method: "GET", path: "/api/v1/variant-leaderboard" },
@@ -4643,12 +4643,12 @@ export const METRIC_REGISTRY = {
       },
       p: {
         description:
-          "Two-sided p-value (pooled two-proportion z) for this variant converting at the same rate as all other variants pooled. `null` when there is nothing to compare or too little data to test.",
+          "Two-sided p-value (pooled two-proportion z) for the sessions that viewed this variant converting at the same rate as the sessions that viewed others and never this one. `null` when that can't be told.",
         unit: "ratio",
       },
       ci95: {
         description:
-          "95% interval (Newcombe) for this variant's conversion rate minus the pooled rest's, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`.",
+          "95% interval (Newcombe) for the conversion rate of the sessions that viewed this variant minus that of the rest, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`.",
       },
     },
     limits: { maxRows: 500, maxSummaryRows: 10 },
@@ -4658,10 +4658,11 @@ export const METRIC_REGISTRY = {
       "`ci95` before `p`: an interval that contains 0 means the data doesn't separate the variant " +
       "from the rest, and its width says how much the data could have missed.",
     caveats: [
-      "`p` and `ci95` compare a variant with **all other variants pooled**, not with one named rival. Two variants that both beat the rest are not shown to differ from each other. With exactly two variants the rest *is* the other one, so the row answers 'red versus blue'.",
+      "`p` and `ci95` compare the sessions that viewed this variant with **the rest**: the sessions that viewed another variant and never this one. No session is on both sides. That is not a comparison with one named rival, so two variants that both beat the rest are not shown to differ from each other. With exactly two variants, the rest is the sessions that viewed only the other one.",
       "The rest covers every variant the `variant` predicate matches, including those past `limit`. By default that is every `custom` event, so narrow `variant` or the rest is not a set of rivals. The conversion event itself is never tested and never part of the rest.",
-      "`p` and `ci95` are both `null` without a `conversion` predicate, when there is no other variant, and when any expected count is below 5, where neither can be trusted. A `null` means 'cannot tell', not 'no difference'.",
-      "A session that viewed several variants counts once under each, so the two sides are not fully independent, and views are not a randomised assignment. Read a small `p` as a reason to run an experiment, not as proof that the variant caused the difference.",
+      "`p` and `ci95` are both `null` without a `conversion` predicate, when nobody is left to compare with (no other variant, or every session viewed this one), and when any expected count is below 5, where neither can be trusted. A `null` means 'cannot tell', not 'no difference'.",
+      "The test counts a conversion from the session's first variant, on both sides; `conversions` counts from the first view of *this* variant. They differ when people convert and then view more variants, so the interval need not centre on `conversions / sessions`. A difference that the row's own rate does not show is reported as `null`, which is what happens to an event that only follows the conversion.",
+      "Views are not a randomised assignment. People who view more variants may simply be more engaged, so a variant that mostly they reach can look better than it is. Read a small `p` as a reason to run an experiment, not as proof that the variant caused the difference.",
       "Every row is its own test. Among twenty variants, about one will show `p` < 0.05 by chance alone; the values are not corrected for that.",
       "Variants are discriminated by the custom event's promoted `name` — payload `props` are not portably queryable (ADR 0038), so configurators must encode the variant in the name.",
       "`conversions` is 0 unless a `conversion` predicate is supplied; do not read that as a zero conversion rate.",

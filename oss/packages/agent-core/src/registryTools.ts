@@ -41,6 +41,7 @@ import {
   structuredEnvelopeSchema,
   type FilterId,
   type MetricDefinition,
+  type MetricId,
 } from "@uptimizr/metrics";
 import type { QueryParams } from "./client.js";
 import type { ReadTool, ReadToolRequest } from "./tools.js";
@@ -458,6 +459,16 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
 }
 
 /**
+ * Columns a metric gained after its first release. A collector older than this
+ * package doesn't send them, and a client that validates strictly would refuse
+ * every row (`-32602` from the MCP SDK). Add a column here when you add it to a
+ * released metric; the collector's own contract still demands it.
+ */
+const COLUMNS_ADDED_LATER: Readonly<Partial<Record<MetricId, readonly string[]>>> = {
+  variant_leaderboard: ["p", "ci95"],
+};
+
+/**
  * The row schema a tool advertises, built from the registry's `row`.
  *
  * Two deliberate relaxations, both driven by what the collector really returns:
@@ -473,6 +484,9 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
  *   of the aggregation (the `*_stats` endpoints echo the resolved `cellSize`),
  *   and dropping it silently would be worse than passing it through.
  *
+ * A third one covers version skew: a column in {@link COLUMNS_ADDED_LATER} may be
+ * missing altogether.
+ *
  * The schema still *coerces*: `@uptimizr/db` declares numeric columns with
  * `z.coerce.number()` because ClickHouse renders 64-bit integers as strings over
  * HTTP, so parsing a result with this schema normalises those strings to JSON
@@ -483,7 +497,10 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
 function outputRowSchema(metric: MetricDefinition): z.ZodType {
   const shape: Record<string, z.ZodType> = {};
   for (const [column, field] of Object.entries(metric.row.shape)) {
-    shape[column] = (field as z.ZodType).nullable();
+    const nullable = (field as z.ZodType).nullable();
+    shape[column] = COLUMNS_ADDED_LATER[metric.id]?.includes(column)
+      ? nullable.optional()
+      : nullable;
   }
   return z.looseObject(shape);
 }

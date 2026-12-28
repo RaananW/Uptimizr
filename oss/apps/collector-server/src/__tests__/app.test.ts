@@ -346,7 +346,7 @@ function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
         conversions: 3,
         avg_dwell_ms: 4200,
         p: null,
-        ci95: [-0.33, 0.55],
+        ci95: [null, null],
       },
       {
         variant: "blue",
@@ -355,7 +355,7 @@ function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
         conversions: 1,
         avg_dwell_ms: 3100,
         p: null,
-        ci95: [-0.55, 0.33],
+        ci95: [null, null],
       },
     ],
     getSessionEvents: async () => [],
@@ -685,7 +685,7 @@ describe("collector app", () => {
         conversions: 3,
         avg_dwell_ms: 4200,
         p: null,
-        ci95: [-0.33, 0.55],
+        ci95: [null, null],
       },
       {
         variant: "blue",
@@ -694,7 +694,7 @@ describe("collector app", () => {
         conversions: 1,
         avg_dwell_ms: 3100,
         p: null,
-        ci95: [-0.55, 0.33],
+        ci95: [null, null],
       },
     ]);
     await app.close();

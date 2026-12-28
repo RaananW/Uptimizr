@@ -391,7 +391,7 @@ not events: `n` is days or hours, because frame samples inside one day are not i
 compares two *windows*, not two segments: a device-versus-device contrast is a `400`, not a wrong
 answer. For "does this variant convert better?", call `variant_leaderboard` with a `conversion`
 event: each row carries its own [`p` and `ci95`](/docs/api/query/#is-a-variant-really-better)
-against all the other variants pooled.
+against the sessions that only viewed other variants.
 
 `insight_scene_health` is the one to open an *unscoped* investigation with. It scores each scene over
 six weighted factors and returns them least healthy first, so "where do I start" is one call. Open the
