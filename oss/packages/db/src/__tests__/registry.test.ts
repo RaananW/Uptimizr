@@ -186,6 +186,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   cameraPositionHeatmap: "position_heatmap",
   sessionTrajectory: "session_trajectory",
   aggregateTrajectories: "aggregate_paths",
+  aggregateTrajectoriesRegion: "aggregate_paths",
   clickGazeRay: "click_rays",
   flowHeatmap: "flow_links",
   flowHeatmapByStandpoint: "flow_links",

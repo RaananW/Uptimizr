@@ -250,6 +250,23 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     ],
   },
   {
+    // Region clip (#325): the AABB [-1,-1,-1 .. 1,1,1] keeps the samples at the
+    // origin and drops s1's step to [10,0,0], so s1's path is cut, not removed.
+    name: "aggregateTrajectoriesRegion",
+    build: (d) =>
+      buildAggregateTrajectories(
+        PID,
+        { ...PARITY_RANGE, cellSize: 1, region: [-1, -1, -1, 1, 1, 1] },
+        d,
+      ),
+    sortKeys: ["session_id", "gx", "gz"],
+    ignoreColumns: ["ts"],
+    golden: [
+      { session_id: "s1", gx: 0, gz: 0 },
+      { session_id: "s2", gx: 0, gz: 0 },
+    ],
+  },
+  {
     name: "clickGazeRay",
     build: (d) => buildClickGazeRay(PID, { ...PARITY_RANGE, cellSize: 1 }, d),
     sortKeys: ["mesh"],

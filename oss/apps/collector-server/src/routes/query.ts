@@ -410,7 +410,7 @@ const cameraPositionQueryParams = z.object({
 
 /**
  * Aggregate desire-line params (#73, ADR 0037): a ground-bin `cellSize` plus
- * scene + camera-mode filters and a generous point cap (poly-lines for *every*
+ * scene/camera-mode/region filters and a generous point cap (poly-lines for *every*
  * session can run long). No single-session filter — this is the crowd view.
  */
 const aggregatePathQueryParams = z.object({
@@ -420,6 +420,7 @@ const aggregatePathQueryParams = z.object({
   limit: z.coerce.number().int().positive().max(50000).optional(),
   scene: sceneFilter,
   cameraMode: cameraModeFilter,
+  region: regionFilter,
   format: formatFilter,
 });
 
@@ -1275,15 +1276,18 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
     {
       schema: {
         querystring: aggregatePathQueryParams,
-        response: { 200: rowsFor("/api/v1/paths") },
+        response: { 200: rowsFor("/api/v1/paths"), 400: badRequestResponse },
       },
     },
     async (req, reply) => {
       const projectId = await authProject(req, reply, store);
       if (!projectId) return reply;
-      const { cameraMode, ...rest } = req.query;
+      const { cameraMode, region: regionParam, ...rest } = req.query;
+      const region = await resolveRegionFilter(store, projectId, rest.scene, regionParam);
+      if (isRegionError(region)) return reply.code(400).send(region);
       return store.aggregateTrajectories(projectId, {
         ...rest,
+        region,
         cameraType: cameraTypeForMode(cameraMode),
       });
     },

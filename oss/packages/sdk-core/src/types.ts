@@ -93,7 +93,10 @@ export interface CapabilityChangeReport {
  * needs no further attempt — delivered, **or definitively rejected** (a 4xx other
  * than 408/429: retrying an identical payload cannot succeed, and re-queueing it
  * would block every later flush). Resolve `false` only for transient failures
- * (network error, 5xx, 408, 429) so the client re-queues the events.
+ * (network error, 5xx, 408, 429) so the client re-queues the events. The client
+ * sends one steady-state batch at a time, so a `send` that never settles holds up
+ * the rest. `batch.meta.batchId` is the same on each attempt of an unchanged batch
+ * (ADR 0064); pass `meta` on with the events.
  * Swappable so callers can provide a custom transport (extension point).
  */
 export interface Transport {
@@ -198,7 +201,7 @@ export interface UptimizrConfig {
   flushIntervalMs?: number;
   /** Max events retained while offline before the oldest are dropped. Default 1000. */
   maxQueueSize?: number;
-  /** Provide a custom transport. Defaults to a beacon/fetch transport. */
+  /** Provide a custom transport. Defaults to `fetch`, and `sendBeacon` on page exit. */
   transport?: Transport;
   /**
    * Where the offload-eligible processing phase runs (ADR 0031). `"main"`

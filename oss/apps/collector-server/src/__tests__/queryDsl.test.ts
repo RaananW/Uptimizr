@@ -187,6 +187,38 @@ describe("POST /api/v1/query", () => {
     expect(Array.isArray(res.json())).toBe(true);
   });
 
+  // The `aggregate_paths` caveat tells agents this difference, so it is pinned.
+  it("derives the cell size of the aggregate paths, where their own endpoint uses 1", async () => {
+    const region = [-10, -10, -10, 10, 10, 10];
+    const rows = async (cellSize?: number): Promise<unknown[]> => {
+      const res = await post(
+        query("aggregate_paths", {
+          format: "full",
+          filters: { region, ...(cellSize == null ? {} : { cellSize }) },
+        }),
+      );
+      expect(res.statusCode).toBe(200);
+      return sorted(res.json());
+    };
+    const canned = async (extra = ""): Promise<unknown[]> => {
+      const { since, until } = PARITY_RANGE;
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/v1/paths?since=${since}&until=${until}&region=${region.join(",")}${extra}`,
+        headers: { "x-api-key": QUERY_KEY },
+      });
+      expect(res.statusCode).toBe(200);
+      return sorted(res.json());
+    };
+
+    const unpinned = await canned();
+    expect(unpinned.length).toBeGreaterThan(0);
+    expect(unpinned).toEqual(await canned("&cellSize=1"));
+    expect(await rows()).not.toEqual(unpinned);
+    // Pinned, the two agree.
+    expect(await rows(1)).toEqual(unpinned);
+  });
+
   it("rejects a region id the project never registered rather than answering 'no hits'", async () => {
     const res = await post(
       query("world_heatmap", { filters: { scene: "lobby", region: "nowhere" } }),

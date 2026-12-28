@@ -1,7 +1,7 @@
 ---
 title: Sessions & lifecycle
 description: How sessions start, pause and end, the browser/engine lifecycle events captured, opt-in error capture, and anonymized session context.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-28
 ---
 
 A **session** is one continuous visit to your 3D experience. It is the unit of replay and the key every
@@ -13,7 +13,8 @@ The session **starts** automatically when you call `trackScene` (it calls `clien
 also **ends** automatically:
 
 - When the tab is closed or navigated away (`pagehide`), the client emits `session_end` (reason
-  `"hidden"`) and flushes the final batch via `navigator.sendBeacon` — no events are lost on exit.
+  `"hidden"`) and flushes what is queued via `navigator.sendBeacon`. The browser finishes a request
+  that is already [in flight](/docs/connectors/sdk-core/#delivery).
 - When the tab is merely backgrounded (`visibilitychange` → hidden), queued events flush immediately but
   the session stays open.
 

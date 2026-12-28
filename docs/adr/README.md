@@ -66,6 +66,7 @@ than editing history.
 | [0061](./0061-duckdb-index-rebuild-at-boot.md)                     | DuckDB metadata indexes are rebuilt at every boot                                 | Accepted   |
 | [0062](./0062-duckdb-read-connection.md)                           | DuckDB queries run on their own connection; key lookups are cached                | Accepted   |
 | [0063](./0063-paged-session-reads.md)                              | A session is read for replay in pages, on every store                             | Accepted   |
+| [0064](./0064-fetch-while-the-page-is-open.md)                     | Batches are sent with `fetch` while the page is open; amends 0031, 0032 and 0054  | Accepted   |
 
 ## Template
 

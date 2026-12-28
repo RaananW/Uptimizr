@@ -123,6 +123,20 @@ before the query runs, so you can drill into a place by name. Pass `scene=` too
 (a region belongs to a scene); an unregistered id returns `400`. See
 [Scene regions](#scene-regions).
 
+On `/api/v1/paths`, `region` **clips** each path to the box: you get the camera
+samples whose position is inside it, edges included, and nothing for a visitor who
+never entered. Height counts too, so a box one storey high leaves out the floor
+above. A visitor who leaves and comes back keeps both visits under one
+`session_id`, with a jump in `ts` between them. Break the line at that jump when
+you draw it, or it joins the exit to the re-entry straight through places the
+visitor may not have walked. `DesireLinesView` in `@uptimizr/react` doesn't break
+it: it joins all of a session's points. A jump can also mean that the visitor
+stood still, because the SDK skips samples while the camera doesn't move.
+
+`cellSize` keeps its default of 1 on `/api/v1/paths`, as on the position heatmap,
+while a DSL query (`POST /api/v1/query`) derives it from the box or the scene's
+bounds. Pass it explicitly when you compare the two, or to look into a small box.
+
 The tables below are generated from the collector's
 [semantic metric registry](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0051-ai-first-analytics-layer.md),
 so they list exactly the aggregations this collector can compute. The same registry drives
@@ -165,7 +179,7 @@ including each column's unit and each metric's caveats.
 | --- | --- | --- | --- | --- | --- |
 | `GET` | `/api/v1/heatmaps/position` | `position_heatmap` | bin | `since`, `until`, `cellSize`, `limit`, `scene`, `session`, `cameraMode`, `region`, `format` | Camera positions binned onto the X/Z ground plane in `cellSize`-sized cells, with the mean height per cell (ADR 0026). One row per occupied cell, busiest first. The 'where do visitors stand and linger' map for a walkable scene. |
 | `GET` | `/api/v1/sessions/:sessionId/trajectory` | `session_trajectory` | row | `session`, `since`, `until`, `limit`, `scene`, `format` | One session's ordered camera positions, oldest first (ADR 0026). One row per sampled point. The single-visitor path behind the crowd view in `aggregate_paths`. |
-| `GET` | `/api/v1/paths` | `aggregate_paths` | row | `since`, `until`, `cellSize`, `limit`, `scene`, `cameraMode`, `format` | Every session's camera path binned onto the ground grid and returned as ordered, session-keyed points (#73, ADR 0037). One row per (session, sampled point). Overlaying the poly-lines makes the routes visitors actually walk self-reinforce into desire lines. |
+| `GET` | `/api/v1/paths` | `aggregate_paths` | row | `since`, `until`, `cellSize`, `limit`, `scene`, `cameraMode`, `region`, `format` | Every session's camera path binned onto the ground grid and returned as ordered, session-keyed points (#73, ADR 0037). One row per (session, sampled point). Overlaying the poly-lines makes the routes visitors actually walk self-reinforce into desire lines. |
 | `GET` | `/api/v1/coverage` | `scene_coverage` | voxel | `since`, `until`, `cellSize`, `limit`, `scene`, `session`, `format` | Camera *positions* voxel-binned into a uniform 3D grid. One row per occupied voxel with its visit count. Exploration completeness and never-visited regions are computed by comparing the occupied voxels against the scene's registered bounds. |
 | `GET` | `/api/v1/camera/distance` | `camera_distance` | bucket | `since`, `until`, `centerX`, `centerY`, `centerZ`, `bucketSize`, `limit`, `scene`, `session`, `format` | Histogram of the distance from each camera sample to a reference point (by default the world origin; pass the scene-AABB centre for a product view). One row per `bucketSize`-wide distance band. A proxy for engagement intensity — how close visitors get to the subject. |
 | `GET` | `/api/v1/camera-gestures` | `camera_gestures` | row | `since`, `until`, `bins`, `limit`, `scene`, `session`, `source`, `cameraMode`, `format` | How often visitors moved the viewpoint and for how long, per gesture kind — orbit, pan, dolly, zoom, roll, fly, navigate (ADR 0025). One row per kind. Separates deliberate navigation intent from object selection. |

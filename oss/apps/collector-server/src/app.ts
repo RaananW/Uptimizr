@@ -133,7 +133,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     // browser's `Access-Control-Request-Headers`, which already covers the MCP
     // request headers (`Mcp-Session-Id`, `Mcp-Protocol-Version`, `Last-Event-ID`)
     // without narrowing what every other client may send today.
-    // The SDK ingests via `navigator.sendBeacon`, which always sends in
+    // When a page closes, the SDK sends with `navigator.sendBeacon` (ADR 0064), always in
     // credentials mode `include`. With a non-safelisted `application/json` body
     // that triggers a credentialed CORS preflight, so the response must echo
     // `Access-Control-Allow-Credentials: true` or the browser drops the beacon —

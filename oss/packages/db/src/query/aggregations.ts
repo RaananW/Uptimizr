@@ -555,10 +555,20 @@ export function buildSessionTrajectory(
  * Binning in SQL caps cardinality and removes sub-cell jitter; the consumer
  * dedupes consecutive identical cells and draws one poly-line per session. The
  * row cap (`limit`) is a volume guard for busy projects.
+ *
+ * `region` clips each path to the box, like every other spatial builder: a
+ * sample is kept when its position lies inside (all three axes, inclusive), and
+ * a session that never enters contributes nothing. A path that leaves and comes
+ * back keeps both visits as rows of the same session with a jump in `ts` between
+ * them, so a consumer that draws lines must break at the jump instead of joining
+ * the exit to the re-entry.
  */
 export function buildAggregateTrajectories(
   projectId: string,
-  opts: RangeOptions & SceneOptions & CameraModeOptions & { cellSize?: number; limit?: number },
+  opts: RangeOptions &
+    SceneOptions &
+    CameraModeOptions &
+    RegionOptions & { cellSize?: number; limit?: number },
   d: Dialect,
 ): QuerySpec {
   const bag = new ParamBag(d);
@@ -566,6 +576,7 @@ export function buildAggregateTrajectories(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
+  const region = regionClause(bag, opts, POSITION_COLS);
   const cellSize = bag.add("cellSize", "f64", opts.cellSize ?? 1);
   const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("aggregate_paths"));
   return {
@@ -578,7 +589,7 @@ export function buildAggregateTrajectories(
       FROM events
       WHERE project_id = ${pid}
         AND event_type = 'camera_sample'
-        AND ${d.arrayLength("position")} = 3${range}${scene}${cameraMode}
+        AND ${d.arrayLength("position")} = 3${range}${scene}${cameraMode}${region}
       ORDER BY session_id ASC, ts ASC
       LIMIT ${limit}
     `,

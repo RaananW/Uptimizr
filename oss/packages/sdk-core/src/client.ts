@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION, DEFAULT_SCENE_ID, LIMITS, sceneIdSchema } from "@uptimizr/schema";
-import type { AnyEvent, CustomPropValue, Vec3 } from "@uptimizr/schema";
+import type { AnyEvent, CollectRequest, CustomPropValue, Vec3 } from "@uptimizr/schema";
 
 import { EventQueue, type TakenEvents } from "./queue.js";
 import { randomId } from "./idgen.js";
@@ -39,16 +39,15 @@ const DEFAULTS = {
 } as const;
 
 /**
- * Largest serialized batch body, in UTF-8 bytes. `navigator.sendBeacon` refuses a
- * body over the browser's keepalive quota (64 KiB in Chromium, shared by the
- * beacons in flight) (#402). In steady state a refused batch falls back to
- * `fetch` (#418), but the page-exit flush is beacon-only, so batches stay under
- * the quota.
+ * Largest serialized batch body, in UTF-8 bytes. It stays under the browser's
+ * keepalive quota (64 KiB in Chromium, shared by the requests and beacons in flight)
+ * (#402): the page-exit flush is beacon-only, and `navigator.sendBeacon` refuses a
+ * body over the quota. A `fetch` under it can outlive the page (ADR 0064).
  */
 const MAX_BATCH_BYTES = 60_000;
 /** Delay before the first retry of a failed flush; it doubles per consecutive failure. */
 const RETRY_BASE_MS = 1000;
-/** Longest delay between retries of a failed flush. */
+/** Longest delay between retries of a failed flush, before {@link jittered}. */
 const RETRY_MAX_MS = 60_000;
 /**
  * Shortest gap between two flushes started by the batch-size trigger. One flush
@@ -58,6 +57,14 @@ const RETRY_MAX_MS = 60_000;
 const MIN_BATCH_FLUSH_GAP_MS = 1000;
 /** Longest `stop()` waits for a batch the offload worker is still sending. */
 const STOP_WAIT_MS = 3000;
+
+/**
+ * A random delay between half of `ms` and all of it, so that browsers that failed
+ * together, when the collector went away, do not come back together.
+ */
+function jittered(ms: number): number {
+  return ms * (0.5 + Math.random() / 2);
+}
 
 /** Whether `work` settled, either way, within `ms`. */
 async function settlesWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
@@ -95,6 +102,11 @@ function resolveConfig(config: UptimizrConfig): ResolvedConfig {
     captureShaderSource: config.captureShaderSource ?? false,
     debug: config.debug ?? false,
   };
+}
+
+/** The collect request for a run of queued events. */
+function toRequest({ events, batchId }: TakenEvents): CollectRequest {
+  return { schemaVersion: SCHEMA_VERSION, events, ...(batchId ? { meta: { batchId } } : {}) };
 }
 
 /** One steady-state flush, however many `flush()` calls joined it. */
@@ -179,10 +191,9 @@ export class UptimizrClient {
   /** A batch-size flush waiting out {@link MIN_BATCH_FLUSH_GAP_MS}. */
   private batchFlushTimer: ReturnType<typeof setTimeout> | undefined;
   /**
-   * Byte cap for a steady-state batch. The worker processor posts with `fetch`
-   * (no beacon quota) and sizing would serialize on the main thread, which is
-   * what offload exists to avoid (ADR 0031), so it lifts the cap. The worker
-   * applies its own, larger one after serializing (#417).
+   * Byte cap for a steady-state batch. Sizing serializes on the main thread, which
+   * is what offload exists to avoid (ADR 0031), so the worker processor lifts the
+   * cap. The worker applies its own, larger one after serializing (#417).
    */
   private steadyStateMaxBytes = MAX_BATCH_BYTES;
   /** Set when an offload worker failed: the client does not try another. */
@@ -220,7 +231,7 @@ export class UptimizrClient {
     this.config = resolveConfig(config);
     this.sessionId = randomId();
     this.queue = new EventQueue(this.config.maxQueueSize);
-    this.transport = config.transport ?? createBeaconTransport(this.config.endpoint);
+    this.transport = config.transport ?? createBeaconTransport(this.config.endpoint, this.config);
     this.customTransport = config.transport;
     this.createWorkerFn = config.createWorker;
     this.processor = this.createProcessor();
@@ -568,14 +579,14 @@ export class UptimizrClient {
   /**
    * Send the queued events, split into batches of at most `LIMITS.maxBatchEvents`
    * events and (except on the worker path) at most `MAX_BATCH_BYTES` serialized,
-   * so a backlog never outgrows what `sendBeacon` accepts.
+   * so a request can outlive the page. Each carries a batch ID (ADR 0064).
    *
    * Single-flight: a call made while a flush is running joins it, and if that
    * flush succeeds one more round sends what was queued in the meantime. Batches
    * go one at a time, in order; the first failure re-queues that batch (everything
    * after it stays queued) and schedules a retry on an exponential backoff (1s,
-   * doubling, capped at 60s). A direct call attempts at once, backoff or not; the
-   * batch-size and interval triggers wait the backoff out.
+   * doubling, capped at 60s, less a random part of up to half). A direct call attempts
+   * at once, backoff or not; the batch-size and interval triggers wait the backoff out.
    *
    * `unload: true` is the page-exit path: it never waits on a running flush or a
    * backoff (see {@link flushUnload}).
@@ -626,12 +637,9 @@ export class UptimizrClient {
       remaining -= taken.events.length;
       let handled = 0;
       run.processor = this.processor;
-      const ok = await run.processor.process(
-        { schemaVersion: SCHEMA_VERSION, events: taken.events },
-        (count) => {
-          handled = count;
-        },
-      );
+      const ok = await run.processor.process(toRequest(taken), (count) => {
+        handled = count;
+      });
       if (!ok) {
         // The worker posts an oversized batch in parts (#417): what it already
         // settled must not be sent again, and it counts as progress for the backoff.
@@ -671,10 +679,7 @@ export class UptimizrClient {
       remaining -= taken.events.length;
       let result: Promise<boolean>;
       try {
-        result = this.processor.processUnload({
-          schemaVersion: SCHEMA_VERSION,
-          events: taken.events,
-        });
+        result = this.processor.processUnload(toRequest(taken));
       } catch (err) {
         result = Promise.reject(err);
       }
@@ -703,7 +708,7 @@ export class UptimizrClient {
     if (!this.started) {
       return; // stopped: the unload flush was the last attempt
     }
-    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failedSends - 1));
+    const delay = jittered(Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (this.failedSends - 1)));
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       void this.flush();
@@ -778,10 +783,16 @@ export class UptimizrClient {
       this.useMainProcessor();
       this.workerReleased = true;
     }
-    // A request on the main thread is not waited for, and may never end: a `flush()` made
-    // while the client was stopped can still be running here.
-    const sending = worker && this.flushRun?.processor === worker ? this.flushRun.done : undefined;
+    // A request on the main thread is not waited for: it outlives the page, and it may take
+    // as long as its time limit. If it fails after all, its batch gets a last attempt then.
+    const { flushRun } = this;
+    const sending = worker && flushRun?.processor === worker ? flushRun.done : undefined;
     this.flushRun = undefined;
+    if (flushRun && !sending) {
+      void flushRun.done
+        .then(() => (this.started ? undefined : this.flush({ unload: true })))
+        .catch((err) => this.log("last attempt failed", err));
+    }
     const sinks = [...this.aggSinks, ...this.drainingSinks];
     this.aggSinks.clear();
     this.drainingSinks.clear();
@@ -832,6 +843,7 @@ export class UptimizrClient {
       } else {
         const worker: Processor | null = createWorkerProcessor({
           endpoint: this.config.endpoint,
+          debug: this.config.debug,
           unloadTransport: this.transport,
           onFailure: () => {
             this.workerFailed = true;
@@ -881,7 +893,7 @@ export class UptimizrClient {
       if (!this.aggSinks.has(sink)) {
         sink = this.openAggregationSink(config);
       }
-      sink.ingest(snapshot, this.now());
+      sink.ingest(snapshot, this.now(), this.stamp.scene);
     };
   }
 
@@ -890,9 +902,9 @@ export class UptimizrClient {
       const { stamp } = this;
       const sink = createWorkerAggregationSink({
         config,
-        onEvents: (events, capturedAt) => {
+        onEvents: (events, capturedAt, scene = stamp.scene) => {
           for (const event of events) {
-            this.emitInternal(event, capturedAt, stamp);
+            this.emitInternal(event, capturedAt, { ...stamp, scene });
           }
         },
         onFailure: () => {

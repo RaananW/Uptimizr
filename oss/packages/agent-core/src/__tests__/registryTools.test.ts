@@ -177,6 +177,18 @@ describe("registryToTools", () => {
     expect(required("top_meshes")).toEqual([]);
   });
 
+  it("says that region takes a registered id, and that an id needs a scene", () => {
+    const withRegion = tools.filter((tool) => "region" in tool.inputSchema);
+    expect(withRegion.map((tool) => tool.name)).toContain("aggregate_paths");
+    for (const tool of withRegion) {
+      const { description } = tool.inputSchema.region as z.ZodType;
+      expect(description, tool.name).toContain("or the id of a registered scene region");
+      expect(description, tool.name).toContain("also needs `scene`");
+      // Advice the tool can take.
+      expect("scene" in tool.inputSchema, tool.name).toBe(true);
+    }
+  });
+
   it("sends the boolean flow-link toggle as the collector's string enum", () => {
     const { params } = byName("flow_links").buildRequest({ groupByOrigin: true });
     expect(params.groupByOrigin).toBe("true");

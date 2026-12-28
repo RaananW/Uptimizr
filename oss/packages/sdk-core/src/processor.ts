@@ -83,6 +83,8 @@ export type WorkerFactory = () => WorkerLike;
 export interface WorkerProcessorOptions {
   /** Collector base URL (the same value as the client `endpoint`). */
   endpoint: string;
+  /** The client's `debug`: the worker logs delivery problems too. */
+  debug?: boolean;
   /**
    * Transport used for the **unload** flush, which stays on the main thread
    * (ADR 0031 §5). Normally the client's default beacon transport.
@@ -232,6 +234,7 @@ export function createWorkerProcessor(options: WorkerProcessorOptions): Processo
     worker.postMessage({
       type: "init",
       url: collectUrl(options.endpoint),
+      debug: options.debug ?? false,
     } satisfies WorkerInitMessage);
   } catch {
     worker.terminate?.();

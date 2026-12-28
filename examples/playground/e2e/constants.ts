@@ -40,6 +40,15 @@ export const RAW_KEY_ID = "e2e-key-raw";
  */
 export const RENDERER_PROJECT_ID = "e2e-renderer";
 export const RENDERER_API_KEY = "utk_e2e_renderer";
+
+/**
+ * Another isolated project, for `delivery-retry.spec.ts`: it stores hundreds of
+ * differently named clicks and custom events, which would push the few that other
+ * specs seed off the dashboard's rankings.
+ */
+export const DELIVERY_PROJECT_ID = "e2e-delivery";
+export const DELIVERY_API_KEY = "utk_e2e_delivery";
+
 export const COLLECTOR_URL = `http://localhost:${COLLECTOR_PORT}`;
 export const PLAYGROUND_URL = `http://localhost:${PLAYGROUND_PORT}`;
 export const DASHBOARD_URL = `http://localhost:${DASHBOARD_PORT}`;
