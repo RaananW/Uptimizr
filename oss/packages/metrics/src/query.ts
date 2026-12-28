@@ -300,8 +300,12 @@ export function queryableFilters(metric: MetricDefinition): readonly FilterId[] 
 
 /**
  * The largest `limit` a metric's endpoint accepts, or `undefined` when it takes
- * none. This is the one place a client should size a `limit` from: a larger one
- * is a 400, and the collector's `registryRoutes.test.ts` holds every route to it.
+ * none. Size a `limit` for that endpoint, or for the metric's own tool, from
+ * this: a larger one is a 400, and the collector's `registryRoutes.test.ts`
+ * holds every route to it.
+ *
+ * Not for a DSL query. {@link validateQuery} refuses a `limit` above
+ * `limits.maxRows`, which is smaller than this for a fixed-size result.
  */
 export function maxLimit(metric: MetricDefinition): number | undefined {
   if (!metric.filters.includes("limit")) return undefined;

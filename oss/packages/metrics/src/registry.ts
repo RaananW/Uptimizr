@@ -400,7 +400,7 @@ export const FILTER_TARGETS: Readonly<Record<FilterId, FilterTarget>> = {
     option: "BuilderOptions",
     field: "limit",
     description:
-      "Maximum rows returned. The largest accepted value is `limits.maxLimit` where the registry declares one, else `limits.maxRows`.",
+      "Maximum rows returned. A metric's own endpoint and tool accept up to `limits.maxLimit` where the registry declares one, else up to `limits.maxRows`. The `query` tool and endpoint never use `limits.maxLimit`: they refuse more than `limits.maxRows`, and more than their own maximum.",
   },
   cellSize: {
     option: "BuilderOptions",
@@ -808,10 +808,12 @@ export interface MetricLimits {
   /** Rows a `format=summary` digest shows. */
   maxSummaryRows: number;
   /**
-   * The largest `limit` the endpoint accepts, where that is not `maxRows`. Read
-   * it through `maxLimit()`. Two kinds of metric declare it: one whose result has
-   * a fixed size, so its route takes the shared `limit` and ignores it, and
-   * `insight_movers`, whose `limit` counts rows per group.
+   * The largest `limit` the metric's own endpoint and tool accept, where that is
+   * not `maxRows`. Read it through `maxLimit()`. Two kinds of metric declare it:
+   * one whose result has a fixed size, so its route takes the shared `limit` and
+   * ignores it, and `insight_movers`, whose `limit` counts rows per group.
+   *
+   * The query DSL doesn't use it: `validateQuery()` holds a query to `maxRows`.
    */
   maxLimit?: number;
 }

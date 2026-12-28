@@ -81,6 +81,30 @@ describe("registryToTools", () => {
     }
   });
 
+  it("says how to keep the answer small where a metric can return thousands of rows", () => {
+    const warned: string[] = [];
+    for (const tool of tools) {
+      const { limit, format } = tool.inputSchema as Record<string, z.ZodType | undefined>;
+      if (limit == null) continue;
+      expect(limit.description, tool.name).toMatch(/^Maximum rows to return\./);
+      if (!limit.description?.includes("format=summary")) continue;
+      warned.push(tool.name);
+      // Never advice the tool can't take.
+      expect(format?.safeParse("summary").success, tool.name).toBe(true);
+    }
+    expect(warned.sort()).toEqual([
+      "aggregate_paths",
+      "error_heatmap",
+      "mesh_reachability",
+      "mesh_trend",
+      "perf_heatmap",
+      "position_heatmap",
+      "scene_coverage",
+      "scene_retention",
+      "session_trajectory",
+    ]);
+  });
+
   it("carries the registry title and composed prose", () => {
     const metric = getMetric("dead_clicks") as MetricDefinition;
     const tool = byName("dead_clicks");

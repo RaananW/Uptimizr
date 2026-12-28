@@ -58,9 +58,9 @@ import type { ReadTool, ReadToolRequest } from "./tools.js";
 // The fields for the parameters the hand-written catalog shipped (`since`,
 // `until`, `bins`, `scene`, `session`, `cellSize`, `interval`, `type`,
 // `source`, `cameraMode`, `rapidTurn`, `steps`) are carried over **verbatim**,
-// so the 20 shipped tools' JSON Schemas are byte-identical after the migration
-// (`src/__tests__/shippedToolCompat.test.ts` pins that against a frozen
-// fixture). Bounds on the new fields mirror the collector's own Zod querystring
+// so the 20 shipped tools' JSON Schemas came through the migration unchanged.
+// `src/__tests__/shippedToolCompat.test.ts` pins them against a frozen fixture
+// and lists the one that has widened since. Bounds on the new fields mirror the collector's own Zod querystring
 // in `oss/apps/collector-server/src/routes/query.ts`.
 
 /**
@@ -450,15 +450,33 @@ const PATH_PARAM_FIELDS: Readonly<Partial<Record<FilterId, z.ZodType>>> = {
 // Generation
 // ---------------------------------------------------------------------------
 
+/** What most routes accept at most. A metric that can return more needs a warning. */
+const LARGE_RESULT_ROWS = 1000;
+
 /**
  * The `limit` argument, up to the largest value the metric's own route accepts.
  * A shared maximum would let a model ask for more than some routes answer, and
  * hide what the larger ones can return.
+ *
+ * Where that maximum is over {@link LARGE_RESULT_ROWS}, the description also says
+ * how to keep the answer small. It names no default: each builder in
+ * `@uptimizr/db` has its own, and the registry doesn't declare them.
  */
 function limitField(metric: MetricDefinition): z.ZodType {
   const max = maxLimit(metric);
   if (max == null) throw new Error(`metric ${metric.id}: takes no 'limit'`);
-  return z.number().int().positive().max(max).optional().describe("Maximum rows to return.");
+  return z
+    .number()
+    .int()
+    .positive()
+    .max(max)
+    .optional()
+    .describe(
+      max > LARGE_RESULT_ROWS
+        ? "Maximum rows to return. This metric can return thousands of rows, so prefer " +
+            "`format=summary`, or set a small `limit` instead of relying on the default."
+        : "Maximum rows to return.",
+    );
 }
 
 /** The field a metric contributes for one filter: required where the route says so. */
