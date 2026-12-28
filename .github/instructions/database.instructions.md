@@ -43,5 +43,5 @@ single-file DuckDB store (ADR 0020). `@uptimizr/db-postgres`, `@uptimizr/db-mssq
   (ADR 0007). Each store owns its array; a schema change goes in all four. Append new `{ id, sql }`
   entries; never edit a shipped one. See the `add-migration` skill.
 - Export small, typed client factories; read connection settings from env (see `.env.example`).
-- No DOM/browser imports in store code — these are server/Node packages. `@uptimizr/db/query` and
-  `@uptimizr/db/summary` are the browser-safe subpaths.
+- No DOM/browser imports in store code — these are server/Node packages. `@uptimizr/db/query` is
+  the browser-safe subpath.

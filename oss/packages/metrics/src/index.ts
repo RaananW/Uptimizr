@@ -132,8 +132,8 @@ export type {
 // The Zod mirrors of `format=full | table | summary`. They live here, next to
 // the row schemas they wrap, so the collector (`@uptimizr/db`), the generated
 // tool catalog (`@uptimizr/agent-core`) and the MCP server can all describe the
-// same three shapes without any of them depending on the others. The summariser
-// that *builds* an envelope stays in `@uptimizr/db/summary` (#337).
+// same shapes without any of them depending on the others. The summariser that
+// *builds* an envelope is on its own subpath, `@uptimizr/metrics/summary`.
 export {
   comparisonResultSchema,
   moversSummarySchema,

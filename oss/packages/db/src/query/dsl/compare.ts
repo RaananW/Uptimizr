@@ -51,14 +51,18 @@ import {
 import {
   axisColumn,
   columnsOf,
+  formatNumber,
+  formatShare,
+  isAdditiveUnit,
   labelColumn,
   measureColumn,
   numberAt,
   sampleSizeOf,
-} from "../summary/columns.js";
-import { formatNumber, formatShare } from "../summary/format.js";
-import { isAdditiveUnit } from "../summary/format.js";
-import type { AppliedFilters, ResultRange, SampleSize, SummaryMeasure } from "../summary/types.js";
+  type AppliedFilters,
+  type ResultRange,
+  type SampleSize,
+  type SummaryMeasure,
+} from "@uptimizr/metrics/summary";
 import {
   sampleOf,
   twoProportionZ,

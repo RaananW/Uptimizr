@@ -26,7 +26,7 @@ import {
   summaryEnvelopeSchema,
   tableEnvelopeSchema,
 } from "@uptimizr/metrics";
-import type { ResultFormat } from "./types.js";
+import type { ResultFormat } from "@uptimizr/metrics/summary";
 
 export { resultFormatSchema };
 

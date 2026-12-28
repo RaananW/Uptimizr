@@ -39,7 +39,7 @@
 import type { EventType } from "@uptimizr/schema";
 import type { MetricDefinition, MetricId, QueryTier } from "@uptimizr/metrics";
 import type { QuerySpec } from "../types.js";
-import type { SampleSize } from "../summary/types.js";
+import type { SampleSize } from "@uptimizr/metrics/summary";
 
 /** The logical type of a bound parameter, as the plan reports it. */
 export type ExplainParamType = "string" | "number" | "timestamp" | "boolean" | "json";

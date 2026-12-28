@@ -84,8 +84,7 @@ genericDimensions(metric!); // what it can *also* be grouped by, or [] if it can
   own endpoint with `maxLimit(metric)`: a larger one is a `400`. A DSL query goes by `maxRows`.
 - **Describe a result with the envelope schemas, never a hand-written copy.** `tableEnvelopeSchema`,
   `summaryEnvelopeSchema`, `resultEnvelopeSchema` and `structuredEnvelopeSchema` are the one
-  definition; `@uptimizr/db/summary` re-exports them under its established names, and the summariser
-  that _builds_ an envelope still lives there.
+  definition; `@uptimizr/db` re-exports them under its established names.
 - **Repair string-encoded numbers with `coerceRows` or `coerceAnswer`, never with `Number()` over a
   row.** The registry knows a count from a mesh called `"42"`. A current collector needs neither.
 - **Read `caveats` before you conclude anything.** They record small-sample, sampling-rate and
@@ -109,6 +108,64 @@ genericDimensions(metric!); // what it can *also* be grouped by, or [] if it can
   say "that channel is off" instead of reporting the zero as a finding. An empty `sourceChannels`
   means a derived rollup and is never reported as disabled — so declare the channels a metric
   really reads, no more and no fewer.
+
+## Summaries (ADR 0051 §2, `@uptimizr/metrics/summary`)
+
+`summarizeRows(metric, rows, ctx)` and `tableResult(metric, rows, ctx)` build the collector's
+`format=table | summary` envelopes. Pure, registry-driven, browser-safe; the collector calls them
+from one `preSerialization` hook, so no route handler knows they exist.
+
+```ts
+import {
+  summarizeRows,
+  tableResult,
+  clusterCells,
+  labelClusters,
+  labelPoint,
+  isWorldSpatialMetric,
+  wilsonInterval,
+} from "@uptimizr/metrics/summary";
+```
+
+The `grain` selects the shape — `ranked` (top rows + `rest`), `series` (first/last/min/max/trend/
+slope over the `axis` column), `clusters` (`clusterCells`: deterministic greedy merge of adjacent
+occupied cells above a density threshold, 8-neighbourhood in 2D / 26 in 3D), or `record` (the single
+row plus its `rateOf` rates). Everything is bounded by `limits.maxSummaryRows`.
+
+### Spatial labelling (`summary/labels.ts`, ADR 0051 §2 / sketch §B.2)
+
+Pass a `SummaryContext.scene` — `{ id, regions: [{ id, bounds }], meshes: [{ name, aabb }] }`, which
+the collector loads from the scene registry once per request — and every cluster of a **world-space**
+grid is labelled: `region` (smallest containing region by volume), `regions[]` (every containing id,
+ascending), `nearestMesh` (a proxy box containing the centroid, else the nearest box centre within
+`cellSize × 2`) and `distance` (world units; `0` when contained). A containing region also upgrades
+`drill.region` from an ad-hoc world box to the region **id**, which `?region=` resolves server-side.
+
+`isWorldSpatialMetric(metric)` says whether a metric is worth loading a scene for: only the voxel
+(`vx/vy/vz`) and ground-bin (`gx/gz`) grids are world-space — the viewport pointer/UV bins and the
+angular view-direction grid are not, and are left untouched. Cost is `O(clusters × boxes)` with a
+per-axis early exit; `spatialLabels.test.ts` holds the largest shape under 50 ms.
+
+### Rules for summaries
+
+- A metric's summary comes from its **column semantics**, never from a per-metric special case. If a
+  metric summarises badly, fix its `unit` / `measure` / `label` / `axis` / `rateOf` declarations.
+- A `bucket`-grain metric must declare exactly one `axis: true` column, and no other grain may
+  declare one (`registry.test.ts`). `label` cannot stand in — `mesh_trend`
+  labels rows by mesh.
+- **`reading` is templated, never model-written**, and must never contain `undefined` or `NaN`; run
+  every value through `format.ts`'s total formatters.
+- Report `total`/`share` only for an **additive** unit. Summing FPS, a ratio or a percentile across
+  rows is meaningless, and a share derived from it is worse than none.
+- Clustering must stay a pure function of the cell _set_: accumulate in sorted coordinate order so a
+  reordered input is bit-identical (`summary.test.ts` rotates every fixture).
+- Labelling must stay a pure function of the region/mesh _sets_ too: break every tie by id or name
+  ascending, never by array order, and report `null` rather than a far-away guess.
+- Adding `format` to a metric's `filters` and to the collector's querystring is one change — the
+  collector's `registryRoutes.test.ts` fails if they drift.
+- The collector's `format` default is **`full`** and must stay that way — it is what keeps the
+  feature invisible to the dashboard. The generated agent tools apply their own `table` default
+  and send it explicitly (`DEFAULT_TOOL_FORMAT` in `@uptimizr/agent-core`).
 
 ## Derived metrics (ADR 0051 §4)
 

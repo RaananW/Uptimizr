@@ -29,7 +29,7 @@
 // already reports (design sketch §B.1), so it is reused rather than re-derived:
 // `baseline.slope` and a `format=summary` trend on the same series must agree to
 // the last bit, and the only way to guarantee that is to run the same code.
-export { leastSquaresSlope, trendOf } from "../query/summary/stats.js";
+export { leastSquaresSlope, trendOf } from "@uptimizr/metrics/summary";
 
 /**
  * Floor added to the MAD in the denominator of {@link robustZ}.

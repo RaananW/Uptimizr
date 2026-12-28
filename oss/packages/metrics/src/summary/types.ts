@@ -1,10 +1,11 @@
 /**
  * The public shapes of the three result envelopes (ADR 0051 §2, design sketch
  * §B.1). Types only — the functions that build them live in `summarize.ts`, the
- * Zod mirrors the collector serialises through in `schema.ts`.
+ * Zod mirrors the collector serialises through in `../envelopes.ts`.
  */
 
-import type { ColumnUnit, MetricId, QueryTier } from "@uptimizr/metrics";
+import type { QueryTier } from "../query.js";
+import type { ColumnUnit, MetricId } from "../registry.js";
 
 /**
  * The `format` querystring shared by every registry-served aggregate endpoint.
@@ -27,7 +28,7 @@ export interface ResultRange {
 
 /**
  * The filters that were actually applied, keyed by {@link
- * import("@uptimizr/metrics").FilterId}. `format` itself is never included — it
+ * import("../registry.js").FilterId}. `format` itself is never included — it
  * narrows nothing. Values are whatever the route's Zod schema produced (a
  * string, a number, a parsed `region` tuple…), so this is deliberately loose.
  */
