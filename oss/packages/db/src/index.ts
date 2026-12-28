@@ -214,6 +214,14 @@ export {
   CUSTOM_EVENT_VOCABULARY_MAX_PROPS,
 } from "./query/customEventVocabulary.js";
 export type { FoldCustomEventVocabularyOptions } from "./query/customEventVocabulary.js";
+// --- Variant leaderboard fold (#365) ---
+// The pure half of the leaderboard: each variant's conversion rate tested
+// against the pooled rest, from the counts the query returns.
+export {
+  foldMetricRows,
+  foldVariantLeaderboard,
+  VARIANT_TEST_MIN_EXPECTED,
+} from "./query/variantLeaderboard.js";
 // --- Numeric coercion at the store edge (ADR 0051 §2) ---
 // Applied by every store's query runner so the collector always emits numbers.
 // Lives on the root barrel rather than the browser-safe `/query` subpath because
@@ -388,6 +396,7 @@ export type {
   LoadBounceFunnelOptions,
   LoadBounceBandRow,
   VariantLeaderboardOptions,
+  VariantLeaderboardCountsRow,
   VariantLeaderboardRow,
 } from "./query/types.js";
 

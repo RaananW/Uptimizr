@@ -4604,7 +4604,8 @@ export const METRIC_REGISTRY = {
     title: "Variant → conversion leaderboard",
     description:
       "For a product configurator (#150): per variant — a custom event grouped by its name — how " +
-      "often it was viewed, over how many sessions, how many of those converted, and the mean " +
+      "often it was viewed, over how many sessions, how many of those converted, whether that rate " +
+      "differs from the other variants' (`p` and `ci95`, against the pooled rest), and the mean " +
       "dwell before the visitor switched or converted. One row per variant, ranked by views.",
     builder: "buildVariantLeaderboard",
     endpoint: { method: "GET", path: "/api/v1/variant-leaderboard" },
@@ -4618,6 +4619,8 @@ export const METRIC_REGISTRY = {
       sessions: int,
       conversions: int,
       avg_dwell_ms: num,
+      p: numOrNull,
+      ci95: z.tuple([numOrNull, numOrNull]),
     }),
     columns: {
       variant: {
@@ -4638,19 +4641,35 @@ export const METRIC_REGISTRY = {
           "Mean time from a view to the next boundary (a switch to a different variant, or the conversion).",
         unit: "ms",
       },
+      p: {
+        description:
+          "Two-sided p-value (pooled two-proportion z) for this variant converting at the same rate as all other variants pooled. `null` when there is nothing to compare or too little data to test.",
+        unit: "ratio",
+      },
+      ci95: {
+        description:
+          "95% interval (Newcombe) for this variant's conversion rate minus the pooled rest's, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`.",
+      },
     },
     limits: { maxRows: 500, maxSummaryRows: 10 },
     interpretation:
       "The conversion rate is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
-      "with high dwell and low conversion is attractive but not convincing.",
+      "with high dwell and low conversion is attractive but not convincing. To judge a rate, read " +
+      "`ci95` before `p`: an interval that contains 0 means the data doesn't separate the variant " +
+      "from the rest, and its width says how much the data could have missed.",
     caveats: [
+      "`p` and `ci95` compare a variant with **all other variants pooled**, not with one named rival. Two variants that both beat the rest are not shown to differ from each other. With exactly two variants the rest *is* the other one, so the row answers 'red versus blue'.",
+      "The rest covers every variant the `variant` predicate matches, including those past `limit`. By default that is every `custom` event, so narrow `variant` or the rest is not a set of rivals. The conversion event itself is never tested and never part of the rest.",
+      "`p` and `ci95` are both `null` without a `conversion` predicate, when there is no other variant, and when any expected count is below 5, where neither can be trusted. A `null` means 'cannot tell', not 'no difference'.",
+      "A session that viewed several variants counts once under each, so the two sides are not fully independent, and views are not a randomised assignment. Read a small `p` as a reason to run an experiment, not as proof that the variant caused the difference.",
+      "Every row is its own test. Among twenty variants, about one will show `p` < 0.05 by chance alone; the values are not corrected for that.",
       "Variants are discriminated by the custom event's promoted `name` — payload `props` are not portably queryable (ADR 0038), so configurators must encode the variant in the name.",
       "`conversions` is 0 unless a `conversion` predicate is supplied; do not read that as a zero conversion rate.",
       "A re-view of the same variant is not a dwell boundary, and views with no later boundary are excluded from the average.",
       "Fewer than ~50 sessions per variant makes the ranking unreliable.",
     ],
     sourceChannels: ["custom"],
-    related: ["funnel", "top_meshes", "scene_retention"],
+    related: ["funnel", "top_meshes", "scene_retention", "insight_significance"],
     comparable: { primary: "conversions", direction: "up", minSample: 50 },
     category: "conversion",
   },
@@ -5045,7 +5064,7 @@ export const METRIC_REGISTRY = {
       "a difference', not 'is it an improvement' — combine it with the sign of `effect` and the " +
       "compared metric's own `direction` for that.",
     caveats: [
-      "v1 compares two **time windows**, not two segments. A variant-versus-variant or device-versus-device contrast needs the bucket series split by a promoted dimension, which is not available yet; asking for one is rejected rather than answered with the wrong contrast.",
+      "v1 compares two **time windows**, not two segments. A device-versus-device contrast needs the bucket series split by a promoted dimension, which is not available yet; asking for one is rejected rather than answered with the wrong contrast. To judge one variant's conversion against the others, read `p` and `ci95` on `variant_leaderboard`.",
       "The test is chosen from the measure, not from the caller: a metric whose comparable primary declares a `rateOf` denominator gets the two-proportion z, a bare count gets the Poisson rate test, and everything else gets Welch's t. A caller cannot ask for a different one.",
       "Welch's t treats each **bucket** as one observation, so `n` is the number of days or hours compared, never the number of events. Consecutive frame samples inside a day are not independent, and counting them would manufacture a p-value of 1e-40 for ordinary day-to-day drift.",
       "For a Welch comparison `a.value` is the **mean** of the bucket values even where `movers` would report the window sum, so that `effect` and `value` can be read together; `n` is the bucket count, so the sum is one multiplication away.",

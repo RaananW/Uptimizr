@@ -96,3 +96,71 @@ test("variant leaderboard ranks variants and reveals conversion after picking a 
   await expect(panel.getByText("67%").first()).toBeVisible({ timeout: 20_000 });
   await expect(panel.getByText("50%").first()).toBeVisible();
 });
+
+/** Its own scene, so the events other specs leave behind are not part of the rest. */
+const SIGNIFICANCE_SCENE = "vlb-significance";
+
+test("the query API says whether a variant converts differently from the rest (#365)", async ({
+  request,
+}) => {
+  const base = Date.now() - 600_000;
+  // 24 of 40 sessions convert after `oak`, 10 of 40 after `walnut`; `pine` is
+  // seen by 2 sessions, too few to say anything about.
+  const cohorts = [
+    { name: "oak", sessions: 40, conversions: 24 },
+    { name: "walnut", sessions: 40, conversions: 10 },
+    { name: "pine", sessions: 2, conversions: 2 },
+  ];
+  const events = cohorts.flatMap(({ name, sessions, conversions }) =>
+    Array.from({ length: sessions }, (_, i) => {
+      const event = (custom: string, ts: number) => ({
+        type: "custom",
+        projectId: PROJECT_ID,
+        sessionId: `vlb-${name}-${i}`,
+        sceneId: SIGNIFICANCE_SCENE,
+        ts,
+        sdkVersion: "0.1.0",
+        name: custom,
+      });
+      return i < conversions
+        ? [event(name, base), event("order", base + 1000)]
+        : [event(name, base)];
+    }).flat(),
+  );
+  const res = await request.post(`${COLLECTOR_URL}/api/v1/collect`, { data: { events } });
+  expect(res.ok(), `seeding failed (${res.status()}: ${await res.text()})`).toBeTruthy();
+  await waitForEventTypes(request, "vlb-pine-1", ["custom"]);
+
+  const leaderboard = async (params: Record<string, string>) => {
+    const answer = await request.get(`${COLLECTOR_URL}/api/v1/variant-leaderboard`, {
+      headers: { "x-api-key": API_KEY },
+      params: { scene: SIGNIFICANCE_SCENE, ...params },
+    });
+    expect(answer.ok(), await answer.text()).toBeTruthy();
+    const rows = (await answer.json()) as {
+      variant: string;
+      sessions: number;
+      conversions: number;
+      p: number | null;
+      ci95: [number | null, number | null];
+    }[];
+    return Object.fromEntries(rows.map((row) => [row.variant, row]));
+  };
+
+  const judged = await leaderboard({
+    conversion: JSON.stringify({ type: "custom", name: "order" }),
+  });
+  expect(judged.oak).toMatchObject({ sessions: 40, conversions: 24 });
+  expect(judged.oak!.p).toBeLessThan(0.05);
+  expect(judged.oak!.ci95[0]).toBeGreaterThan(0);
+  expect(judged.walnut!.p).toBeLessThan(0.05);
+  expect(judged.walnut!.ci95[1]).toBeLessThan(0);
+  // A perfect rate from two sessions is not a finding, and the success event
+  // itself is not a variant.
+  expect(judged.pine).toMatchObject({ conversions: 2, p: null, ci95: [null, null] });
+  expect(judged.order).toMatchObject({ p: null, ci95: [null, null] });
+
+  // Nothing to test without a success event.
+  const unjudged = await leaderboard({});
+  expect(unjudged.oak).toMatchObject({ conversions: 0, p: null, ci95: [null, null] });
+});

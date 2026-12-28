@@ -3438,6 +3438,39 @@ function leaderboardPredicate(bag: ParamBag, step: FunnelStepInput, prefix: stri
 }
 
 /**
+ * The `rest_sessions` / `rest_conversions` expressions of the variant
+ * leaderboard: each count summed over every other testable variant, or `NULL`.
+ *
+ * A row is **not testable** when each of its events is itself a conversion. That
+ * takes the same event type on both predicates and a conversion `mesh` that does
+ * not narrow the variant's; then it is the variant the conversion names, or every
+ * variant when the conversion names none.
+ */
+function restCounts(
+  bag: ParamBag,
+  variant: FunnelStepInput,
+  conversion: FunnelStepInput | undefined,
+): { sessions: string; conversions: string } {
+  const untested = { sessions: "NULL", conversions: "NULL" };
+  if (conversion == null) return untested;
+
+  const sameEvents =
+    conversion.type === variant.type &&
+    (!conversion.mesh || conversion.mesh === (variant.mesh ?? ""));
+  if (sameEvents && !conversion.name) return untested;
+
+  const others = (count: string): string => {
+    if (!sameEvents) return `sum(${count}) OVER () - ${count}`;
+    const isConversion = `vc.variant = ${bag.add("conversionVariant", "string", conversion.name)}`;
+    return (
+      `CASE WHEN ${isConversion} THEN NULL ` +
+      `ELSE sum(CASE WHEN ${isConversion} THEN 0 ELSE ${count} END) OVER () - ${count} END`
+    );
+  };
+  return { sessions: others("vc.sessions"), conversions: others("coalesce(cv.conversions, 0)") };
+}
+
+/**
  * Variant → conversion leaderboard for product configurators (#150).
  *
  * A **variant** is an event matching the `variant` predicate (default: every
@@ -3455,10 +3488,18 @@ function leaderboardPredicate(bag: ParamBag, step: FunnelStepInput, prefix: stri
  * - **avg_dwell_ms** — the mean gap from each view to the next *boundary* in the
  *   same session: a later view of a **different** variant (a switch) or a later
  *   conversion event. A re-view of the *same* variant is not a boundary. Views
- *   with no later boundary are excluded from the average.
+ *   with no later boundary are excluded from the average;
+ * - **rest_sessions / rest_conversions** — the same two counts summed over every
+ *   *other* variant, which is what {@link foldVariantLeaderboard} tests the
+ *   variant against (#365). The sum is a window over the whole ranking, taken
+ *   before `LIMIT`, so asking for fewer rows does not change a p-value. Both are
+ *   `null` for a row that cannot be tested: when no `conversion` predicate was
+ *   supplied, and for a "variant" that is the conversion event itself — the
+ *   default predicate takes every `custom` event, and a conversion trivially
+ *   converts. Such a row is left out of the other variants' rest as well.
  *
  * Implementation — a CTE chain using only `JOIN` / `min` / `avg` / `count` /
- * `UNION ALL` (no window or ASOF functions). Every join keys on `session_id`
+ * `UNION ALL`, and one plain `sum(…) OVER ()` (no ASOF functions). Every join keys on `session_id`
  * alone and keeps its ordered / relative guards (`c.ts >= fv.t0`, the boundary
  * rule) in `WHERE`, so no `ON` mixes left/right columns in an inequality — it
  * renders identically on DuckDB (OSS) and ClickHouse (scale tier) and runs on
@@ -3572,6 +3613,7 @@ export function buildVariantLeaderboard(
       )`);
 
   const conversionsSelect = hasConversion ? `coalesce(cv.conversions, 0)` : `0`;
+  const rest = restCounts(bag, opts.variant ?? { type: "custom" }, opts.conversion);
   const convJoin = hasConversion ? `\n      LEFT JOIN converted cv ON cv.variant = vc.variant` : "";
 
   return {
@@ -3582,7 +3624,9 @@ export function buildVariantLeaderboard(
         vc.views AS views,
         vc.sessions AS sessions,
         ${conversionsSelect} AS conversions,
-        coalesce(dw.avg_dwell_ms, 0) AS avg_dwell_ms
+        coalesce(dw.avg_dwell_ms, 0) AS avg_dwell_ms,
+        ${rest.sessions} AS rest_sessions,
+        ${rest.conversions} AS rest_conversions
       FROM view_counts vc
       LEFT JOIN dwell dw ON dw.variant = vc.variant${convJoin}
       ORDER BY vc.views DESC, vc.variant ASC

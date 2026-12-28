@@ -66,6 +66,8 @@ import {
   buildTopMeshesTrend,
   buildTopInputActions,
   foldCustomEventVocabulary,
+  foldMetricRows,
+  foldVariantLeaderboard,
   buildWorldHeatmap,
   buildWorldHeatmapStats,
   buildGazeHeatmap,
@@ -137,7 +139,7 @@ import {
   type FunnelStepResultRow,
   type SceneRetentionRow,
   type LoadBounceBandRow,
-  type VariantLeaderboardRow,
+  type VariantLeaderboardCountsRow,
   type HeatmapBinRow,
   type MeshCountRow,
   type MeshDwellRow,
@@ -210,10 +212,13 @@ export async function createDuckdbStore(path?: string): Promise<CollectorStore> 
     // aggregation builder and run through the same DuckDB path — and therefore
     // the same parity coverage and the same numeric coercion — as the canned
     // aggregates below.
-    runMetric: (projectId, metric, options) =>
-      runDuckdbQuery<Record<string, unknown>>(
-        db,
-        compileMetric(metric, projectId, options, duckdbDialect),
+    runMetric: async (projectId, metric, options) =>
+      foldMetricRows(
+        metric,
+        await runDuckdbQuery<Record<string, unknown>>(
+          db,
+          compileMetric(metric, projectId, options, duckdbDialect),
+        ),
       ),
     // `explain: true` (#304): the same compilation, not executed.
     describeMetric: (projectId, metric, options) => ({
@@ -448,10 +453,12 @@ export async function createDuckdbStore(path?: string): Promise<CollectorStore> 
       runDuckdbQuery<SceneRetentionRow>(db, buildSceneRetention(projectId, opts, duckdbDialect)),
     loadBounceFunnel: (projectId, opts = {}) =>
       runDuckdbQuery<LoadBounceBandRow>(db, buildLoadBounceFunnel(projectId, opts, duckdbDialect)),
-    variantLeaderboard: (projectId, opts) =>
-      runDuckdbQuery<VariantLeaderboardRow>(
-        db,
-        buildVariantLeaderboard(projectId, opts, duckdbDialect),
+    variantLeaderboard: async (projectId, opts) =>
+      foldVariantLeaderboard(
+        await runDuckdbQuery<VariantLeaderboardCountsRow>(
+          db,
+          buildVariantLeaderboard(projectId, opts, duckdbDialect),
+        ),
       ),
     getSessionEvents: (projectId, sessionId) => duckdbGetSessionEvents(db, projectId, sessionId),
     streamSessionEvents: (projectId, sessionId) =>

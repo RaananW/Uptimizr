@@ -2284,7 +2284,7 @@ The table below is **generated** from the metric registry (`pnpm gen:docs`); CI 
 | `GET`  | `/api/v1/funnel`                         | `funnel`                     | An ordered, per-session conversion funnel over caller-supplied step predicates (ADR 0038): how many sessions reached each step in order. One row per step, 0-based. The OSS collector has no authoring surface, so the steps come from the caller.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `GET`  | `/api/v1/scene-retention`                | `scene_retention`            | Directed scene→scene links weighted by how many distinct sessions made each consecutive transition (#147), derived purely from the observed order of `scene_change` markers. One row per link, busiest first. The zero-config level funnel.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `GET`  | `/api/v1/load-bounce`                    | `load_bounce_funnel`         | Sessions bucketed by their initial load time, with how many bounced in each band (#152) — a bounce being a session that produced no interaction at or after its first asset load. One row per band. Turns 'slow loads cost you customers' into a number.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GET`  | `/api/v1/variant-leaderboard`            | `variant_leaderboard`        | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, and the mean dwell before the visitor switched or converted. One row per variant, ranked by views.                                                                                                                                                                                                                                                                                                                                                                                                |
+| `GET`  | `/api/v1/variant-leaderboard`            | `variant_leaderboard`        | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, whether that rate differs from the other variants' (`p` and `ci95`, against the pooled rest), and the mean dwell before the visitor switched or converted. One row per variant, ranked by views.                                                                                                                                                                                                                                                                                                  |
 | `GET`  | `/api/v1/insights/baseline`              | `insight_baseline`           | What is normal for one metric in one scene. Buckets a comparable metric's headline column into days or hours over a trailing window and reduces the series to its centre (mean, median), its ordinary spread (MAD, p10, p90) and its drift (least-squares slope per bucket). One row per request: the reference distribution a single later observation should be judged against, so 'is 42 FPS bad here?' has an answer that does not depend on the reader's memory.                                                                                                                                                                                                 |
 | `GET`  | `/api/v1/insights/movers`                | `insight_movers`             | What moved, ranked. For every comparable metric in scope, compares the current range with a reference range (the previous equal window by default) and ranks the differences by a robust z-score — the change divided by how much that metric normally swings, so a metric that is always volatile has to move much further than a steady one before it is called a mover. One row per metric: the top risers, the top fallers, and the ones that did not move.                                                                                                                                                                                                       |
 | `GET`  | `/api/v1/insights/anomalies`             | `insight_anomalies`          | When one metric stopped behaving, and what inside it accounts for that. Walks a comparable metric's day or hour bucket series and returns only the buckets that do not belong in it: a `spike` or a `drop` when a single bucket sits more than `sensitivity` median absolute deviations from the buckets just before it, and a `shift` at the bucket where a CUSUM change-point says the level moved and stayed moved. Where the metric declares a dimension it can be split by, the row also names the dimension value holding the largest share of the excess — the difference between 'errors tripled on the 14th' and 'graphics diagnostics tripled on the 14th'. |
@@ -3323,10 +3323,11 @@ Three things worth knowing before quoting a number from here:
   compared. Consecutive frame samples inside one day are anything but
   independent, and treating them as `n` would manufacture a p-value of `1e-40`
   for drift any observer can see is ordinary.
-- **Two windows, not two segments.** A variant-versus-variant or
-  device-versus-device contrast needs the series split by a promoted dimension,
-  which is not available yet. Passing `segment` or `refSegment` is a `400` that
-  names the window parameters rather than a p-value for the wrong comparison.
+- **Two windows, not two segments.** A device-versus-device contrast needs the
+  series split by a promoted dimension, which is not available yet. Passing
+  `segment` or `refSegment` is a `400` that names the window parameters rather than
+  a p-value for the wrong comparison. To judge a variant's conversion, read `p` and
+  `ci95` on the [variant leaderboard](#variant-leaderboard-apiv1variant-leaderboard--configurators-150).
 - **Significance is not importance.** A large enough sample makes a difference of
   no consequence significant. `effect` and `effectUnit` are what say whether it
   matters.
@@ -3599,6 +3600,8 @@ Per variant the endpoint returns:
 | `sessions`     | distinct sessions that viewed it                                                                                                                                                                       |
 | `conversions`  | distinct sessions that fired the success event at/after first viewing it (0 without one)                                                                                                               |
 | `avg_dwell_ms` | mean dwell from each view to the next boundary — a later _different_ variant view **or** (when configured) a conversion; views with no later boundary are excluded, so `0` means "no measurable dwell" |
+| `p`            | two-sided p-value for "this variant converts like all other variants pooled", or `null` (see below)                                                                                                    |
+| `ci95`         | 95% interval of this variant's conversion rate minus the others', as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`                                                                  |
 
 Two optional single-predicate params reuse the funnel-step shape (`type` /`name` /
 `mesh` equality):
@@ -3618,8 +3621,32 @@ CONV='{"type":"custom","name":"add_to_cart"}'
 curl -H "x-api-key: $KEY" \
   --get "https://collect.example.com/api/v1/variant-leaderboard" \
   --data-urlencode "conversion=$CONV" --data-urlencode "scene=shop"
-# → [{ "variant": "red", "views": 128, "sessions": 96, "conversions": 41, "avg_dwell_ms": 5200 }, …]
+# → [{ "variant": "red", "views": 128, "sessions": 96, "conversions": 41, "avg_dwell_ms": 5200,
+#      "p": 0.020453, "ci95": [0.025597, 0.294478] }, …]
 ```
+
+**Is the difference real?** With a `conversion` event, `p` and `ci95` test each
+variant's conversion rate against **the pooled rest**: the sessions and conversions
+of every other variant added together. In the response above, `red` converts between
+3 and 29 percentage points better than the rest. Read `ci95` before `p`: an interval
+that contains 0 means the data doesn't separate the variant from the others.
+
+- **The rest, not a rival.** Two variants that both beat the rest aren't shown to
+  differ from each other. With exactly two variants the rest _is_ the other one.
+- **Narrow `variant`.** The rest is every variant the predicate matches, including
+  those past `limit`, and the default matches all `custom` events. The conversion
+  event itself is never tested and never part of the rest.
+- **When both are `null`.** There is no `conversion`, no other variant, or too
+  little data: any expected count below 5 (converted or not, on either side). A
+  `null` means "can't tell", never "no difference".
+- **Not an experiment.** Visitors pick what they view, and a session that viewed
+  several variants counts once under each. Treat a small `p` as a reason to run a
+  test, not as proof of a cause.
+- **Many variants, many tests.** Each row is judged alone. Among twenty variants,
+  about one shows `p` < 0.05 by chance.
+
+The test is a pooled two-proportion z with a Newcombe interval, the same pair
+`insight_significance` uses for a rate.
 
 From the client:
 

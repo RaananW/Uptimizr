@@ -66,6 +66,8 @@ import {
   buildTopMeshesTrend,
   buildTopInputActions,
   foldCustomEventVocabulary,
+  foldMetricRows,
+  foldVariantLeaderboard,
   buildWorldHeatmap,
   buildWorldHeatmapStats,
   buildGazeHeatmap,
@@ -94,7 +96,7 @@ import {
   type FunnelStepResultRow,
   type SceneRetentionRow,
   type LoadBounceBandRow,
-  type VariantLeaderboardRow,
+  type VariantLeaderboardCountsRow,
   type HeatmapBinRow,
   type MeshCountRow,
   type MeshDwellRow,
@@ -226,8 +228,14 @@ export async function createMssqlStore(): Promise<CollectorStore> {
     // aggregation builder and run through the same SQL Server path — and therefore
     // the same parity coverage and the same numeric coercion — as the canned
     // aggregates below.
-    runMetric: (projectId, metric, options) =>
-      runMssqlQuery<Record<string, unknown>>(msc, compileMetric(metric, projectId, options, d)),
+    runMetric: async (projectId, metric, options) =>
+      foldMetricRows(
+        metric,
+        await runMssqlQuery<Record<string, unknown>>(
+          msc,
+          compileMetric(metric, projectId, options, d),
+        ),
+      ),
     describeMetric: (projectId, metric, options) => ({
       dialect: d.name,
       spec: compileMetric(metric, projectId, options, d),
@@ -409,8 +417,13 @@ export async function createMssqlStore(): Promise<CollectorStore> {
       runMssqlQuery<SceneRetentionRow>(msc, buildSceneRetention(projectId, opts, d)),
     loadBounceFunnel: (projectId, opts = {}) =>
       runMssqlQuery<LoadBounceBandRow>(msc, buildLoadBounceFunnel(projectId, opts, d)),
-    variantLeaderboard: (projectId, opts) =>
-      runMssqlQuery<VariantLeaderboardRow>(msc, buildVariantLeaderboard(projectId, opts, d)),
+    variantLeaderboard: async (projectId, opts) =>
+      foldVariantLeaderboard(
+        await runMssqlQuery<VariantLeaderboardCountsRow>(
+          msc,
+          buildVariantLeaderboard(projectId, opts, d),
+        ),
+      ),
     getSessionEvents: (projectId, sessionId) => msGetSessionEvents(msc, projectId, sessionId),
     streamSessionEvents: (projectId, sessionId) => msStreamSessionEvents(msc, projectId, sessionId),
     getSessionMeta: (projectId, sessionId) => msGetSessionMeta(msc, projectId, sessionId),

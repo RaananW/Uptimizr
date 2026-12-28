@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
-import { buildVariantLeaderboard, duckdbDialect } from "../index.js";
-import type { FunnelStepInput, VariantLeaderboardRow } from "../index.js";
+import {
+  buildVariantLeaderboard,
+  duckdbDialect,
+  foldMetricRows,
+  foldVariantLeaderboard,
+  twoProportionTest,
+} from "../index.js";
+import type {
+  FunnelStepInput,
+  VariantLeaderboardCountsRow,
+  VariantLeaderboardRow,
+} from "../index.js";
 import { createDuckdbClient, type DuckdbClient } from "../duckdb/client.js";
 import { migrateDuckdb } from "../duckdb/migrations.js";
 import { insertEvents } from "../duckdb/events.js";
@@ -37,17 +47,29 @@ async function run(
   db: DuckdbClient,
   opts: Parameters<typeof buildVariantLeaderboard>[1],
 ): Promise<VariantLeaderboardRow[]> {
-  const rows = await runDuckdbQuery<VariantLeaderboardRow>(
+  return foldVariantLeaderboard(await counts(db, opts));
+}
+
+/** The rows as the query returns them, before the statistics are added. */
+function counts(
+  db: DuckdbClient,
+  opts: Parameters<typeof buildVariantLeaderboard>[1],
+): Promise<VariantLeaderboardCountsRow[]> {
+  return runDuckdbQuery<VariantLeaderboardCountsRow>(
     db,
     buildVariantLeaderboard(PID, opts, duckdbDialect),
   );
-  return rows.map((r) => ({
-    variant: r.variant,
-    views: Number(r.views),
-    sessions: Number(r.sessions),
-    conversions: Number(r.conversions),
-    avg_dwell_ms: Number(r.avg_dwell_ms),
-  }));
+}
+
+/**
+ * `sessions` one-variant sessions named after `name`, of which the first
+ * `conversions` go on to purchase.
+ */
+function cohort(name: string, sessions: number, conversions: number): AnyEvent[] {
+  return Array.from({ length: sessions }, (_, i) => [
+    ev(`${name}-${i}`, name, T0),
+    ...(i < conversions ? [ev(`${name}-${i}`, "purchase", T0 + 1_000)] : []),
+  ]).flat();
 }
 
 /** The fixture used by most cases (see per-assertion reasoning inline). */
@@ -162,5 +184,122 @@ describe("buildVariantLeaderboard", () => {
     const limited = await run(db, { ...RANGE, conversion: CONVERSION, limit: 2 });
     expect(limited).toHaveLength(2);
     expect(limited.map((r) => r.variant)).toEqual(["red", "blue"]);
+  });
+
+  describe("significance against the pooled rest (#365)", () => {
+    const PURCHASE: FunnelStepInput = { type: "custom", name: "purchase" };
+    const OPTS = { ...RANGE, conversion: PURCHASE };
+    const UNTESTED = { p: null, ci95: [null, null] };
+
+    it("tests each variant against all the others, without the conversion event", async () => {
+      await insertEvents(db, [
+        ...cohort("red", 100, 40),
+        ...cohort("blue", 80, 16),
+        ...cohort("green", 60, 12),
+      ]);
+      // `purchase` converts by definition; counting it would add 68 of 68 to
+      // every rest and make all three variants look terrible.
+      const raw = Object.fromEntries((await counts(db, OPTS)).map((r) => [r.variant, r]));
+      expect(raw.red).toMatchObject({ rest_sessions: 140, rest_conversions: 28 });
+      expect(raw.blue).toMatchObject({ rest_sessions: 160, rest_conversions: 52 });
+      expect(raw.green).toMatchObject({ rest_sessions: 180, rest_conversions: 56 });
+      expect(raw.purchase).toMatchObject({ rest_sessions: null, rest_conversions: null });
+
+      const v = byVariant(await run(db, OPTS));
+      // red 0.4 against 0.2, pooled 68/240: z = 0.2 / sqrt(p(1-p)(1/100 + 1/140)) = 3.39.
+      expect(v.red.p).toBeCloseTo(0.000699, 5);
+      expect(v.red.ci95[0]).toBeGreaterThan(0);
+      expect(v.red.ci95[0]).toBeLessThan(0.2);
+      expect(v.red.ci95[1]).toBeGreaterThan(0.2);
+      expect(v.purchase).toMatchObject(UNTESTED);
+      expect(v.red).not.toHaveProperty("rest_sessions");
+      expect(v.red).not.toHaveProperty("rest_conversions");
+    });
+
+    it("gives two variants one p-value and mirrored intervals", async () => {
+      await insertEvents(db, [...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
+      const v = byVariant(await run(db, OPTS));
+      expect(v.red.p).not.toBeNull();
+      expect(v.blue.p).toBe(v.red.p);
+      expect(v.blue.ci95[0]).toBeCloseTo(-(v.red.ci95[1] as number), 6);
+      expect(v.blue.ci95[1]).toBeCloseTo(-(v.red.ci95[0] as number), 6);
+    });
+
+    it("does not let limit shrink the rest", async () => {
+      await insertEvents(db, [
+        ...cohort("red", 100, 40),
+        ...cohort("blue", 80, 16),
+        ...cohort("green", 60, 12),
+      ]);
+      const all = byVariant(await run(db, OPTS));
+      const [top, ...others] = await run(db, { ...OPTS, limit: 1 });
+      expect(others).toEqual([]);
+      expect(top).toEqual(all.red);
+    });
+
+    it("reports nothing for a single variant, or without a conversion", async () => {
+      await insertEvents(db, cohort("red", 100, 40));
+      expect(byVariant(await run(db, OPTS)).red).toMatchObject({ sessions: 100, ...UNTESTED });
+      expect(await run(db, { ...OPTS, variant: { type: "custom", name: "red" } })).toMatchObject([
+        { variant: "red", ...UNTESTED },
+      ]);
+      for (const row of await run(db, RANGE)) expect(row).toMatchObject(UNTESTED);
+    });
+
+    it("reports nothing when every variant is itself a conversion", async () => {
+      await insertEvents(db, [...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
+      for (const row of await run(db, { ...RANGE, conversion: { type: "custom" } })) {
+        expect(row).toMatchObject(UNTESTED);
+      }
+    });
+
+    it("reports nothing for a handful of sessions, however lopsided", async () => {
+      // 3 of 3 against 0 of 3 would read as p = 0.014 with an interval clear of 0.
+      await insertEvents(db, [...cohort("red", 3, 3), ...cohort("blue", 3, 0)]);
+      const naive = twoProportionTest(3, 3, 0, 3);
+      expect(naive.p).toBeLessThan(0.05);
+      expect(naive.ci95[0]).toBeGreaterThan(0);
+      const v = byVariant(await run(db, OPTS));
+      expect(v.red).toMatchObject(UNTESTED);
+      expect(v.blue).toMatchObject(UNTESTED);
+    });
+
+    it("does not call two zero rates equal", async () => {
+      await insertEvents(db, [...cohort("red", 200, 0), ...cohort("blue", 200, 0)]);
+      const v = byVariant(await run(db, OPTS));
+      // twoProportionTest answers p = 1 here; with no conversion at all there is
+      // no evidence either way.
+      expect(v.red).toMatchObject(UNTESTED);
+    });
+  });
+});
+
+describe("foldVariantLeaderboard", () => {
+  const row = { variant: "red", views: 1, sessions: 100, conversions: 40, avg_dwell_ms: 0 };
+
+  it("reads counts a driver returned as strings", () => {
+    const numbers = foldVariantLeaderboard([{ ...row, rest_sessions: 140, rest_conversions: 28 }]);
+    const strings = foldVariantLeaderboard([
+      { ...row, rest_sessions: "140", rest_conversions: "28" },
+    ] as unknown as VariantLeaderboardCountsRow[]);
+    expect(strings).toEqual(numbers);
+    expect(numbers[0]!.p).not.toBeNull();
+  });
+
+  it("starts reporting at an expected count of five", () => {
+    const p = (conversions: number): number | null =>
+      foldVariantLeaderboard([{ ...row, conversions, rest_sessions: 100, rest_conversions: 4 }])[0]!
+        .p;
+    // Pooled 9/200 on 100 sessions expects 4.5 conversions; 10/200 expects 5.
+    expect(p(5)).toBeNull();
+    expect(p(6)).not.toBeNull();
+  });
+
+  it("applies to variant_leaderboard only when run by metric id", () => {
+    const rows = [{ ...row, rest_sessions: null, rest_conversions: null }];
+    expect(foldMetricRows("variant_leaderboard", rows)).toEqual([
+      { ...row, p: null, ci95: [null, null] },
+    ]);
+    expect(foldMetricRows("top_meshes", rows)).toBe(rows);
   });
 });

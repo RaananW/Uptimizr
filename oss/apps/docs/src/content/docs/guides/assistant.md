@@ -102,7 +102,7 @@ Because the request originates in the browser, the provider must allow cross-ori
   bound the result, so ask for `summary` when the answer could be large. Prefer questions that map
   to a small result and pass `limit` / `scene` / a tight range as well.
 - **An evaluated tool catalog.** The tools the assistant hands your model are not just generated —
-  they are measured. A bank of 84 real analytics questions is run against a deterministic fixture
+  they are measured. A bank of 85 real analytics questions is run against a deterministic fixture
   set through this same catalog whenever it changes, and each answer is scored on tool selection,
   argument correctness and accuracy, so a tool description that makes a model pick badly shows up as
   a failed case. The harness is in the repository at

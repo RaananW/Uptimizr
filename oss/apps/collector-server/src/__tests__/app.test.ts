@@ -339,8 +339,24 @@ function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
       { band: 3, sessions: 8, bounced: 6 },
     ],
     variantLeaderboard: async () => [
-      { variant: "red", views: 12, sessions: 8, conversions: 3, avg_dwell_ms: 4200 },
-      { variant: "blue", views: 7, sessions: 5, conversions: 1, avg_dwell_ms: 3100 },
+      {
+        variant: "red",
+        views: 12,
+        sessions: 8,
+        conversions: 3,
+        avg_dwell_ms: 4200,
+        p: null,
+        ci95: [-0.33, 0.55],
+      },
+      {
+        variant: "blue",
+        views: 7,
+        sessions: 5,
+        conversions: 1,
+        avg_dwell_ms: 3100,
+        p: null,
+        ci95: [-0.55, 0.33],
+      },
     ],
     getSessionEvents: async () => [],
     streamSessionEvents: async function* () {},
@@ -662,8 +678,24 @@ describe("collector app", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { variant: "red", views: 12, sessions: 8, conversions: 3, avg_dwell_ms: 4200 },
-      { variant: "blue", views: 7, sessions: 5, conversions: 1, avg_dwell_ms: 3100 },
+      {
+        variant: "red",
+        views: 12,
+        sessions: 8,
+        conversions: 3,
+        avg_dwell_ms: 4200,
+        p: null,
+        ci95: [-0.33, 0.55],
+      },
+      {
+        variant: "blue",
+        views: 7,
+        sessions: 5,
+        conversions: 1,
+        avg_dwell_ms: 3100,
+        p: null,
+        ci95: [-0.55, 0.33],
+      },
     ]);
     await app.close();
   });

@@ -74,6 +74,7 @@ import {
   buildAggregateTrajectories,
   buildTimeseries,
   buildTopMeshes,
+  buildVariantLeaderboard,
   buildTopMeshesBySource,
   buildTopMeshesTrend,
   buildWorldHeatmap,
@@ -1034,6 +1035,66 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     build: (d) => buildLoadBounceFunnel(PID, PARITY_RANGE, d),
     sortKeys: ["band"],
     golden: [],
+  },
+  {
+    // Variant → conversion leaderboard (#150, #365), scored on one of its own
+    // custom events. `add_to_cart` is viewed at T0+19s (s1) and T0+20s / +21s
+    // (s2); only s1 reaches `level_complete` (T0+22s), 3 s after its view, which
+    // is also the only view with a later boundary. `level_complete` *is* the
+    // conversion, so its rest is `null` and it is left out of `add_to_cart`'s,
+    // which leaves nobody to compare with. Hand-verified.
+    name: "variantLeaderboard",
+    build: (d) =>
+      buildVariantLeaderboard(
+        PID,
+        { ...PARITY_RANGE, conversion: { type: "custom", name: "level_complete" } },
+        d,
+      ),
+    sortKeys: ["variant"],
+    golden: [
+      {
+        variant: "add_to_cart",
+        views: 3,
+        sessions: 2,
+        conversions: 1,
+        avg_dwell_ms: 3000,
+        rest_sessions: 0,
+        rest_conversions: 0,
+      },
+      {
+        variant: "level_complete",
+        views: 1,
+        sessions: 1,
+        conversions: 1,
+        avg_dwell_ms: 0,
+        rest_sessions: null,
+        rest_conversions: null,
+      },
+    ],
+  },
+  {
+    // The pooled rest itself (#365): scored on a `runtime_error` nobody meets
+    // after a view, both variants are testable and each is the other's rest.
+    // `limit: 1` returns one row and must not shrink the pool behind it.
+    name: "variantLeaderboardRest",
+    build: (d) =>
+      buildVariantLeaderboard(
+        PID,
+        { ...PARITY_RANGE, conversion: { type: "runtime_error" }, limit: 1 },
+        d,
+      ),
+    sortKeys: ["variant"],
+    golden: [
+      {
+        variant: "add_to_cart",
+        views: 3,
+        sessions: 2,
+        conversions: 0,
+        avg_dwell_ms: 3000,
+        rest_sessions: 1,
+        rest_conversions: 0,
+      },
+    ],
   },
 
   // --- Query DSL v1 (ADR 0051 §3) ----------------------------------------

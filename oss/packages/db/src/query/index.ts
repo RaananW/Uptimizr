@@ -37,6 +37,10 @@ export * from "./aggregations.js";
 // and coarse types. No I/O, no dialect — browser-safe like the builders.
 export * from "./customEventVocabulary.js";
 
+// The variant leaderboard fold (#365): tests each variant's conversion rate
+// against the pooled rest. Pure arithmetic over the counts the builder returns.
+export * from "./variantLeaderboard.js";
+
 // Engine-neutral event → row mapping (isomorphic; imports only @uptimizr/schema).
 export {
   toEventRow,

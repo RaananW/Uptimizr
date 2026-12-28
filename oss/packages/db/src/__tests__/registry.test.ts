@@ -47,6 +47,7 @@ import {
   foldCustomEventVocabulary,
   type CustomEventVocabularySampleRow,
 } from "../query/customEventVocabulary.js";
+import { foldMetricRows } from "../query/variantLeaderboard.js";
 import * as aggregations from "../query/aggregations.js";
 import { duckdbDialect } from "../query/duckdbDialect.js";
 import type { Dialect } from "../query/dialect.js";
@@ -243,6 +244,8 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   interactionsBySource: "interaction_sources",
   funnel: "funnel",
   loadBounceFunnel: "load_bounce_funnel",
+  variantLeaderboard: "variant_leaderboard",
+  variantLeaderboardRest: "variant_leaderboard",
   // The query DSL (ADR 0051 §3) compiles onto the metric's own builder, so a
   // DSL case exercises exactly that metric's row schema.
   "dsl:topMeshes": "top_meshes",
@@ -289,9 +292,9 @@ const GENERIC_CASE_DIMENSIONS: Readonly<Record<string, readonly DimensionId[]>> 
 };
 
 /**
- * The four aggregations the parity harness does not cover yet. They are run
+ * The three aggregations the parity harness does not cover yet. They are run
  * directly against the same in-memory DuckDB fixtures so the row-schema check
- * stays 69/69 rather than 65/69.
+ * stays 69/69 rather than 66/69.
  */
 const EXTRA_METRIC_QUERIES: ReadonlyArray<{
   metric: MetricId;
@@ -309,10 +312,6 @@ const EXTRA_METRIC_QUERIES: ReadonlyArray<{
   {
     metric: "scene_retention",
     build: (d) => aggregations.buildSceneRetention(PARITY_PROJECT_ID, PARITY_RANGE, d),
-  },
-  {
-    metric: "variant_leaderboard",
-    build: (d) => aggregations.buildVariantLeaderboard(PARITY_PROJECT_ID, PARITY_RANGE, d),
   },
 ];
 
@@ -487,13 +486,14 @@ const REGISTRY_EXTRA_EVENTS: readonly AnyEvent[] = [
  * query — turns those into the one-row-per-name result with discovered prop
  * types. The raw payload is an intermediate that never leaves the store layer,
  * so it is the *folded* rows the registry schema must describe, and the folded
- * rows this suite checks.
+ * rows this suite checks. `variant_leaderboard` is folded for the same reason:
+ * the query counts and `foldMetricRows` adds the statistics (#365).
  */
 function apiRows(
   metric: MetricId,
   rows: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
-  if (metric !== "custom_event_vocabulary") return [...rows];
+  if (metric !== "custom_event_vocabulary") return foldMetricRows(metric, [...rows]);
   return foldCustomEventVocabulary(
     rows as unknown as readonly CustomEventVocabularySampleRow[],
   ) as unknown as Record<string, unknown>[];

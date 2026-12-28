@@ -161,5 +161,33 @@ describe("memory store", () => {
     expect(byVariant.blue).toMatchObject({ views: 2, sessions: 2, conversions: 1 });
     expect(byVariant.blue.avg_dwell_ms).toBeCloseTo(3000, 3);
     expect(byVariant.green).toMatchObject({ views: 1, conversions: 0, avg_dwell_ms: 0 });
+    // A handful of sessions says nothing about either variant (#365).
+    expect(byVariant.red).toMatchObject({ p: null, ci95: [null, null] });
+  });
+
+  it("variantLeaderboard: tests a variant against the rest, like the SQL stores (#365)", async () => {
+    const store = createMemoryStore({ projectId: "p1", apiKey: "k1" });
+    const c = (sessionId: string, name: string, ts: number) =>
+      evt({ type: "custom", sessionId, ts, name } as Partial<AnyEvent> & { type: string });
+    const cohort = (name: string, sessions: number, conversions: number): AnyEvent[] =>
+      Array.from({ length: sessions }, (_, i) => [
+        c(`${name}-${i}`, name, 0),
+        ...(i < conversions ? [c(`${name}-${i}`, "add_to_cart", 1000)] : []),
+      ]).flat();
+    await store.insertEvents([
+      ...cohort("red", 100, 40),
+      ...cohort("blue", 80, 16),
+      ...cohort("green", 60, 12),
+    ]);
+    // `limit` cuts the rows, not the rest: these are the numbers
+    // `variantLeaderboard.test.ts` in `@uptimizr/db` gets from DuckDB.
+    const rows = await store.variantLeaderboard("p1", {
+      conversion: { type: "custom", name: "add_to_cart" },
+      limit: 2,
+    });
+    expect(rows.map((r) => [r.variant, r.p])).toEqual([
+      ["red", 0.000699],
+      ["blue", expect.any(Number)],
+    ]);
   });
 });

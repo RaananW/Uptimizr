@@ -172,6 +172,34 @@ describe("POST /api/v1/query", () => {
     );
   });
 
+  it("judges variant rows like the canned endpoint, and hides the pooled counts (#365)", async () => {
+    // `runMetric` runs the builder without the route, so the fold has to happen
+    // behind it or the DSL would answer with `rest_sessions` and no `p`.
+    const conversion = { type: "custom", name: "level_complete" };
+    const res = await post(
+      query("variant_leaderboard", { format: "full", filters: { conversion } }),
+    );
+    expect(res.statusCode).toBe(200);
+    const canned = await app.inject({
+      method: "GET",
+      url:
+        `/api/v1/variant-leaderboard?since=${PARITY_RANGE.since}&until=${PARITY_RANGE.until}` +
+        `&conversion=${encodeURIComponent(JSON.stringify(conversion))}`,
+      headers: { "x-api-key": QUERY_KEY },
+    });
+    expect(canned.statusCode).toBe(200);
+    expect(res.json()).toEqual(canned.json());
+    expect(sorted(res.json())[0]).toEqual({
+      variant: "add_to_cart",
+      views: 3,
+      sessions: 2,
+      conversions: 1,
+      avg_dwell_ms: 3000,
+      p: null,
+      ci95: [null, null],
+    });
+  });
+
   it("honours the row cap", async () => {
     const res = await post(query("top_meshes", { limit: 1 }));
     const body = res.json() as { meta: { truncated: boolean }; rows: unknown[] };

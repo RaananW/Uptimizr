@@ -1,7 +1,7 @@
 ---
 title: Query endpoints
 description: The collector's read API — sessions, heatmaps, mesh and performance aggregates, and replay.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-28
 ---
 
 All read endpoints take `x-api-key` and the [shared parameters](/docs/api/overview/). Reads are
@@ -238,7 +238,7 @@ including each column's unit and each metric's caveats.
 | `GET` | `/api/v1/funnel` | `funnel` | bucket | `since`, `until`, `scene`, `cameraMode`, `steps`, `format` | An ordered, per-session conversion funnel over caller-supplied step predicates (ADR 0038): how many sessions reached each step in order. One row per step, 0-based. The OSS collector has no authoring surface, so the steps come from the caller. |
 | `GET` | `/api/v1/scene-retention` | `scene_retention` | row | `since`, `until`, `limit`, `format` | Directed scene→scene links weighted by how many distinct sessions made each consecutive transition (#147), derived purely from the observed order of `scene_change` markers. One row per link, busiest first. The zero-config level funnel. |
 | `GET` | `/api/v1/load-bounce` | `load_bounce_funnel` | bucket | `since`, `until`, `scene`, `bands`, `format` | Sessions bucketed by their initial load time, with how many bounced in each band (#152) — a bounce being a session that produced no interaction at or after its first asset load. One row per band. Turns 'slow loads cost you customers' into a number. |
-| `GET` | `/api/v1/variant-leaderboard` | `variant_leaderboard` | row | `since`, `until`, `scene`, `cameraMode`, `variant`, `conversion`, `limit`, `format` | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, and the mean dwell before the visitor switched or converted. One row per variant, ranked by views. |
+| `GET` | `/api/v1/variant-leaderboard` | `variant_leaderboard` | row | `since`, `until`, `scene`, `cameraMode`, `variant`, `conversion`, `limit`, `format` | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, whether that rate differs from the other variants' (`p` and `ci95`, against the pooled rest), and the mean dwell before the visitor switched or converted. One row per variant, ranked by views. |
 
 ## Insights & anomalies
 
@@ -380,6 +380,37 @@ been accepted, so a client can correct itself instead of guessing:
   ],
 }
 ```
+
+## Is a variant really better?
+
+`/api/v1/variant-leaderboard` ranks the `custom` events a configurator emits by views. Give it a
+`conversion` event, and every row also says whether that variant's conversion rate differs from
+**all the other variants pooled together**:
+
+```jsonc
+// GET /api/v1/variant-leaderboard?conversion={"type":"custom","name":"add_to_cart"}
+[
+  { "variant": "red", "views": 128, "sessions": 96, "conversions": 41, "avg_dwell_ms": 5200,
+    "p": 0.020453, "ci95": [0.025597, 0.294478] },
+  { "variant": "blue", "views": 97, "sessions": 84, "conversions": 22, "avg_dwell_ms": 4100,
+    "p": 0.020453, "ci95": [-0.294478, -0.025597] }
+]
+```
+
+`ci95` is the 95% interval of the variant's rate minus the others', in proportions: here `red`
+converts between 3 and 29 percentage points better. `p` is the two-sided p-value of the same
+comparison. Read `ci95` first: if it contains 0, the data doesn't separate the variant from the rest.
+
+- **The rest, not a rival.** Two variants that both beat the rest aren't shown to differ from each
+  other. With exactly two variants, the rest is the other one.
+- **Narrow `variant`** to the events that really are variants. The default is every `custom` event,
+  and all of them form the rest, including those past `limit`. The conversion event itself is never
+  tested and never part of the rest.
+- **Both are `null`** without a `conversion`, with a single variant, or when there is too little data
+  (an expected count below 5). A `null` means "can't tell", never "no difference".
+- **It isn't an experiment.** Visitors choose what they view, and a session that viewed several
+  variants counts once under each. A small `p` is a reason to run a test, not proof of a cause.
+- **Every row is its own test.** Among twenty variants, about one shows `p` < 0.05 by chance.
 
 ## Insights — baselines, movers, anomalies, significance and health
 
@@ -575,10 +606,11 @@ and the **test is picked from what the measure is**, never from the caller:
   difference significant; `effect` and `effectUnit` say whether it matters.
 
 :::caution[Two windows, not two segments]
-A variant-versus-variant or device-versus-device contrast needs the bucket series
-split by a promoted dimension, which is not available yet. Passing `segment` or
-`refSegment` returns `400` naming the window parameters, rather than answering a
-segment question with a window comparison.
+A device-versus-device contrast needs the bucket series split by a promoted
+dimension, which is not available yet. Passing `segment` or `refSegment` returns
+`400` naming the window parameters, rather than answering a segment question with a
+window comparison. To judge a variant's conversion, use the
+[variant leaderboard](#is-a-variant-really-better).
 :::
 
 ### `/api/v1/insights/scene-health`

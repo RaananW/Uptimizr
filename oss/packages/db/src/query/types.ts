@@ -968,6 +968,27 @@ export interface VariantLeaderboardRow {
   sessions: number;
   conversions: number;
   avg_dwell_ms: number;
+  /**
+   * Two-sided p-value for "this variant converts like the pooled rest", or
+   * `null` when there is nothing to test or too little data to test it (#365).
+   */
+  p: number | null;
+  /**
+   * 95% interval of this variant's conversion rate minus the rest's, as
+   * `[lo, hi]`; `[null, null]` whenever `p` is `null`.
+   */
+  ci95: [number | null, number | null];
+}
+
+/**
+ * One row as `buildVariantLeaderboard` returns it, before
+ * `foldVariantLeaderboard` turns the two `rest_*` counts into `p` and `ci95`.
+ * They sum `sessions` and `conversions` over every other variant, whether or not
+ * `limit` returned it, and are `null` for a row that is not tested.
+ */
+export interface VariantLeaderboardCountsRow extends Omit<VariantLeaderboardRow, "p" | "ci95"> {
+  rest_sessions: number | null;
+  rest_conversions: number | null;
 }
 
 /**

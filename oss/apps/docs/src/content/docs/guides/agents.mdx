@@ -1,7 +1,7 @@
 ---
 title: Building agents on Uptimizr
 description: The AI-first analytics layer end to end — the semantic metric registry, capability discovery, OpenAPI, the MCP server, the in-browser assistant, agent-shaped result formats, scoped keys and the evaluation harness.
-lastUpdated: 2026-11-26
+lastUpdated: 2026-12-28
 ---
 
 import { Card, CardGrid } from "@astrojs/starlight/components";
@@ -388,8 +388,10 @@ Read **`ci95` before `p`**. An interval that straddles 0 means you cannot tell y
 p-value says, and `powerNote` states the smallest difference these sample sizes could have detected at
 all — which is the difference between "no effect" and "no data". Note that Welch counts **buckets**,
 not events: `n` is days or hours, because frame samples inside one day are not independent. And it
-compares two *windows*, not two segments: a variant-versus-variant contrast is a `400`, not a wrong
-answer.
+compares two *windows*, not two segments: a device-versus-device contrast is a `400`, not a wrong
+answer. For "does this variant convert better?", call `variant_leaderboard` with a `conversion`
+event: each row carries its own [`p` and `ci95`](/docs/api/query/#is-a-variant-really-better)
+against all the other variants pooled.
 
 `insight_scene_health` is the one to open an *unscoped* investigation with. It scores each scene over
 six weighted factors and returns them least healthy first, so "where do I start" is one call. Open the
@@ -580,7 +582,7 @@ Full reference: [API keys and capabilities](/docs/api/overview/#api-keys-and-cap
 
 "AI-first" is a claim until something measures it. The repository carries an **evaluation harness**
 (`oss/packages/agent-eval`, private to the repo — it is an instrument, not a shipped package): a bank
-of **84** real analytics questions, asked of an agent through the _real_ collector over a
+of **85** real analytics questions, asked of an agent through the _real_ collector over a
 deterministic fixture set, and scored on **tool selection**, **argument correctness** and **answer
 accuracy**.
 

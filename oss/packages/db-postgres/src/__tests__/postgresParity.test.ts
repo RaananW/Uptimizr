@@ -141,6 +141,8 @@ describe.skipIf(!available)("postgres parity (vs golden, vs duckdb)", () => {
       "interactionsBySource",
       "funnel",
       "loadBounceFunnel",
+      "variantLeaderboard",
+      "variantLeaderboardRest",
       // Compiled through the query DSL rather than called directly (ADR 0051 §3):
       // the delegated compiler's specs must execute here like any other.
       "dsl:topMeshes",

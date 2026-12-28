@@ -70,11 +70,13 @@ import {
   defaultCellSizeForBounds,
   duckdbDialect,
   foldCustomEventVocabulary,
+  foldVariantLeaderboard,
   nodeSampleRowToEvent,
   type CustomEventVocabularySampleRow,
   type FunnelStepInput,
   type QuerySpec,
   type SpatialStatsRow,
+  type VariantLeaderboardCountsRow,
   type WorldAabb,
 } from "@uptimizr/db/query";
 import {
@@ -792,10 +794,10 @@ export async function handleRequest(db: WasmDb, req: DemoRequest): Promise<DemoR
         conversion = p.data;
       }
 
-      const rows = await db.all(
+      const rows = await db.all<VariantLeaderboardCountsRow>(
         buildVariantLeaderboard(pid, { ...readOpts(sp), variant, conversion }, duckdbDialect),
       );
-      return ok(rows);
+      return ok(foldVariantLeaderboard(rows));
     }
 
     // Discovered custom-event vocabulary (ADR 0051 §5), mirroring the collector's

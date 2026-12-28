@@ -61,12 +61,14 @@ Work through the method below with the read-only tools it names, then answer.
    behind something to be clicked at all) and `flow_links` (people look at the target and never
    click it). One of these usually _is_ the drop-off.
 
-6. **Compare variants honestly.** `variant_leaderboard` ranks variants by conversion. A leaderboard
-   is not a verdict: check each variant's sample size before repeating its rate, and say plainly
-   when two variants are too close or too small to separate. `insight_significance` can test a
-   metric with a portable bucket series across two **windows**; it does not test one segment against
-   another, and if you ask it to it will say so — report that limitation rather than inventing a
-   p-value.
+6. **Compare variants honestly.** `variant_leaderboard` ranks variants by views. Pass the
+   `conversion` event, and a `variant` predicate when the project emits custom events that are not
+   variants, and each row tests its conversion rate against **all the other variants pooled**. Read
+   `ci95` before `p`: an interval that contains 0 means the data does not separate the variant from
+   the rest. `p: null` means there was nothing to compare or too little data, never "no difference".
+   The test does not compare two named variants with each other unless there are only two, and with
+   many variants one of them will look significant by chance. `insight_significance` answers a
+   different question: one metric across two **windows**.
 
 7. **See whether this is new.** `insight_movers`{{#scene}} (`scene="{{scene}}"`){{/scene}} ranks
    what changed against the previous equal window, so you can tell "this funnel has always been bad"

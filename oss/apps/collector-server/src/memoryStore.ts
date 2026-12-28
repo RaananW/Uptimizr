@@ -6,6 +6,7 @@ import {
   clampMetadataLimit,
   evaluateBucketMeasure,
   foldCustomEventVocabulary,
+  foldVariantLeaderboard,
   toEventRow,
   MAX_ENABLED_SUBSCRIPTIONS,
   MAX_SUBSCRIPTIONS_PER_PROJECT,
@@ -568,7 +569,31 @@ export function createMemoryStore({
         avg_dwell_ms: a.dwellSamples > 0 ? a.dwellSum / a.dwellSamples : 0,
       }));
       rows.sort((x, y) => y.views - x.views || (x.variant < y.variant ? -1 : 1));
-      return rows.slice(0, opts.limit ?? 50);
+
+      // The pooled rest, by the rule `buildVariantLeaderboard` documents: a
+      // variant that is itself the conversion event is neither tested nor pooled.
+      const sameEvents =
+        conversionStep != null &&
+        conversionStep.type === variantStep.type &&
+        (!conversionStep.mesh || conversionStep.mesh === (variantStep.mesh ?? ""));
+      const testable = rows.filter(
+        (row) =>
+          conversionStep != null &&
+          !(sameEvents && (!conversionStep.name || conversionStep.name === row.variant)),
+      );
+      const total = (count: "sessions" | "conversions"): number =>
+        testable.reduce((sum, row) => sum + row[count], 0);
+      const pooled = { sessions: total("sessions"), conversions: total("conversions") };
+      return foldVariantLeaderboard(
+        rows.slice(0, opts.limit ?? 50).map((row) => {
+          const tested = testable.includes(row);
+          return {
+            ...row,
+            rest_sessions: tested ? pooled.sessions - row.sessions : null,
+            rest_conversions: tested ? pooled.conversions - row.conversions : null,
+          };
+        }),
+      );
     },
     getSessionEvents: async (_projectId, sessionId) => forSession(sessionId),
     streamSessionEvents: async function* (_projectId, sessionId) {

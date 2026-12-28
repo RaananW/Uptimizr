@@ -1,7 +1,7 @@
 {
   "scripted": {
     "passRate": 1,
-    "recordedAt": "2026-09-19T09:47:47.562Z",
+    "recordedAt": "2026-12-28T09:47:19.663Z",
     "tolerance": 0,
     "cases": {
       "ar_placement_effort": true,
@@ -31,6 +31,7 @@
       "insights_scene_health_weekly": true,
       "insights_significance_window": true,
       "insights_significance_variant_segments": true,
+      "insights_significance_untestable_metric": true,
       "interaction_top_meshes": true,
       "interaction_input_sources": true,
       "interaction_kinds": true,

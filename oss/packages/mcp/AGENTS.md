@@ -311,7 +311,8 @@ with recommendations. Read one before improvising: `skills/weekly-scene-health/S
   interval and a p-value for one metric across two windows, with the test chosen from what the
   measure is. Read `ci95` before `p` — an interval straddling 0 means you cannot tell yet — and
   read `powerNote`, which distinguishes "no effect" from "not enough data". It compares two
-  _windows_, not two segments.
+  _windows_, not two segments; for a variant's conversion, read `p` and `ci95` on
+  `variant_leaderboard`, which test it against all the other variants pooled.
 - Tool definitions are pure (`buildRequest`) and must stay unit-testable without a live collector.
 
 ## Programmatic API
