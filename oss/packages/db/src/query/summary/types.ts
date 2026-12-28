@@ -4,7 +4,7 @@
  * Zod mirrors the collector serialises through in `schema.ts`.
  */
 
-import type { ColumnUnit, MetricId } from "@uptimizr/metrics";
+import type { ColumnUnit, MetricId, QueryTier } from "@uptimizr/metrics";
 
 /**
  * The `format` querystring shared by every registry-served aggregate endpoint.
@@ -57,7 +57,10 @@ export interface TableMeta {
   sampleSize: SampleSize;
   /** Number of rows in this response. */
   rows: number;
-  /** Whether the row cap was reached, so more rows may exist. */
+  /**
+   * Whether rows were, or may have been, left out. A result with exactly as many
+   * rows as its cap counts, because nothing shows whether more exist.
+   */
   truncated: boolean;
   limits: ResultLimits;
 }
@@ -285,8 +288,18 @@ export interface SummaryContext {
   range?: { since?: number | null; until?: number | null };
   /** Applied filter values; `format` is stripped for you. */
   filters?: Readonly<Record<string, unknown>>;
-  /** The row cap that was in force, so `truncated` can be derived. */
+  /**
+   * The `limit` the caller named, if any. Leave it out otherwise: the default the
+   * metric applied is the registry's, and `rowCap()` reads it there.
+   */
   limit?: number;
+  /** The tier that computed the rows, which decides that default. */
+  tier?: QueryTier;
+  /**
+   * Whether rows were left out, where the caller knows. It wins over the guess
+   * from the row count, which can't tell a full result from a cut one.
+   */
+  truncated?: boolean;
   /**
    * The effective spatial cell size (ADR 0040 §1), when the collector resolved
    * one. Turns a cluster's cell-index extent into a world-space `region` drill

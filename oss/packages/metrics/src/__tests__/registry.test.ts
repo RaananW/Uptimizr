@@ -285,6 +285,8 @@ describe("metric registry — internal consistency", () => {
       expect(metric.limits.maxRows).toBeGreaterThan(0);
       expect(metric.limits.maxSummaryRows).toBeGreaterThan(0);
       expect(metric.limits.maxSummaryRows).toBeLessThanOrEqual(metric.limits.maxRows);
+      const { defaultLimit, maxRows } = metric.limits;
+      if (defaultLimit != null) expect(defaultLimit, metric.id).toBeLessThanOrEqual(maxRows);
     }
   });
 

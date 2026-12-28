@@ -6,7 +6,7 @@
  * bundle. This subpath (`@uptimizr/db/query`) exposes ONLY the pure, isomorphic
  * pieces — the dialect-agnostic query builders, the DuckDB dialect, the option /
  * row types, and the engine-neutral event-row mapping — all of which depend only
- * on `@uptimizr/schema`. It carries no `node:`/DOM imports and is safe to bundle
+ * on `@uptimizr/schema` and `@uptimizr/metrics`. It carries no `node:`/DOM imports and is safe to bundle
  * into a Service Worker or the browser (e.g. the in-browser DuckDB-Wasm demo
  * store, see `docs/phases/demo-in-browser-design.md`).
  *

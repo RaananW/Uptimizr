@@ -41,7 +41,13 @@
  * handing it none.
  */
 
-import { getMetric, type MetricDefinition, type MetricId } from "@uptimizr/metrics";
+import {
+  getMetric,
+  rowCap,
+  type MetricDefinition,
+  type MetricId,
+  type QueryTier,
+} from "@uptimizr/metrics";
 import {
   axisColumn,
   columnsOf,
@@ -106,7 +112,7 @@ export interface ComparisonMeta {
   previous: ComparisonSide;
   /** Rows in the joined result. */
   rows: number;
-  /** Whether either side hit its row cap, so a key may be missing from one. */
+  /** Whether either side reached its row cap, so a key may be missing from one. */
   truncated: boolean;
   /**
    * Welch's t over the two windows' per-bucket values — present only for a
@@ -150,8 +156,10 @@ export interface ComparisonContext {
   previousRange: ResultRange;
   currentSegment?: Readonly<Record<string, string>>;
   previousSegment?: Readonly<Record<string, string>>;
-  /** The row cap in force, so `truncated` can be derived. */
+  /** The `limit` the caller named, if any; the metric's own default otherwise. */
   limit?: number;
+  /** The tier that computed both sides, which decides that default. */
+  tier?: QueryTier;
   /** Extra caveats true of this comparison only. */
   caveats?: readonly string[];
   /** Cap on the movers digest; defaults to the registry's `maxSummaryRows`. */
@@ -344,8 +352,8 @@ export function compareRows(
       ? welchOf(definition, current, previous, column, additive)
       : null;
 
-  const cap = ctx.limit ?? definition.limits.maxRows;
-  const truncated = Number.isFinite(cap) && (current.length >= cap || previous.length >= cap);
+  const cap = rowCap(definition, ctx);
+  const truncated = cap != null && (current.length >= cap || previous.length >= cap);
 
   const caveats = [...definition.caveats, ...(ctx.caveats ?? [])];
   if (!proportional) {
@@ -361,7 +369,7 @@ export function compareRows(
   if (truncated) {
     caveats.push(
       `One or both windows hit the ${cap}-row cap, so a key missing from a side may be truncated ` +
-        "rather than absent.",
+        "rather than absent, and the totals, shares and significance cover the returned rows only.",
     );
   }
   if (keys.length === 0) {
@@ -489,6 +497,12 @@ export function summarizeComparison(
         `(${totalDelta >= 0 ? "+" : ""}${formatNumber(totalDelta)}` +
         `${totalPct == null ? "" : `, ${totalPct >= 0 ? "+" : ""}${formatShare(totalPct)}`}) ${window}.`;
 
+  // A cut side was totalled over the rows it returned, not over the whole window.
+  const scope =
+    meta.truncated && (meta.current.total != null || meta.previous.total != null)
+      ? " Totals are of the returned rows only."
+      : "";
+
   const biggest = top[0];
   const mover =
     biggest == null || biggest.delta == null || biggest.label.length === 0
@@ -521,7 +535,7 @@ export function summarizeComparison(
     top,
     rest: { rows: restRows.length, delta: restDelta },
     ...(meta.overall != null ? { overall: meta.overall } : {}),
-    reading: `${headline}${mover}${trend}`,
+    reading: `${headline}${scope}${mover}${trend}`,
     caveats: meta.caveats,
   };
 }

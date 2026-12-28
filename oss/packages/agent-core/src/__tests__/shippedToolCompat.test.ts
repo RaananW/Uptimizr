@@ -84,8 +84,10 @@ const EXPECTED_ADDED_PARAMS: Readonly<Record<string, readonly string[]>> = {
  * Shipped tools whose `limit` maximum is now higher than the 1,000 every
  * hand-written tool stated. The route always accepted more; the generated schema
  * says so since it reads each route's maximum from the registry. A call that was
- * valid still is. A maximum may never go **down** here. The description keeps the
- * shipped sentence and adds how to keep a large answer small.
+ * valid still is. A maximum may never go **down** here.
+ *
+ * Every `limit` description keeps the shipped sentence and adds to it: the default
+ * that applies, and how to keep a large answer small.
  */
 const RAISED_LIMITS: Readonly<Record<string, number>> = {
   aggregate_paths: 50_000,
@@ -157,17 +159,17 @@ describe("shipped tool compatibility", () => {
       it("is generated with an identical definition for every shipped parameter", () => {
         expect(actual).toBeDefined();
         for (const [param, schema] of Object.entries(expected.properties ?? {})) {
-          const raised = param === "limit" ? RAISED_LIMITS[name] : undefined;
-          if (raised == null) {
+          if (param !== "limit") {
             expect(actual?.properties?.[param], `${name}.${param}`).toEqual(schema);
             continue;
           }
           const shipped = schema as { maximum: number; description: string };
-          expect(raised).toBeGreaterThan(shipped.maximum);
+          const raised = RAISED_LIMITS[name];
+          if (raised != null) expect(raised).toBeGreaterThan(shipped.maximum);
           const { description, ...bounds } = actual?.properties?.[param] as typeof shipped;
           expect({ ...bounds, description: shipped.description }, `${name}.${param}`).toEqual({
             ...shipped,
-            maximum: raised,
+            maximum: raised ?? shipped.maximum,
           });
           expect(description.startsWith(`${shipped.description} `)).toBe(true);
         }

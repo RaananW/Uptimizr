@@ -89,7 +89,7 @@ Its input _is_ the query DSL, so it can run any metric above with any filter tha
   measure is a count and both windows clear the metric's minimum. Never subtract two results by hand.
 - **`explain: true`** — the compiled plan instead of the rows: the tier, the SQL with its parameters
   left unbound, `params` by name and type (never value), `rowsScanned`, and `warnings` (a capture
-  channel that produced nothing, a sample below the metric's minimum, a truncated result).
+  channel that produced nothing, or a sample below the metric's minimum).
 - **`drillQuery`** — every row of a `summary` carries the whole query narrowed to that row, ready to
   send straight back.
 - `order` takes a measure column, and only where the result is a ranked list.

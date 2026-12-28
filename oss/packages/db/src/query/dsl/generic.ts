@@ -62,6 +62,7 @@
  */
 
 import {
+  GENERIC_DEFAULT_LIMIT,
   dimensionColumn,
   type DimensionId,
   type GenericMeasure,
@@ -117,9 +118,6 @@ export interface GenericQueryOptions {
   /** Row cap. Always applied — a generic group-by is unbounded without one. */
   limit?: number;
 }
-
-/** The default row cap when a caller names none. */
-const DEFAULT_GENERIC_LIMIT = 200;
 
 /** Session attributes read out of the `session_start` payload, by dimension. */
 const SESSION_ATTRIBUTE_PATHS: Readonly<Record<string, readonly string[]>> = {
@@ -409,7 +407,7 @@ export function compileGenericGroupBy(
     ...dimensions.map((dimension) => `${dimension.expression} ASC`),
   ].join(", ");
 
-  const limit = bag.add("limit", "u32", opts.limit ?? DEFAULT_GENERIC_LIMIT);
+  const limit = bag.add("limit", "u32", opts.limit ?? GENERIC_DEFAULT_LIMIT);
   const groupBy =
     dimensions.length === 0
       ? ""

@@ -72,7 +72,13 @@ import {
   type ResultFormat,
   type SummaryContext,
 } from "@uptimizr/db";
-import { allMetrics, getMetric, type MetricDefinition, type MetricId } from "@uptimizr/metrics";
+import {
+  allMetrics,
+  defaultLimit,
+  getMetric,
+  type MetricDefinition,
+  type MetricId,
+} from "@uptimizr/metrics";
 import type { CollectorStore } from "../store.js";
 import { requireCapability } from "../auth.js";
 
@@ -317,6 +323,7 @@ function summaryContextFor(
   metric: MetricDefinition,
   request: FastifyRequest,
   range: ResolvedWindow,
+  truncated: boolean,
 ): SummaryContext {
   const query = (request.query ?? {}) as Record<string, unknown>;
   const filters: Record<string, unknown> = { ...query, since: range.since, until: range.until };
@@ -326,6 +333,7 @@ function summaryContextFor(
   return {
     range: { since: range.since, until: range.until },
     filters,
+    truncated,
   };
 }
 
@@ -511,6 +519,8 @@ export const insightRoutes: FastifyPluginAsync<Options> = async (app, { store })
 
   /** The resolved window of the request in flight, for the envelope hook. */
   const resolvedRanges = new WeakMap<FastifyRequest, ResolvedWindow>();
+  /** Requests whose handler left rows out. No other insight cuts its result. */
+  const cutResults = new WeakSet<FastifyRequest>();
 
   /**
    * `format=table | summary` for the two derived metrics (ADR 0051 §2).
@@ -532,7 +542,7 @@ export const insightRoutes: FastifyPluginAsync<Options> = async (app, { store })
       unknown
     >[];
     const range = resolvedRanges.get(request) ?? { since: 0, until: 0 };
-    const context = summaryContextFor(metric, request, range);
+    const context = summaryContextFor(metric, request, range, cutResults.has(request));
     const shaped =
       format === "table"
         ? tableResult(metric, rows, context)
@@ -644,7 +654,11 @@ export const insightRoutes: FastifyPluginAsync<Options> = async (app, { store })
         },
       );
 
-      const rows: MoverRow[] = rankMovers(inputs, req.query.limit ?? 10);
+      const rows: MoverRow[] = rankMovers(
+        inputs,
+        req.query.limit ?? defaultLimit("insight_movers"),
+      );
+      if (rows.length < inputs.length) cutResults.add(req);
       return rows;
     },
   );
@@ -852,12 +866,16 @@ export const insightRoutes: FastifyPluginAsync<Options> = async (app, { store })
         const rows = await store.scenes(resolved.projectId, {
           since: range.since,
           until: range.until,
-          limit: HEALTH_MAX_SCENES,
+          // One more than a request may score, only to learn that it exists.
+          limit: HEALTH_MAX_SCENES + 1,
         });
-        scenes = rows
-          .map((row) => row.scene_id)
-          .filter((id) => id.length > 0)
-          .slice(0, req.query.limit ?? HEALTH_DEFAULT_SCENES);
+        const named = (list: typeof rows): string[] =>
+          list.map((row) => row.scene_id).filter((id) => id.length > 0);
+        scenes = named(rows.slice(0, HEALTH_MAX_SCENES)).slice(
+          0,
+          req.query.limit ?? HEALTH_DEFAULT_SCENES,
+        );
+        if (named(rows).length > scenes.length) cutResults.add(req);
         // A project whose events carry no scene id is still a project: score it
         // as a whole rather than answering with an empty list.
         if (scenes.length === 0) scenes = [""];

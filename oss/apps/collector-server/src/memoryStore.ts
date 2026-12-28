@@ -31,6 +31,7 @@ import type {
   SceneRepresentation,
   SessionMeta,
 } from "@uptimizr/db";
+import { defaultLimit } from "@uptimizr/metrics";
 import type { CollectorStore } from "./store.js";
 
 /** A `session_start` event narrowed to the descriptor fields we surface as meta. */
@@ -202,7 +203,7 @@ export function createMemoryStore({
     // No SQL is compiled here, so there is no plan to show; `explain` falls back
     // to the registry-derived warnings (#304).
     describeMetric: () => null,
-    listSessions: async () => {
+    listSessions: async (_projectId, opts = {}) => {
       const bySession = new Map<string, AnyEvent[]>();
       for (const e of events) {
         if (e.projectId !== projectId) continue;
@@ -210,7 +211,7 @@ export function createMemoryStore({
         list.push(e);
         bySession.set(e.sessionId, list);
       }
-      return [...bySession.entries()].map(([sessionId, list]) => {
+      const rows = [...bySession.entries()].map(([sessionId, list]) => {
         const sorted = [...list].sort((a, b) => a.ts - b.ts);
         const first = sorted[0]!;
         const last = sorted[sorted.length - 1]!;
@@ -226,6 +227,8 @@ export function createMemoryStore({
           ended_at: new Date(last.ts).toISOString(),
         };
       });
+      rows.sort((a, b) => (a.started_at < b.started_at ? 1 : -1));
+      return rows.slice(0, opts.limit ?? defaultLimit("list_sessions"));
     },
     pointerHeatmap: async () => [],
     meshUvHeatmap: async () => [],
@@ -291,7 +294,7 @@ export function createMemoryStore({
     // this store, and an empty vocabulary would make their project context
     // document silently wrong about what the app emits.
     customEventVocabulary: async (_projectId, opts = {}) => {
-      const limit = Math.min(opts.limit ?? 100, 200);
+      const limit = Math.min(opts.limit ?? defaultLimit("custom_event_vocabulary"), 200);
       const sampleRows = Math.min(opts.sampleRows ?? 20, 100);
       const byName = new Map<string, AnyEvent[]>();
       for (const e of forProject()) {
@@ -333,7 +336,7 @@ export function createMemoryStore({
           last_seen: new Date(v.last).toISOString(),
         }))
         .sort((a, b) => b.events - a.events)
-        .slice(0, opts.limit ?? 200);
+        .slice(0, opts.limit ?? defaultLimit("list_scenes"));
     },
     timeseries: async (_projectId, opts = {}) => {
       const interval = (opts.interval ?? 3600) * 1000;
@@ -463,7 +466,7 @@ export function createMemoryStore({
           a.from_scene.localeCompare(b.from_scene) ||
           a.to_scene.localeCompare(b.to_scene),
       );
-      return rows.slice(0, opts.limit ?? 100);
+      return rows.slice(0, opts.limit ?? defaultLimit("scene_retention"));
     },
     loadBounceFunnel: async () => [],
     variantLeaderboard: async (_projectId, opts) => {
@@ -568,7 +571,7 @@ export function createMemoryStore({
         avg_dwell_ms: a.dwellSamples > 0 ? a.dwellSum / a.dwellSamples : 0,
       }));
       rows.sort((x, y) => y.views - x.views || (x.variant < y.variant ? -1 : 1));
-      return rows.slice(0, opts.limit ?? 50);
+      return rows.slice(0, opts.limit ?? defaultLimit("variant_leaderboard"));
     },
     getSessionEvents: async (_projectId, sessionId) => forSession(sessionId),
     streamSessionEvents: async function* (_projectId, sessionId) {

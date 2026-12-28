@@ -188,15 +188,15 @@ token-expensive and hard for a model to read, so **every generated aggregate too
 argument** that picks the envelope the rows arrive in
 ([result formats](/docs/api/query/#result-formats)):
 
-| `format`  | What the tool returns                                                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `table`   | **The tools' default.** `{ meta, rows }` — the same rows plus the metric, range, applied filters, sample size, row count, whether the cap truncated them, and the registry's limits. |
-| `summary` | A bounded digest: top rows, a trend or merged spatial clusters, with shares, a sample size, the metric's caveats and a templated `reading` sentence.                                 |
-| `full`    | The bare rows, and nothing else.                                                                                                                                                     |
+| `format`  | What the tool returns                                                                                                                                                                           |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `table`   | **The tools' default.** `{ meta, rows }` — the same rows plus the metric, range, applied filters, sample size, row count, whether rows may be missing (`truncated`), and the registry's limits. |
+| `summary` | A bounded digest: top rows, a trend or merged spatial clusters, with shares, a sample size, the metric's caveats and a templated `reading` sentence.                                            |
+| `full`    | The bare rows, and nothing else.                                                                                                                                                                |
 
 Omit `format` and you get `table`: the same rows you always got, plus the context to judge them —
-which metric answered, over what range, with which filters, and whether the row cap truncated the
-result. (The HTTP endpoints still default to `full`, so the dashboard is unaffected; the default is
+which metric answered, over what range, with which filters, and whether rows may
+be missing (`truncated`). (The HTTP endpoints still default to `full`, so the dashboard is unaffected; the default is
 the _tool's_, and it travels as an explicit `format=table` on the wire.)
 
 **Reach for `format=summary` whenever the result could be large.** It is capped at the metric's
@@ -241,8 +241,8 @@ Three things it does that no per-metric tool can, and that a model will otherwis
   where the measure is a count and both windows are large enough. An agent should never run two
   queries and subtract them itself.
 - **`explain: true`** — the compiled plan instead of the rows, with `warnings` naming the reasons an
-  answer might mislead: a capture channel that produced nothing in the window, a sample below the
-  metric's own minimum, a result cut off by `limit`. One call before reporting a zero.
+  answer might mislead: a capture channel that produced nothing in the window, or a sample below
+  the metric's own minimum. One call before reporting a zero.
 - **`drillQuery`** — every row of a `summary` carries the whole query narrowed to that row, ready to
   send straight back.
 
@@ -418,7 +418,7 @@ serialised for agents. For every metric it gives:
 | `columns`                | Per-column description and **unit** (`ms`, `fps`, `count`, `ratio`, `world-units`, …), plus which column is the measure to rank by and which names the row.                                                 |
 | `row`                    | The **JSON Schema** of a result row, so a client with no Zod can still validate or shape it.                                                                                                                |
 | `filters` / `dimensions` | The parameters it accepts and the dimensions its rows are keyed by.                                                                                                                                         |
-| `limits`                 | The registry-declared row caps, so nothing asks for an unbounded payload.                                                                                                                                   |
+| `limits`                 | The registry-declared row caps: the most you can ask for, and `defaultLimit`, the rows you get without a `limit`.                                                                                           |
 | `interpretation`         | How to read the result — what a high or low value actually means.                                                                                                                                           |
 | `caveats`                | Small-sample, sampling-rate and capture-gating warnings. **Read these before quoting a number.**                                                                                                            |
 | `sourceChannels`         | The capture channels ([ADR 0012](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0012-sampling-and-fidelity.md)) that feed it — if a channel is off, the metric is empty by design, not by accident. |

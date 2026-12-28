@@ -62,6 +62,7 @@ import {
 } from "@uptimizr/db";
 import {
   dimensionColumn,
+  rowCap,
   validateQuery,
   type DimensionId,
   type MetricDefinition,
@@ -128,19 +129,21 @@ function parseGetQuery(raw: string): { ok: true; value: unknown } | { ok: false;
 /**
  * Everything the summariser needs about the request that produced the rows.
  * The DSL knows all of it first-hand: the range is required, the filters are
- * already a typed object, and the effective row cap is the query's `limit` or
- * the metric's registry cap.
+ * already a typed object, and the row cap follows from the query's `limit`, the
+ * tier and the registry.
  */
 function summaryContextFor(
   metric: MetricDefinition,
   query: QueryV1,
+  tier: QueryTier,
   cellSize: number | undefined,
   caveats: readonly string[] = [],
 ): SummaryContext {
   return {
     range: { since: query.range.since, until: query.range.until },
     filters: { ...(query.filters ?? {}) },
-    limit: query.limit ?? metric.limits.maxRows,
+    limit: query.limit,
+    tier,
     cellSize,
     // Given the query, every ranked row carries the *query* that narrows to it
     // rather than a bag of filter names (#304) — see `drillQueryFor`.
@@ -280,7 +283,8 @@ async function runComparison(
     previousRange: { since: other.range.since, until: other.range.until },
     currentSegment: query.segment,
     previousSegment: other.segment,
-    limit: query.limit ?? metric.limits.maxRows,
+    limit: query.limit,
+    tier,
   };
   const comparison = compareRows(metric, current, previous, context);
   if (comparison == null) return current;
@@ -401,12 +405,12 @@ async function runQuery(
   const reorder = tier === "delegated" ? query.order : undefined;
   const rows = reorder == null ? raw : applyOrder(raw, reorder);
   const caveats =
-    reorder != null && reordersCappedResult(rows, query.limit ?? metric.limits.maxRows)
+    reorder != null && reordersCappedResult(rows, rowCap(metric, { limit: query.limit, tier }))
       ? [ORDER_AFTER_CAP_CAVEAT]
       : [];
 
   if (query.format === "full") return rows;
-  const context = summaryContextFor(metric, query, resolved.cellSize, caveats);
+  const context = summaryContextFor(metric, query, tier, resolved.cellSize, caveats);
   const shaped =
     query.format === "table"
       ? tableResult(metric, rows, context)
