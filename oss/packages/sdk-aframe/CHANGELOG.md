@@ -1,5 +1,18 @@
 # @uptimizr/aframe
 
+## 1.0.17
+
+### Patch Changes
+
+- Updated dependencies [1027d77]
+- Updated dependencies [87b6e3e]
+- Updated dependencies [ad093d8]
+- Updated dependencies [81cd55b]
+- Updated dependencies [211b237]
+- Updated dependencies [3589a6e]
+  - @uptimizr/sdk-core@1.5.0
+  - @uptimizr/three@1.3.0
+
 ## 1.0.16
 
 ### Patch Changes

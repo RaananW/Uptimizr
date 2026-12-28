@@ -1,5 +1,35 @@
 # @uptimizr/db-mssql
 
+## 2.3.0
+
+### Minor Changes
+
+- 3a608fc: Add `uptimizr list-keys [projectId]` and `uptimizr revoke-key <keyId>` on all four stores. `list-keys` prints each key's id, prefix, label, capabilities, rate limit and dates, never the key or its hash. `revoke-key` revokes a key by its id. The store packages export `listApiKeys` and `revokeApiKey` (`duckdbListApiKeys` and `duckdbRevokeApiKey` in `@uptimizr/db`). On DuckDB, a new key's creation time is now stored in UTC instead of the host's time zone.
+- f2ac80d: Read a session for replay in pages instead of all at once, on every store. The first events of a long session arrive right away, the collector no longer holds the whole session in memory, and it keeps answering other requests while it reads. No query stays open while a slow client consumes the stream. `@uptimizr/db` exports the shared pager (`readSessionPages`) for store implementations.
+
+  **Plan a pause on Postgres and SQL Server if you track nodes.** The first start after the upgrade builds a new index on `node_samples`, and the collector accepts no requests until that is done: about 8 seconds for 4.6 million samples on Postgres in our test, where the index took 159 MB of disk. Other running collectors can't store node samples in the meantime, and on SQL Server an event batch with node samples that waits longer than 15 seconds is lost, so upgrade in a quiet period. Raise your supervisor's startup limit, because an interrupted build starts again from the beginning. The collector prints a line before and after the build. See "Upgrades that build an index" in the collector docs.
+
+  `migratePostgres` and `migrateMssql` take an `onProgress` callback for those lines, and say when they wait for another instance. SQL Server migrations no longer stop at the driver's 15-second limit; they fail if they wait more than two minutes for a table in use (`lockTimeoutMs`).
+
+### Patch Changes
+
+- 317a0b5: Keep passwords out of error messages after common mistakes in a store's address: an unescaped `/`, `?` or `#` in a ClickHouse password, a `,` or a space instead of `;` before `Password=` in a SQL Server connection string, or a Postgres address without `postgres://`. The collector and the `uptimizr` CLI now refuse such a setting with a message that doesn't repeat it. This can't cover every mistake, so still treat logs as sensitive if a store address was wrong.
+
+  `list-keys` and `revoke-key` show the store's host, database and schema only when all of them are plain names. The CLI refuses an argument that contains an API key (`utk_…`), without repeating it. `list-keys` and `revoke-key` also run on Node 22.0 now.
+
+  `createDuckdbClient` releases the database file when opening it fails halfway, so the same process can try again.
+
+- Updated dependencies [2ff6f8b]
+- Updated dependencies [5439322]
+- Updated dependencies [ed63468]
+- Updated dependencies [317a0b5]
+- Updated dependencies [3a608fc]
+- Updated dependencies [8385e02]
+- Updated dependencies [f2ac80d]
+- Updated dependencies [436e285]
+- Updated dependencies [9ec075e]
+  - @uptimizr/db@2.3.0
+
 ## 2.2.5
 
 ### Patch Changes
