@@ -25,7 +25,7 @@ You can try it on a page served from `localhost`, with a port where nothing is l
 ```js
 navigator.sendBeacon("http://localhost:45398/collect", "hello"); // true
 await fetch("http://localhost:45398/collect", { method: "POST", body: "hello" });
-// TypeError: Failed to fetch
+// TypeError: Failed to fetch (Chromium's wording)
 ```
 
 Our SDK used beacons all the time, not only when the page closed. It has had a retry with backoff
@@ -50,7 +50,8 @@ collector was away for 32 seconds each time.
 
 ![Events per second in the second run, before, during and after an outage of 32 seconds. With sdk-core 1.4.1, 510 of 740 events are lost: nearly everything from the outage, and some from the two seconds before it. With 1.5.0, none of 726 are lost.](./outage.png)
 
-The chart shows the second run. Over both runs, the old version sent 154 beacons while nothing was
+The chart shows the second run, from 5 seconds before the outage to 4 seconds after it. Its totals are for the
+whole run, which was a few seconds longer. Over both runs, the old version sent 154 beacons while nothing was
 listening, and all 154 returned `true`. It also lost some events from the two seconds before the outage,
 because they were still waiting for the next batch.
 
@@ -58,8 +59,8 @@ With 1.5.0, the events arrive late instead of never. The first batch came in 9 t
 collector was back, depending on how long each tab was still waiting before its next attempt.
 
 This was Chromium 161, `@uptimizr/collector-server` 2.6.0 on its default DuckDB store, and everything on
-one machine. The share of lost events depends on how long you watch before and after the outage, so the
-ratio itself means little. What matters is that nearly everything from the outage was lost.
+one machine. The ratio depends on how long you watch before and after the outage. What matters is
+that nearly everything from the outage was lost.
 
 ## What it does now
 
@@ -85,13 +86,13 @@ These were the hard parts:
 - **Everyone comes back at once.** The wait between attempts doubles from 1 second up to 60. If all your
   visitors failed together, they would also retry together, just when the collector is starting. Now each
   wait is shortened by a random part of up to half.
-- **Workers have no beacon.** With [`offload: "worker"`](/docs/connectors/sdk-core/#worker-offload-opt-in)
-  the SDK already used `fetch`, so it did retry. Both now share the same code for one attempt, with the
-  same limits.
+- **Workers have no beacon.** With [`offload: "worker"`](/docs/connectors/sdk-core/#worker-offload-opt-in), an
+  option that moves the SDK's processing and sending off the main thread, the SDK already used `fetch`, so it did
+  retry. Both ways now share the code for one attempt, with the same time limit.
 
 The queue is limited to 1,000 events by default. If an outage fills it, the oldest camera and performance
-samples are dropped first, and clicks and custom events only when no samples are left. The full reasoning is
-in [ADR 0064](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0064-fetch-while-the-page-is-open.md),
+samples are dropped first, and clicks and custom events only when no samples are left. The reasoning is in
+[ADR 0064](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0064-fetch-while-the-page-is-open.md),
 and [delivery in the SDK docs](/docs/connectors/sdk-core/#delivery) has the short version.
 
 ## What it costs
@@ -103,9 +104,9 @@ no repeats in the runs above, but
 forces one: the collector dies after storing a batch and before answering, and exactly that batch is stored
 twice.
 
-The collector doesn't filter repeats yet. Each request carries a random `meta.batchId` that stays the same
-when a batch is sent again, so repeats can be recognised, but nothing uses it so far. Until something does,
-counts can be slightly too high around an outage. Before, they were too low, and nothing told you by how much.
+As of January 2027, the collector doesn't filter repeats. Each request carries a random `meta.batchId` that
+stays the same when a batch is sent again, so repeats can be recognised, but nothing uses it so far. Around an
+outage, counts can now be slightly too high. Before, they were too low, and nothing told you by how much.
 
 **Some events can still be lost:**
 
@@ -123,8 +124,8 @@ counts can be slightly too high around an outage. Before, they were too low, and
   - **CORS headers on every answer, errors included.** The browser hides an answer without them, so it looks
     like an outage. The SDK then sends the same batch again and again, it may be stored each time, and later
     events wait behind it.
-  - **No cookie check on `/api/v1/collect`.** A beacon always sent cookies. A cross-origin `fetch` sends none,
-    so a proxy that asks for one now refuses the batches.
+  - **No cookie check on `/api/v1/collect`.** A beacon sends the cookies the browser allows. The SDK's
+    cross-origin `fetch` sends none, so a proxy that asks for one now refuses the batches.
 
   With `debug: true`, the SDK logs a hint after three attempts in a row without a readable answer. See
   [behind a proxy](/docs/api/ingestion/#behind-a-proxy).
@@ -133,13 +134,20 @@ counts can be slightly too high around an outage. Before, they were too low, and
   to keep the audit log forever without telling you. If you used `-1` or a word to keep it forever, set `0`.
   If you change `30d` to `30`, rows older than 30 days are deleted. See
   [configuration](/docs/deploy/collector/#configuration). (`@uptimizr/collector-server` 2.6.0)
-- **The first start on Postgres and SQL Server builds an index** if you
-  [track nodes](/docs/guides/mesh-tracking/#scene-actors-node_transform--opt-in). The collector accepts no
-  requests until it is done: about 8 seconds for 4.6 million samples on Postgres in our test. We didn't
-  measure SQL Server. Pick a quiet period, and raise the startup limit of whatever supervises the process,
-  because an interrupted build starts from the beginning. See
-  [upgrades that build an index](/docs/deploy/collector/#upgrades-that-build-an-index).
-  (`@uptimizr/collector-server` 2.6.0)
+- **The first start on Postgres and SQL Server builds an index** if you [track
+  nodes](/docs/guides/mesh-tracking/#scene-actors-node_transform--opt-in). The collector accepts no requests
+  until it is done: about 8 seconds for 4.6 million samples on Postgres in our test. Raise the startup limit
+  of whatever supervises the process, because an interrupted build starts from the beginning. Pick a quiet
+  period, or choose the moment yourself by running `uptimizr migrate` with the new version first: other
+  running collectors can't store node samples during the build, and the clicks and custom events in the same
+  batch wait with them. (`@uptimizr/collector-server` 2.6.0)
+  - **On SQL Server,** the collector gives up on a batch after 15 seconds. `sdk-core` 1.5.0 sends it again; with
+    earlier versions it is lost, unless you use `offload: "worker"`.
+  - **On Postgres,** batches wait until the build is done. If that takes more than 45 seconds, `sdk-core` 1.5.0
+    sends them again, and they can be stored twice.
+
+  See [upgrades that build an index](/docs/deploy/collector/#upgrades-that-build-an-index).
+
 - **Upgrade the collector before `@uptimizr/mcp` or `@uptimizr/agent-core`.** The `mesh_trend` tool now offers
   up to 2,000 rows, and collectors up to 2.5.3 refuse more than 1,000. See the
   [MCP server](/docs/guides/mcp/). (`@uptimizr/mcp` 1.3.0, `@uptimizr/agent-core` 1.4.0)
@@ -147,7 +155,7 @@ counts can be slightly too high around an outage. Before, they were too low, and
 ## Shipped since last time
 
 Since the [last round-up](/blog/mirrored-and-nothing-looked-wrong/) on 21 December. All of it was released on
-28 December and is on npm. There are many fixes this time, so they are grouped by what you use.
+28 December and is on npm. The changes are grouped by what you use.
 
 ### Sending events
 
@@ -189,10 +197,11 @@ All of these are in `@uptimizr/dashboard` 1.5.0 and `@uptimizr/react` 1.7.0. See
   background refresh. See [when panels load](/docs/deploy/dashboard/#when-panels-load).
 - **Two people can watch live sessions from the same network** without running into the collector's default rate
   limit.
-- **The part-popularity leaderboard loads again.** It asked for more rows than the collector allows, so it failed
-  for every project. Its trend now covers the whole time range in scenes with hundreds of meshes, and its arrow
-  also appears for ranges of one to three weeks there. For scenes with many meshes, update the dashboard as well as the
-  collector.
+- **The part-popularity leaderboard loads again.** It asked for more rows than the collector allows, so it
+  failed for every project. In scenes with hundreds of meshes, the trend now covers the whole time range, and
+  the arrow for rising or falling interest also appears for ranges of one to three weeks. Update the dashboard
+  to get this: updating only the collector makes the old panel load, but it can show a wrong trend there. A
+  single open session no longer shows an arrow, because it had nothing to compare.
 - **The variant leaderboard keeps the success event you picked** while live data comes in.
 
 ### Running a collector
@@ -202,14 +211,15 @@ All of these are in `@uptimizr/collector-server` 2.6.0, with the store packages 
 
 - **List and revoke API keys** with `uptimizr list-keys` and `uptimizr revoke-key <keyId>`, on every store.
   Neither ever prints a key. A revoked key stops working within 5 seconds; on DuckDB, stop the collector to
-  run the command. See [API keys](/docs/deploy/collector/#api-keys-and-capabilities).
+  run the command. Live access that the key already opened can last longer, and
+  [the docs](/docs/deploy/collector/#api-keys-and-capabilities) say how to close it.
 - **Busy dashboards no longer slow down ingestion on DuckDB,** because queries and ingestion now run side by
   side.
 - **Long sessions start replaying almost at once.** The collector reads them in pages on every store, so it needs
   far less memory and keeps answering other requests. See [session replay](/docs/guides/replay/).
-- **DuckDB files that were opened in another tool after a crash** could leave the collector refusing every API key
-  and failing ingestion, once it cleaned up the audit log or someone deleted an annotation, a saved analysis, a
-  panel or a subscription. The collector now handles such files and repairs them.
+- **DuckDB files that were opened in another tool after a crash** no longer break the collector. Before,
+  cleaning up the audit log or deleting an annotation, a saved analysis, a panel or a subscription could make
+  it refuse every API key and fail ingestion. The collector now repairs such files.
 - **Creation dates on DuckDB** are right when the host isn't in UTC. Dates stored before the upgrade stay off by the
   host's offset, because the file doesn't say which time zone they were written in.
 - **Passwords stay out of error messages** after common mistakes in a Postgres, SQL Server or ClickHouse address,
