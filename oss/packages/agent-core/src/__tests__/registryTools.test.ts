@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { allMetrics, getMetric, type MetricDefinition } from "@uptimizr/metrics";
+import { allMetrics, getMetric, maxLimit, type MetricDefinition } from "@uptimizr/metrics";
 import {
   DEFAULT_TOOL_FORMAT,
   describeMetric,
@@ -61,6 +61,48 @@ describe("registryToTools", () => {
       expect(path).not.toContain("collect");
       expect(path).not.toContain(":");
     }
+  });
+
+  it("bounds limit by what the metric's own route accepts, not by a shared maximum", () => {
+    const max = (name: string): number | undefined =>
+      z.toJSONSchema(byName(name).inputSchema.limit as z.ZodType).maximum;
+    expect(max("top_meshes")).toBe(1000);
+    // Three times `limit` rows can come back: risers, fallers and unmoved.
+    expect(max("insight_movers")).toBe(50);
+    expect(max("insight_scene_health")).toBe(10);
+    expect(max("custom_event_vocabulary")).toBe(200);
+    expect(max("variant_leaderboard")).toBe(500);
+    expect(max("position_heatmap")).toBe(10_000);
+    // One row whatever `limit` says, so its route takes any value up to 1,000.
+    expect(max("perf_summary")).toBe(1000);
+    for (const tool of tools) {
+      const metric = getMetric(tool.name) as MetricDefinition;
+      expect("limit" in tool.inputSchema, tool.name).toBe(maxLimit(metric) != null);
+    }
+  });
+
+  it("says how to keep the answer small where a metric can return thousands of rows", () => {
+    const warned: string[] = [];
+    for (const tool of tools) {
+      const { limit, format } = tool.inputSchema as Record<string, z.ZodType | undefined>;
+      if (limit == null) continue;
+      expect(limit.description, tool.name).toMatch(/^Maximum rows to return\./);
+      if (!limit.description?.includes("format=summary")) continue;
+      warned.push(tool.name);
+      // Never advice the tool can't take.
+      expect(format?.safeParse("summary").success, tool.name).toBe(true);
+    }
+    expect(warned.sort()).toEqual([
+      "aggregate_paths",
+      "error_heatmap",
+      "mesh_reachability",
+      "mesh_trend",
+      "perf_heatmap",
+      "position_heatmap",
+      "scene_coverage",
+      "scene_retention",
+      "session_trajectory",
+    ]);
   });
 
   it("carries the registry title and composed prose", () => {

@@ -120,9 +120,10 @@ store-agnostic toolkit.
 that every parity query renders free of the constructs T-SQL rejects. `mssqlParity.test.ts` /
 `mssqlStore.test.ts` probe the server behind `MSSQL_URL` (or the `MSSQL_*` variables) first and
 **skip when no server is reachable**, so the default `pnpm test` stays Docker-free; they create
-throwaway databases and drop them on teardown. Set **`MSSQL_PARITY_REQUIRED=1`** to fail instead
-of skipping — that is what the "Store parity (MSSQL)" CI job does (`pnpm test:parity:mssql` runs
-them locally with `.env` loaded).
+throwaway databases and drop them on teardown. The names are unique per run, so several runs can
+share a server (`MSSQL_TEST_DATABASE` sets the start of the name). Set **`MSSQL_PARITY_REQUIRED=1`**
+to fail instead of skipping — that is what the "Store parity (MSSQL)" CI job does (`pnpm
+test:parity:mssql` runs them locally with `.env` loaded).
 
 ## More
 

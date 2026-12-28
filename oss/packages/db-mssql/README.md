@@ -129,8 +129,8 @@ this package stays a store-agnostic toolkit.
 - `mssqlParity.test.ts` / `mssqlStore.test.ts` — live suites that probe the
   server behind `MSSQL_URL` (or the `MSSQL_*` variables) first and **skip when
   no server is reachable**, so the default `pnpm test` stays Docker-free. They
-  create throwaway databases (`uptimizr_mssql_parity_test`,
-  `uptimizr_mssql_store_test`) and drop them on teardown. Set
+  create throwaway databases with a name of their own per run, so several runs
+  can share a server, and drop them on teardown. Set
   `MSSQL_PARITY_REQUIRED=1` to fail instead of skipping (the CI job does).
 
 Licensed Apache-2.0.

@@ -15,14 +15,16 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SceneRegion } from "@uptimizr/schema";
-import { createClickhouseClient, type ClickhouseClient } from "../client.js";
-import { migrateClickhouse } from "../migrations.js";
+import type { ClickhouseClient } from "../client.js";
 import { getSceneRegions, listSceneRegions, putSceneRegions } from "../sceneRegions.js";
+import {
+  clickhouseReachable,
+  discardTestDatabase,
+  openTestDatabase,
+  testDatabaseName,
+} from "./probe.js";
 
-const CH_URL = process.env.CLICKHOUSE_URL ?? "http://localhost:8123";
-const CH_USER = process.env.CLICKHOUSE_USER ?? "default";
-const CH_PASSWORD = process.env.CLICKHOUSE_PASSWORD ?? "";
-const TEST_DB = "uptimizr_ch_regions_test";
+const DATABASE = testDatabaseName("regions");
 
 const PID = "p1";
 const OTHER_PID = "p2";
@@ -39,41 +41,13 @@ const counter: SceneRegion = {
   bounds: [-1, 0, 1, 1, 2, 3],
 };
 
-/** Probe `/ping` so the suite can skip when the server is unreachable. */
-async function clickhouseReachable(): Promise<boolean> {
-  let reason: unknown;
-  try {
-    const res = await fetch(`${CH_URL.replace(/\/$/, "")}/ping`, {
-      signal: AbortSignal.timeout(2000),
-    });
-    if (res.ok) return true;
-    reason = new Error(`HTTP ${res.status}`);
-  } catch (error) {
-    reason = error;
-  }
-  if (process.env.CLICKHOUSE_PARITY_REQUIRED) {
-    throw new Error(
-      `CLICKHOUSE_PARITY_REQUIRED is set but ClickHouse is unreachable at ${CH_URL}`,
-      { cause: reason },
-    );
-  }
-  return false;
-}
-
 const available = await clickhouseReachable();
 
 describe.skipIf(!available)("clickhouse scene regions", () => {
   let ch: ClickhouseClient;
 
   beforeAll(async () => {
-    const settings = {
-      url: CH_URL,
-      database: TEST_DB,
-      username: CH_USER,
-      password: CH_PASSWORD,
-    };
-    ch = createClickhouseClient(settings);
-    await migrateClickhouse(ch, settings);
+    ch = await openTestDatabase(DATABASE);
   });
 
   beforeEach(async () => {
@@ -81,12 +55,7 @@ describe.skipIf(!available)("clickhouse scene regions", () => {
     await ch.command(`TRUNCATE TABLE IF EXISTS scene_regions`);
   });
 
-  afterAll(async () => {
-    if (ch) {
-      await ch.command(`DROP DATABASE IF EXISTS ${TEST_DB}`);
-      await ch.close();
-    }
-  });
+  afterAll(() => discardTestDatabase(ch, DATABASE));
 
   it("round-trips a region set, ordered by region id", async () => {
     const saved = await putSceneRegions(ch, PID, "lobby", [entrance, counter]);

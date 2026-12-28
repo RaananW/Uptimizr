@@ -105,9 +105,10 @@ store-agnostic toolkit.
 `dialect.test.ts` is a pure unit suite (no server). `postgresParity.test.ts` /
 `postgresStore.test.ts` probe `POSTGRES_URL` (or `DATABASE_URL`) first and **skip when no server is
 reachable**, so the default `pnpm test` stays Docker-free; they use throwaway schemas dropped on
-teardown. Set **`POSTGRES_PARITY_REQUIRED=1`** to fail instead of skipping — that is what the
-"Store parity (Postgres)" CI job does (`pnpm test:parity:postgres` runs them locally with `.env`
-loaded).
+teardown, with a name of their own per run, so several runs can share a server
+(`POSTGRES_TEST_SCHEMA` sets the start of the name). Set **`POSTGRES_PARITY_REQUIRED=1`** to fail
+instead of skipping — that is what the "Store parity (Postgres)" CI job does (`pnpm
+test:parity:postgres` runs them locally with `.env` loaded).
 
 ## More
 

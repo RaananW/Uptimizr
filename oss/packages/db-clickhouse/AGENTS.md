@@ -94,11 +94,13 @@ a store-agnostic toolkit.
 
 ## Tests and parity
 
-`src/__tests__/clickhouseParity.test.ts` and the scene-region suite probe the server at
-`CLICKHOUSE_URL` and **skip when nothing is reachable**, so the default `pnpm test` stays
-Docker-free. Set **`CLICKHOUSE_PARITY_REQUIRED=1`** to turn an unreachable server into a failure —
-that is what the "Store parity (ClickHouse)" CI job does (`pnpm test:parity:clickhouse` runs the
-suite locally with `.env` loaded).
+`src/__tests__/clickhouseParity.test.ts`, `clickhouseStore.test.ts` and the smaller live suites
+beside them probe the server at `CLICKHOUSE_URL` and **skip when nothing is reachable**, so the
+default `pnpm test` stays Docker-free. Each uses a throwaway database with a name of its own per
+run, dropped on teardown, so several runs can share a server (`CLICKHOUSE_TEST_DATABASE` sets the
+start of the name). Set **`CLICKHOUSE_PARITY_REQUIRED=1`** to turn an unreachable server into a
+failure — that is what the "Store parity (ClickHouse)" CI job does (`pnpm test:parity:clickhouse`
+runs the suite locally with `.env` loaded).
 
 ## More
 

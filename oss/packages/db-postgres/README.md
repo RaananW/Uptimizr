@@ -118,6 +118,7 @@ package stays a store-agnostic toolkit.
 - `postgresParity.test.ts` / `postgresStore.test.ts` — live suites that probe
   `POSTGRES_URL` (or `DATABASE_URL`) first and **skip when no server is
   reachable**, so the default `pnpm test` stays Docker-free. They use throwaway
-  schemas that are dropped on teardown.
+  schemas with a name of their own per run, so several runs can share a server,
+  and drop them on teardown.
 
 Licensed Apache-2.0.

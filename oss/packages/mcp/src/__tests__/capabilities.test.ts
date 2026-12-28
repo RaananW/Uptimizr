@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rawTools, readTools, NON_REGISTRY_READ_TOOLS } from "@uptimizr/agent-core";
-import { allMetrics, isResourceMetric, metricCapability } from "@uptimizr/metrics";
+import { allMetrics, isResourceMetric, metricCapability, validateQuery } from "@uptimizr/metrics";
 import { buildCapabilities } from "../capabilities.js";
 
 describe("buildCapabilities", () => {
@@ -65,6 +65,35 @@ describe("buildCapabilities", () => {
         expect(glossary.has(param)).toBe(true);
         expect(glossary.get(param)).toBeTruthy();
       }
+    }
+  });
+
+  // The `limit` text is shared by the per-metric tools and `query`, which hold it
+  // to different caps: `perf_summary` takes 1,000 on its own route, 1 in a query.
+  it("tells the `query` tool which cap its limit is held to", () => {
+    const text = cap.params.find((param) => param.name === "limit")!.description;
+    expect(text).toContain("The `query` tool and endpoint never use `limits.maxLimit`");
+    expect(text).toContain("refuse more than `limits.maxRows`");
+    const query = cap.tools.find((tool) => tool.name === "query")!;
+    expect(query.params).toContain("limit");
+    expect(query.description).toContain("`limit` may not exceed the metric's `limits.maxRows`");
+
+    // And that is what the validator does, for every metric a query can run.
+    const refusal = (metric: string, limit?: number): string[] =>
+      validateQuery({
+        v: 1,
+        metric,
+        range: { since: 1, until: 2 },
+        ...(limit == null ? {} : { limit }),
+      } as Parameters<typeof validateQuery>[0]).issues.map((issue) => issue.code);
+    const fixedSize = metrics.filter(
+      (metric) =>
+        metric.limits.maxLimit != null && !refusal(metric.id).includes("metric_not_queryable"),
+    );
+    expect(fixedSize.map((metric) => metric.id)).toContain("perf_summary");
+    for (const metric of fixedSize) {
+      expect(refusal(metric.id, metric.limits.maxRows), metric.id).not.toContain("limit_too_large");
+      expect(refusal(metric.id, metric.limits.maxLimit), metric.id).toContain("limit_too_large");
     }
   });
 
