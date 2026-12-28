@@ -11,9 +11,13 @@ export interface AsyncState<T> {
 /**
  * Run an async loader and track its `{ data, loading, error }`. Re-runs whenever
  * `deps` change; ignores results from superseded runs so a fast filter change
- * never paints stale data.
+ * never paints stale data. `loader` gets an `AbortSignal` that aborts when its run is
+ * superseded or the component unmounts; pass it to the read to cancel the request too.
  */
-export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): AsyncState<T> {
+export function useAsync<T>(
+  loader: (signal: AbortSignal) => Promise<T>,
+  deps: unknown[],
+): AsyncState<T> {
   const [state, setState] = useState<AsyncState<T>>({
     data: null,
     loading: true,
@@ -21,14 +25,15 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): AsyncSta
   });
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setState((s) => ({ ...s, loading: true, error: null }));
-    loader().then(
+    loader(signal).then(
       (data) => {
-        if (active) setState({ data, loading: false, error: null });
+        if (!signal.aborted) setState({ data, loading: false, error: null });
       },
       (error: unknown) => {
-        if (active) {
+        if (!signal.aborted) {
           setState({
             data: null,
             loading: false,
@@ -37,9 +42,7 @@ export function useAsync<T>(loader: () => Promise<T>, deps: unknown[]): AsyncSta
         }
       },
     );
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, deps);
 
   return state;

@@ -994,6 +994,55 @@ const num = (value: unknown): number => (typeof value === "number" ? value : Num
 const numOrNull = (value: unknown): number | null =>
   value == null ? null : Number.isFinite(Number(value)) ? Number(value) : null;
 
+/** Options every read method of {@link CollectorApi} takes as its last argument. */
+export interface ReadOptions {
+  /**
+   * Cancels the read. The call rejects with the signal's reason at once. The
+   * HTTP request is cancelled too, unless another caller is still waiting for
+   * the same one.
+   */
+  signal?: AbortSignal;
+}
+
+/**
+ * One request that several callers can wait for. A caller that aborts stops
+ * waiting at once, but the request itself is cancelled only when every caller
+ * has aborted, so one panel can never cancel another panel's read.
+ */
+class SharedRequest<T> {
+  private readonly controller = new AbortController();
+  /** Callers that haven't aborted. One without a signal never leaves. */
+  private waiting = 0;
+  readonly result: Promise<T>;
+
+  constructor(run: (signal: AbortSignal) => Promise<T>) {
+    this.result = run(this.controller.signal);
+    // Every caller may have left by the time it fails.
+    this.result.catch(() => {});
+  }
+
+  /** Whether every caller aborted, so there is no result to join. */
+  get cancelled(): boolean {
+    return this.controller.signal.aborted;
+  }
+
+  join(signal?: AbortSignal): Promise<T> {
+    this.waiting += 1;
+    if (!signal) return this.result;
+    return new Promise<T>((resolve, reject) => {
+      const leave = () => {
+        reject(signal.reason as Error);
+        this.waiting -= 1;
+        if (this.waiting === 0) this.controller.abort(signal.reason);
+      };
+      signal.addEventListener("abort", leave, { once: true });
+      const done = () => signal.removeEventListener("abort", leave);
+      this.result.then(done, done);
+      this.result.then(resolve, reject);
+    });
+  }
+}
+
 /** Optional lifecycle hooks for {@link CollectorApi.liveSession}. */
 export interface LiveSessionOptions {
   /**
@@ -1021,7 +1070,8 @@ export type CollectorClientKind = "dashboard" | "assistant" | "agent";
 
 /**
  * Thin, dependency-free client over the collector query API. Construct one per
- * `(baseUrl, apiKey)` pair; methods map one-to-one to query endpoints.
+ * `(baseUrl, apiKey)` pair; methods map one-to-one to query endpoints. Every
+ * read takes {@link ReadOptions} last, whose `signal` cancels it.
  *
  * `client` identifies the caller to the collector's audit log and defaults to
  * `"dashboard"` — the UI case this class exists for. Agent-shaped callers (the
@@ -1049,16 +1099,21 @@ export class CollectorApi {
    * at the same moment (every 3D panel lists the scenes, for one), so a request
    * that is already running is shared instead of sent again.
    */
-  private readonly inFlight = new Map<string, Promise<unknown>>();
+  private readonly inFlight = new Map<string, SharedRequest<unknown>>();
   /** Scene representations by scene id, with when they were fetched (see {@link sceneRepresentation}). */
   private readonly representations = new Map<
     string,
-    { at: number; value: Promise<SceneRepresentation | null> }
+    { at: number; request: SharedRequest<SceneRepresentation | null> }
   >();
   /** `ts` of the newest event {@link sessionEvents} returned, by session (see {@link liveSession}). */
   private readonly loadedUntil = new Map<string, number>();
 
-  private async get<T>(path: string, params: QueryParams = {}): Promise<T> {
+  private async get<T>(
+    path: string,
+    params: QueryParams = {},
+    { signal }: ReadOptions = {},
+  ): Promise<T> {
+    signal?.throwIfAborted();
     const url = new URL(path, ensureTrailingSlash(this.baseUrl));
     for (const [key, value] of Object.entries(params)) {
       if (value != null) url.searchParams.set(key, String(value));
@@ -1067,24 +1122,26 @@ export class CollectorApi {
     const running = this.inFlight.get(key);
     // A caller that joins gets its own copy, so no caller can change what
     // another one reads.
-    if (running) return structuredClone(await running) as T;
-    const request = (async () => {
+    if (running && !running.cancelled) return structuredClone(await running.join(signal)) as T;
+    const request = new SharedRequest<unknown>(async (requestSignal) => {
       const res = await fetch(url, {
         headers: this.headers(),
         cache: "no-store",
+        signal: requestSignal,
       });
       if (!res.ok) {
         const body = await res.text().catch(() => "");
         throw new ApiError(body || res.statusText, res.status);
       }
-      return (await res.json()) as T;
-    })();
+      return (await res.json()) as unknown;
+    });
     this.inFlight.set(key, request);
-    try {
-      return await request;
-    } finally {
-      this.inFlight.delete(key);
-    }
+    const forget = () => {
+      if (this.inFlight.get(key) === request) this.inFlight.delete(key);
+    };
+    // Registered before any caller joins, so the entry is gone when they resume.
+    request.result.then(forget, forget);
+    return (await request.join(signal)) as T;
   }
 
   /**
@@ -1095,8 +1152,8 @@ export class CollectorApi {
    * use — one transport for the whole package, never a second one. The surface
    * stays read-only, aggregate, and project-scoped (ADR 0003 / ADR 0017).
    */
-  read(path: string, params?: QueryParams): Promise<unknown> {
-    return this.get<unknown>(path, params);
+  read(path: string, params?: QueryParams, options?: ReadOptions): Promise<unknown> {
+    return this.get<unknown>(path, params, options);
   }
 
   /**
@@ -1139,13 +1196,13 @@ export class CollectorApi {
    * offers its "Annotate this" / "Save this analysis" actions only when they
    * would actually work.
    */
-  whoami(): Promise<WhoAmI> {
-    return this.get<WhoAmI>("api/v1/whoami");
+  whoami(options?: ReadOptions): Promise<WhoAmI> {
+    return this.get<WhoAmI>("api/v1/whoami", undefined, options);
   }
 
   /** The project's annotations, newest first; a range filter is an overlap test. */
-  annotations(params?: QueryParams): Promise<AnnotationRow[]> {
-    return this.get<AnnotationRow[]>("api/v1/annotations", params);
+  annotations(params?: QueryParams, options?: ReadOptions): Promise<AnnotationRow[]> {
+    return this.get<AnnotationRow[]>("api/v1/annotations", params, options);
   }
 
   /** Leave a note. Requires an `annotate` key. */
@@ -1159,8 +1216,8 @@ export class CollectorApi {
   }
 
   /** The project's glossary, ordered by term. */
-  glossary(params?: QueryParams): Promise<GlossaryRow[]> {
-    return this.get<GlossaryRow[]>("api/v1/glossary", params);
+  glossary(params?: QueryParams, options?: ReadOptions): Promise<GlossaryRow[]> {
+    return this.get<GlossaryRow[]>("api/v1/glossary", params, options);
   }
 
   /** Define (or redefine) a term. Requires an `annotate` key. */
@@ -1171,8 +1228,8 @@ export class CollectorApi {
   }
 
   /** The project's saved analyses, newest first. */
-  analyses(params?: QueryParams): Promise<SavedAnalysisRow[]> {
-    return this.get<SavedAnalysisRow[]>("api/v1/analyses", params);
+  analyses(params?: QueryParams, options?: ReadOptions): Promise<SavedAnalysisRow[]> {
+    return this.get<SavedAnalysisRow[]>("api/v1/analyses", params, options);
   }
 
   /** Save an analysis. Requires an `annotate` key. */
@@ -1200,15 +1257,17 @@ export class CollectorApi {
    * is what describes it, and a caller that wants types reaches for the
    * metric-specific method beside this one.
    */
-  query(query: QueryV1Input): Promise<unknown> {
-    return this.get<unknown>("api/v1/query", {
-      q: JSON.stringify({ format: "full", ...query }),
-    });
+  query(query: QueryV1Input, options?: ReadOptions): Promise<unknown> {
+    return this.get<unknown>(
+      "api/v1/query",
+      { q: JSON.stringify({ format: "full", ...query }) },
+      options,
+    );
   }
 
   /** The project's pinned panels, oldest first. A `query` key is enough. */
-  panels(params?: QueryParams): Promise<PanelSpecRow[]> {
-    return this.get<PanelSpecRow[]>("api/v1/panels", params);
+  panels(params?: QueryParams, options?: ReadOptions): Promise<PanelSpecRow[]> {
+    return this.get<PanelSpecRow[]>("api/v1/panels", params, options);
   }
 
   /** Pin a panel to the project's dashboard. Requires an `annotate` key. */
@@ -1229,34 +1288,38 @@ export class CollectorApi {
     await this.send<null>("DELETE", `api/v1/panels/${encodeURIComponent(id)}`);
   }
 
-  sessions(params?: QueryParams): Promise<SessionSummary[]> {
-    return this.get<SessionSummary[]>("api/v1/sessions", params).then((rows) =>
+  sessions(params?: QueryParams, options?: ReadOptions): Promise<SessionSummary[]> {
+    return this.get<SessionSummary[]>("api/v1/sessions", params, options).then((rows) =>
       rows.map((r) => ({ ...r, events: num(r.events) })),
     );
   }
 
-  pointerHeatmap(params?: QueryParams): Promise<HeatmapBin[]> {
-    return this.get<HeatmapBin[]>("api/v1/heatmaps/pointer", params);
+  pointerHeatmap(params?: QueryParams, options?: ReadOptions): Promise<HeatmapBin[]> {
+    return this.get<HeatmapBin[]>("api/v1/heatmaps/pointer", params, options);
   }
 
   /** Per-mesh texture-space (UV) heatmap (#149): requires a `mesh` param. */
-  meshUvHeatmap(params?: QueryParams): Promise<HeatmapBin[]> {
-    return this.get<HeatmapBin[]>("api/v1/heatmaps/mesh-uv", params);
+  meshUvHeatmap(params?: QueryParams, options?: ReadOptions): Promise<HeatmapBin[]> {
+    return this.get<HeatmapBin[]>("api/v1/heatmaps/mesh-uv", params, options);
   }
 
-  cameraHeatmap(params?: QueryParams): Promise<DirectionBin[]> {
-    return this.get<DirectionBin[]>("api/v1/heatmaps/camera", params);
+  cameraHeatmap(params?: QueryParams, options?: ReadOptions): Promise<DirectionBin[]> {
+    return this.get<DirectionBin[]>("api/v1/heatmaps/camera", params, options);
   }
 
   /** 360° view-coverage histogram: sessions bucketed by how much of the object they saw (#146). */
-  viewCoverageHistogram(params?: QueryParams): Promise<ViewCoverageBin[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/coverage/view-histogram", params).then(
-      (rows) => rows.map((r) => ({ bucket: num(r.bucket ?? 0), sessions: num(r.sessions ?? 0) })),
+  viewCoverageHistogram(params?: QueryParams, options?: ReadOptions): Promise<ViewCoverageBin[]> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/coverage/view-histogram",
+      params,
+      options,
+    ).then((rows) =>
+      rows.map((r) => ({ bucket: num(r.bucket ?? 0), sessions: num(r.sessions ?? 0) })),
     );
   }
 
-  topMeshes(params?: QueryParams): Promise<MeshCount[]> {
-    return this.get<MeshCount[]>("api/v1/meshes/top", params).then((rows) =>
+  topMeshes(params?: QueryParams, options?: ReadOptions): Promise<MeshCount[]> {
+    return this.get<MeshCount[]>("api/v1/meshes/top", params, options).then((rows) =>
       rows.map((r) => ({ ...r, count: num(r.count) })),
     );
   }
@@ -1267,27 +1330,29 @@ export class CollectorApi {
    * most-seen-yet-least-touched objects come first — the inverse of the
    * most-interacted / part-popularity leaderboards.
    */
-  meshBlindSpots(params?: QueryParams): Promise<MeshBlindSpot[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/meshes/blind-spots", params).then((rows) =>
-      rows.map((r) => ({
-        mesh: String(r.mesh ?? ""),
-        visible_ms: num(r.visible_ms ?? 0),
-        vis_samples: num(r.vis_samples ?? 0),
-        interactions: num(r.interactions ?? 0),
-        hover_ms: num(r.hover_ms ?? 0),
-        hover_episodes: num(r.hover_episodes ?? 0),
-      })),
+  meshBlindSpots(params?: QueryParams, options?: ReadOptions): Promise<MeshBlindSpot[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/meshes/blind-spots", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          mesh: String(r.mesh ?? ""),
+          visible_ms: num(r.visible_ms ?? 0),
+          vis_samples: num(r.vis_samples ?? 0),
+          interactions: num(r.interactions ?? 0),
+          hover_ms: num(r.hover_ms ?? 0),
+          hover_episodes: num(r.hover_episodes ?? 0),
+        })),
     );
   }
 
   /** Per-mesh interaction-kind breakdown (#72): how people act on each object. */
-  meshKinds(params?: QueryParams): Promise<MeshInteractionKind[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/meshes/kinds", params).then((rows) =>
-      rows.map((r) => ({
-        mesh: String(r.mesh ?? ""),
-        kind: String(r.kind ?? ""),
-        count: num(r.count ?? 0),
-      })),
+  meshKinds(params?: QueryParams, options?: ReadOptions): Promise<MeshInteractionKind[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/meshes/kinds", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          mesh: String(r.mesh ?? ""),
+          kind: String(r.kind ?? ""),
+          count: num(r.count ?? 0),
+        })),
     );
   }
 
@@ -1296,14 +1361,15 @@ export class CollectorApi {
    * distance in `bucketSize`-wide world-unit bands, with each band's mean
    * distance. Far bands flag meshes/UI reached from an uncomfortable range.
    */
-  reachability(params?: QueryParams): Promise<ReachabilityBin[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/meshes/reachability", params).then((rows) =>
-      rows.map((r) => ({
-        mesh: String(r.mesh ?? ""),
-        bucket: num(r.bucket ?? 0),
-        count: num(r.count ?? 0),
-        avg_distance: num(r.avg_distance ?? 0),
-      })),
+  reachability(params?: QueryParams, options?: ReadOptions): Promise<ReachabilityBin[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/meshes/reachability", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          mesh: String(r.mesh ?? ""),
+          bucket: num(r.bucket ?? 0),
+          count: num(r.count ?? 0),
+          avg_distance: num(r.avg_distance ?? 0),
+        })),
     );
   }
 
@@ -1312,13 +1378,14 @@ export class CollectorApi {
    * input source. Summing a mesh's rows gives its overall rank, so the leaderboard
    * reads both the ranking and the per-row breakdown from this one call.
    */
-  topMeshesBySource(params?: QueryParams): Promise<MeshSourceCount[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/meshes/sources", params).then((rows) =>
-      rows.map((r) => ({
-        mesh: String(r.mesh ?? ""),
-        source: String(r.source ?? ""),
-        count: num(r.count ?? 0),
-      })),
+  topMeshesBySource(params?: QueryParams, options?: ReadOptions): Promise<MeshSourceCount[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/meshes/sources", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          mesh: String(r.mesh ?? ""),
+          source: String(r.source ?? ""),
+          count: num(r.count ?? 0),
+        })),
     );
   }
 
@@ -1327,13 +1394,14 @@ export class CollectorApi {
    * time windows, for the leaderboard's per-mesh sparkline and rising/falling
    * delta. Pass `interval` (seconds) to size the buckets.
    */
-  topMeshesTrend(params?: QueryParams): Promise<MeshTrendPoint[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/meshes/trend", params).then((rows) =>
-      rows.map((r) => ({
-        mesh: String(r.mesh ?? ""),
-        bucket: num(r.bucket ?? 0),
-        count: num(r.count ?? 0),
-      })),
+  topMeshesTrend(params?: QueryParams, options?: ReadOptions): Promise<MeshTrendPoint[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/meshes/trend", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          mesh: String(r.mesh ?? ""),
+          bucket: num(r.bucket ?? 0),
+          count: num(r.count ?? 0),
+        })),
     );
   }
 
@@ -1342,17 +1410,18 @@ export class CollectorApi {
    * app-level action label, split by source (keyboard / gamepad / …). Pairs with
    * {@link interactionsBySource} (the modality share) for the input panel.
    */
-  topInputActions(params?: QueryParams): Promise<InputActionCount[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/input-actions/top", params).then((rows) =>
-      rows.map((r) => ({
-        action: String(r.action ?? ""),
-        source: String(r.source ?? ""),
-        count: num(r.count ?? 0),
-      })),
+  topInputActions(params?: QueryParams, options?: ReadOptions): Promise<InputActionCount[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/input-actions/top", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          action: String(r.action ?? ""),
+          source: String(r.source ?? ""),
+          count: num(r.count ?? 0),
+        })),
     );
   }
 
-  perf(params?: QueryParams): Promise<PerfSummary> {
+  perf(params?: QueryParams, options?: ReadOptions): Promise<PerfSummary> {
     // ClickHouse returns count()/aggregate columns as JSON strings (and NULL for
     // the fps stats when there are no samples). Coerce to numbers so the empty
     // guard (`samples === 0`) and number formatting behave correctly.
@@ -1362,6 +1431,7 @@ export class CollectorApi {
     return this.get<Record<string, unknown> | Record<string, unknown>[]>(
       "api/v1/perf",
       params,
+      options,
     ).then((raw) => {
       const row = (Array.isArray(raw) ? raw[0] : raw) ?? {};
       return {
@@ -1378,42 +1448,46 @@ export class CollectorApi {
    * rendered at. Derives `downscaled_share` from the two counts so the ratio is
    * exact regardless of how each engine returns its aggregates.
    */
-  renderScale(params?: QueryParams): Promise<RenderScaleTruth> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/render-scale", params).then((rows) => {
-      const r = rows[0] ?? {};
-      const downscaled = num(r.downscaled_samples ?? 0);
-      const scaled = num(r.scale_samples ?? 0);
-      return {
-        samples: num(r.samples ?? 0),
-        avg_fps: num(r.avg_fps ?? 0),
-        p50_fps: num(r.p50_fps ?? 0),
-        avg_render_scale: num(r.avg_render_scale ?? 0),
-        p50_render_scale: num(r.p50_render_scale ?? 0),
-        downscaled_samples: downscaled,
-        scale_samples: scaled,
-        downscaled_share: scaled > 0 ? downscaled / scaled : 0,
-      };
-    });
+  renderScale(params?: QueryParams, options?: ReadOptions): Promise<RenderScaleTruth> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/render-scale", params, options).then(
+      (rows) => {
+        const r = rows[0] ?? {};
+        const downscaled = num(r.downscaled_samples ?? 0);
+        const scaled = num(r.scale_samples ?? 0);
+        return {
+          samples: num(r.samples ?? 0),
+          avg_fps: num(r.avg_fps ?? 0),
+          p50_fps: num(r.p50_fps ?? 0),
+          avg_render_scale: num(r.avg_render_scale ?? 0),
+          p50_render_scale: num(r.p50_render_scale ?? 0),
+          downscaled_samples: downscaled,
+          scale_samples: scaled,
+          downscaled_share: scaled > 0 ? downscaled / scaled : 0,
+        };
+      },
+    );
   }
 
   /** Per-session FPS distribution: p05/p50/p95 summarized across sessions (#81). */
-  perfDistribution(params?: QueryParams): Promise<PerfDistribution> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/distribution", params).then((rows) => {
-      const r = rows[0] ?? {};
-      return {
-        sessions: num(r.sessions ?? 0),
-        samples: num(r.samples ?? 0),
-        p05_fps: num(r.p05_fps ?? 0),
-        p50_fps: num(r.p50_fps ?? 0),
-        p95_fps: num(r.p95_fps ?? 0),
-      };
-    });
+  perfDistribution(params?: QueryParams, options?: ReadOptions): Promise<PerfDistribution> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/distribution", params, options).then(
+      (rows) => {
+        const r = rows[0] ?? {};
+        return {
+          sessions: num(r.sessions ?? 0),
+          samples: num(r.samples ?? 0),
+          p05_fps: num(r.p05_fps ?? 0),
+          p50_fps: num(r.p50_fps ?? 0),
+          p95_fps: num(r.p95_fps ?? 0),
+        };
+      },
+    );
   }
 
   /** Histogram of per-session median FPS, bucketed into `bucket`-wide bins (#81). */
-  fpsHistogram(params?: QueryParams): Promise<FpsHistogramBin[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/fps-histogram", params).then((rows) =>
-      rows.map((r) => ({ bucket: num(r.bucket ?? 0), sessions: num(r.sessions ?? 0) })),
+  fpsHistogram(params?: QueryParams, options?: ReadOptions): Promise<FpsHistogramBin[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/fps-histogram", params, options).then(
+      (rows) => rows.map((r) => ({ bucket: num(r.bucket ?? 0), sessions: num(r.sessions ?? 0) })),
     );
   }
 
@@ -1422,13 +1496,19 @@ export class CollectorApi {
    * "view in your room" placement took to settle, bucketed into `bucketMs`-wide
    * bins (default 2000 ms).
    */
-  arPlacementTimeToPlace(params?: QueryParams): Promise<ArPlacementTimeToPlaceBin[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/ar/placement/time-to-place", params).then(
-      (rows) =>
-        rows.map((r) => ({
-          bucket: num(r.bucket ?? 0),
-          placements: num(r.placements ?? 0),
-        })),
+  arPlacementTimeToPlace(
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<ArPlacementTimeToPlaceBin[]> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/ar/placement/time-to-place",
+      params,
+      options,
+    ).then((rows) =>
+      rows.map((r) => ({
+        bucket: num(r.bucket ?? 0),
+        placements: num(r.placements ?? 0),
+      })),
     );
   }
 
@@ -1436,13 +1516,19 @@ export class CollectorApi {
    * AR re-placement distribution (#156, ADR 0048): how many placement settles
    * took exactly `attempts` tries — the friction/hesitation signal.
    */
-  arPlacementAttempts(params?: QueryParams): Promise<ArPlacementAttemptsBin[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/ar/placement/attempts", params).then(
-      (rows) =>
-        rows.map((r) => ({
-          attempts: num(r.attempts ?? 0),
-          placements: num(r.placements ?? 0),
-        })),
+  arPlacementAttempts(
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<ArPlacementAttemptsBin[]> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/ar/placement/attempts",
+      params,
+      options,
+    ).then((rows) =>
+      rows.map((r) => ({
+        attempts: num(r.attempts ?? 0),
+        placements: num(r.placements ?? 0),
+      })),
     );
   }
 
@@ -1451,33 +1537,41 @@ export class CollectorApi {
    * (floor/wall/table/ceiling/unknown) each object was placed on, with the
    * average final scale.
    */
-  arPlacementSurfaces(params?: QueryParams): Promise<ArPlacementSurfaceRow[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/ar/placement/surfaces", params).then(
-      (rows) =>
-        rows.map((r) => ({
-          surface: String(r.surface ?? "unknown"),
-          placements: num(r.placements ?? 0),
-          avg_scale: num(r.avg_scale ?? 0),
-        })),
+  arPlacementSurfaces(
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<ArPlacementSurfaceRow[]> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/ar/placement/surfaces",
+      params,
+      options,
+    ).then((rows) =>
+      rows.map((r) => ({
+        surface: String(r.surface ?? "unknown"),
+        placements: num(r.placements ?? 0),
+        avg_scale: num(r.avg_scale ?? 0),
+      })),
     );
   }
 
   /** Per-session frame-time percentiles in ms: typical (p50) and worst (p95) (#81). */
-  frameTimePercentiles(params?: QueryParams): Promise<FrameTimePercentiles> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/frame-time", params).then((rows) => {
-      const r = rows[0] ?? {};
-      return {
-        sessions: num(r.sessions ?? 0),
-        samples: num(r.samples ?? 0),
-        p50_ms: num(r.p50_ms ?? 0),
-        p95_ms: num(r.p95_ms ?? 0),
-      };
-    });
+  frameTimePercentiles(params?: QueryParams, options?: ReadOptions): Promise<FrameTimePercentiles> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/frame-time", params, options).then(
+      (rows) => {
+        const r = rows[0] ?? {};
+        return {
+          sessions: num(r.sessions ?? 0),
+          samples: num(r.samples ?? 0),
+          p50_ms: num(r.p50_ms ?? 0),
+          p95_ms: num(r.p95_ms ?? 0),
+        };
+      },
+    );
   }
 
   /** Per-session jank rate: median and worst-decile long-frames-per-window (#81). */
-  jankRate(params?: QueryParams): Promise<JankRate> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/jank", params).then((rows) => {
+  jankRate(params?: QueryParams, options?: ReadOptions): Promise<JankRate> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/jank", params, options).then((rows) => {
       const r = rows[0] ?? {};
       return {
         sessions: num(r.sessions ?? 0),
@@ -1489,75 +1583,83 @@ export class CollectorApi {
   }
 
   /** Perf-correlated churn: ended sessions that followed an FPS dip / compile stall (#144). */
-  perfChurn(params?: QueryParams): Promise<PerfChurn> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/churn", params).then((rows) => {
-      const r = rows[0] ?? {};
-      return {
-        sessions: num(r.sessions ?? 0),
-        churn_sessions: num(r.churn_sessions ?? 0),
-        fps_churn_sessions: num(r.fps_churn_sessions ?? 0),
-        stall_churn_sessions: num(r.stall_churn_sessions ?? 0),
-      };
-    });
-  }
-
-  /** FPS segmented by device class (backend / mobile / GPU / browser / OS) (#82, #11). */
-  perfByDevice(params?: QueryParams): Promise<PerfByDevice[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/by-device", params).then((rows) =>
-      rows.map((r) => ({
-        engine: String(r.engine ?? ""),
-        is_mobile: String(r.is_mobile ?? ""),
-        renderer: String(r.renderer ?? ""),
-        browser: String(r.browser ?? ""),
-        os: String(r.os ?? ""),
-        sessions: num(r.sessions ?? 0),
-        samples: num(r.samples ?? 0),
-        p50_fps: num(r.p50_fps ?? 0),
-      })),
-    );
-  }
-
-  /** FPS segmented by scene (#82). */
-  perfByScene(params?: QueryParams): Promise<PerfByScene[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/by-scene", params).then((rows) =>
-      rows.map((r) => ({
-        scene_id: String(r.scene_id ?? ""),
-        sessions: num(r.sessions ?? 0),
-        samples: num(r.samples ?? 0),
-        p50_fps: num(r.p50_fps ?? 0),
-      })),
-    );
-  }
-
-  /** Per-session GPU/memory footprint percentiles (#83). */
-  resourcePercentiles(params?: QueryParams): Promise<ResourcePercentiles> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/resource-percentiles", params).then(
+  perfChurn(params?: QueryParams, options?: ReadOptions): Promise<PerfChurn> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/churn", params, options).then(
       (rows) => {
         const r = rows[0] ?? {};
         return {
           sessions: num(r.sessions ?? 0),
-          samples: num(r.samples ?? 0),
-          p50_js_heap_bytes: num(r.p50_js_heap_bytes ?? 0),
-          p95_js_heap_bytes: num(r.p95_js_heap_bytes ?? 0),
-          p50_texture_bytes: num(r.p50_texture_bytes ?? 0),
-          p95_texture_bytes: num(r.p95_texture_bytes ?? 0),
-          p50_triangles: num(r.p50_triangles ?? 0),
-          p95_triangles: num(r.p95_triangles ?? 0),
+          churn_sessions: num(r.churn_sessions ?? 0),
+          fps_churn_sessions: num(r.fps_churn_sessions ?? 0),
+          stall_churn_sessions: num(r.stall_churn_sessions ?? 0),
         };
       },
     );
   }
 
-  /** Stability-incident counts: context losses + compile stalls (#83). */
-  stabilityCounts(params?: QueryParams): Promise<StabilityCounts> {
-    return this.get<Record<string, unknown>[]>("api/v1/perf/stability", params).then((rows) => {
+  /** FPS segmented by device class (backend / mobile / GPU / browser / OS) (#82, #11). */
+  perfByDevice(params?: QueryParams, options?: ReadOptions): Promise<PerfByDevice[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/by-device", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          engine: String(r.engine ?? ""),
+          is_mobile: String(r.is_mobile ?? ""),
+          renderer: String(r.renderer ?? ""),
+          browser: String(r.browser ?? ""),
+          os: String(r.os ?? ""),
+          sessions: num(r.sessions ?? 0),
+          samples: num(r.samples ?? 0),
+          p50_fps: num(r.p50_fps ?? 0),
+        })),
+    );
+  }
+
+  /** FPS segmented by scene (#82). */
+  perfByScene(params?: QueryParams, options?: ReadOptions): Promise<PerfByScene[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/by-scene", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          scene_id: String(r.scene_id ?? ""),
+          sessions: num(r.sessions ?? 0),
+          samples: num(r.samples ?? 0),
+          p50_fps: num(r.p50_fps ?? 0),
+        })),
+    );
+  }
+
+  /** Per-session GPU/memory footprint percentiles (#83). */
+  resourcePercentiles(params?: QueryParams, options?: ReadOptions): Promise<ResourcePercentiles> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/perf/resource-percentiles",
+      params,
+      options,
+    ).then((rows) => {
       const r = rows[0] ?? {};
       return {
-        context_losses: num(r.context_losses ?? 0),
-        compile_stalls: num(r.compile_stalls ?? 0),
-        incidents: num(r.incidents ?? 0),
+        sessions: num(r.sessions ?? 0),
+        samples: num(r.samples ?? 0),
+        p50_js_heap_bytes: num(r.p50_js_heap_bytes ?? 0),
+        p95_js_heap_bytes: num(r.p95_js_heap_bytes ?? 0),
+        p50_texture_bytes: num(r.p50_texture_bytes ?? 0),
+        p95_texture_bytes: num(r.p95_texture_bytes ?? 0),
+        p50_triangles: num(r.p50_triangles ?? 0),
+        p95_triangles: num(r.p95_triangles ?? 0),
       };
     });
+  }
+
+  /** Stability-incident counts: context losses + compile stalls (#83). */
+  stabilityCounts(params?: QueryParams, options?: ReadOptions): Promise<StabilityCounts> {
+    return this.get<Record<string, unknown>[]>("api/v1/perf/stability", params, options).then(
+      (rows) => {
+        const r = rows[0] ?? {};
+        return {
+          context_losses: num(r.context_losses ?? 0),
+          compile_stalls: num(r.compile_stalls ?? 0),
+          incidents: num(r.incidents ?? 0),
+        };
+      },
+    );
   }
 
   /**
@@ -1565,14 +1667,18 @@ export class CollectorApi {
    * incidents crossed by `(severity, category, backend)`, folding markers and
    * per-session rollups. Off by default, so an empty array is the clean case.
    */
-  graphicsDiagnosticCounts(params?: QueryParams): Promise<GraphicsDiagnosticCount[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/graphics-diagnostics", params).then((rows) =>
-      rows.map((r) => ({
-        severity: String(r.severity ?? ""),
-        category: String(r.category ?? ""),
-        backend: String(r.backend ?? ""),
-        incidents: num(r.incidents ?? 0),
-      })),
+  graphicsDiagnosticCounts(
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<GraphicsDiagnosticCount[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/graphics-diagnostics", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          severity: String(r.severity ?? ""),
+          category: String(r.category ?? ""),
+          backend: String(r.backend ?? ""),
+          incidents: num(r.incidents ?? 0),
+        })),
     );
   }
 
@@ -1586,33 +1692,42 @@ export class CollectorApi {
    * A `query` key is enough — a subscription is project configuration, not a
    * credential, and any webhook secret is masked by the collector.
    */
-  subscriptions(): Promise<Subscription[]> {
-    return this.get<Subscription[]>("api/v1/subscriptions");
+  subscriptions(options?: ReadOptions): Promise<Subscription[]> {
+    return this.get<Subscription[]>("api/v1/subscriptions", undefined, options);
   }
 
   /** One subscription's recent firings, newest first. */
-  subscriptionEvents(id: string, params?: QueryParams): Promise<SubscriptionEvent[]> {
+  subscriptionEvents(
+    id: string,
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<SubscriptionEvent[]> {
     return this.get<SubscriptionEvent[]>(
       `api/v1/subscriptions/${encodeURIComponent(id)}/events`,
       params,
+      options,
     );
   }
 
-  renderingTechnology(params?: QueryParams): Promise<RenderingTechnologyCount[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/rendering-technology", params).then((rows) =>
-      rows.map((r) => ({
-        api: String(r.api ?? ""),
-        backend: String(r.backend ?? ""),
-        apiVersion: String(r.api_version ?? ""),
-        shadingLanguage: String(r.shading_language ?? ""),
-        sessions: num(r.sessions ?? 0),
-      })),
+  renderingTechnology(
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<RenderingTechnologyCount[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/rendering-technology", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          api: String(r.api ?? ""),
+          backend: String(r.backend ?? ""),
+          apiVersion: String(r.api_version ?? ""),
+          shadingLanguage: String(r.shading_language ?? ""),
+          sessions: num(r.sessions ?? 0),
+        })),
     );
   }
 
   /** World-space (3D) pointer heatmap voxels. */
-  worldHeatmap(params?: QueryParams): Promise<WorldHeatmapBin[]> {
-    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/world", params).then((rows) =>
+  worldHeatmap(params?: QueryParams, options?: ReadOptions): Promise<WorldHeatmapBin[]> {
+    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/world", params, options).then((rows) =>
       rows.map((r) => ({
         vx: num(r.vx),
         vy: num(r.vy),
@@ -1623,8 +1738,8 @@ export class CollectorApi {
   }
 
   /** World-space (3D) gaze heatmap voxels — camera-pose surface hits (ADR 0030). */
-  gazeHeatmap(params?: QueryParams): Promise<WorldHeatmapBin[]> {
-    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/gaze", params).then((rows) =>
+  gazeHeatmap(params?: QueryParams, options?: ReadOptions): Promise<WorldHeatmapBin[]> {
+    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/gaze", params, options).then((rows) =>
       rows.map((r) => ({
         vx: num(r.vx),
         vy: num(r.vy),
@@ -1640,8 +1755,8 @@ export class CollectorApi {
    * break. Optional `severity`/`category` narrow to engine diagnostics; `errorKind`
    * narrows to JS errors. Reuses the world-heatmap voxel shape.
    */
-  errorHeatmap(params?: QueryParams): Promise<WorldHeatmapBin[]> {
-    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/errors", params).then((rows) =>
+  errorHeatmap(params?: QueryParams, options?: ReadOptions): Promise<WorldHeatmapBin[]> {
+    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/errors", params, options).then((rows) =>
       rows.map((r) => ({
         vx: num(r.vx),
         vy: num(r.vy),
@@ -1657,8 +1772,8 @@ export class CollectorApi {
    * play-space boundary. Computed on-device; the boundary polygon/room geometry
    * are never captured. Reuses the world-heatmap voxel shape.
    */
-  boundaryHeatmap(params?: QueryParams): Promise<WorldHeatmapBin[]> {
-    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/boundary", params).then((rows) =>
+  boundaryHeatmap(params?: QueryParams, options?: ReadOptions): Promise<WorldHeatmapBin[]> {
+    return this.get<WorldHeatmapBin[]>("api/v1/heatmaps/boundary", params, options).then((rows) =>
       rows.map((r) => ({
         vx: num(r.vx),
         vy: num(r.vy),
@@ -1669,8 +1784,25 @@ export class CollectorApi {
   }
 
   /** Boundary-touch heatmap totals (ADR 0040 §3): the sibling of {@link worldHeatmapStats}. */
-  boundaryHeatmapStats(params?: QueryParams): Promise<SpatialStats> {
-    return this.get<Record<string, unknown>>("api/v1/heatmaps/boundary/stats", params).then(
+  boundaryHeatmapStats(params?: QueryParams, options?: ReadOptions): Promise<SpatialStats> {
+    return this.get<Record<string, unknown>>(
+      "api/v1/heatmaps/boundary/stats",
+      params,
+      options,
+    ).then((r) => ({
+      cellSize: num(r.cellSize ?? 0),
+      cells: num(r.cells ?? 0),
+      hits: num(r.hits ?? 0),
+    }));
+  }
+
+  /**
+   * World heatmap totals (ADR 0040 §3): the true occupied-cell and hit counts
+   * behind the truncated voxel list, plus the effective `cellSize`. Pair with
+   * {@link worldHeatmap} to label coverage and "showing top N of M cells".
+   */
+  worldHeatmapStats(params?: QueryParams, options?: ReadOptions): Promise<SpatialStats> {
+    return this.get<Record<string, unknown>>("api/v1/heatmaps/world/stats", params, options).then(
       (r) => ({
         cellSize: num(r.cellSize ?? 0),
         cells: num(r.cells ?? 0),
@@ -1679,45 +1811,40 @@ export class CollectorApi {
     );
   }
 
-  /**
-   * World heatmap totals (ADR 0040 §3): the true occupied-cell and hit counts
-   * behind the truncated voxel list, plus the effective `cellSize`. Pair with
-   * {@link worldHeatmap} to label coverage and "showing top N of M cells".
-   */
-  worldHeatmapStats(params?: QueryParams): Promise<SpatialStats> {
-    return this.get<Record<string, unknown>>("api/v1/heatmaps/world/stats", params).then((r) => ({
-      cellSize: num(r.cellSize ?? 0),
-      cells: num(r.cells ?? 0),
-      hits: num(r.hits ?? 0),
-    }));
-  }
-
   /** Gaze heatmap totals (ADR 0040 §3): the gaze sibling of {@link worldHeatmapStats}. */
-  gazeHeatmapStats(params?: QueryParams): Promise<SpatialStats> {
-    return this.get<Record<string, unknown>>("api/v1/heatmaps/gaze/stats", params).then((r) => ({
-      cellSize: num(r.cellSize ?? 0),
-      cells: num(r.cells ?? 0),
-      hits: num(r.hits ?? 0),
-    }));
+  gazeHeatmapStats(params?: QueryParams, options?: ReadOptions): Promise<SpatialStats> {
+    return this.get<Record<string, unknown>>("api/v1/heatmaps/gaze/stats", params, options).then(
+      (r) => ({
+        cellSize: num(r.cellSize ?? 0),
+        cells: num(r.cells ?? 0),
+        hits: num(r.hits ?? 0),
+      }),
+    );
   }
 
   /** Top-down floor-plan camera-position heatmap: where visitors stand (ADR 0026). */
-  cameraPositionHeatmap(params?: QueryParams): Promise<PositionBin[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/position", params).then((rows) =>
-      rows.map((r) => ({
-        gx: num(r.gx),
-        gz: num(r.gz),
-        avg_y: num(r.avg_y ?? 0),
-        count: num(r.count ?? 0),
-      })),
+  cameraPositionHeatmap(params?: QueryParams, options?: ReadOptions): Promise<PositionBin[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/position", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          gx: num(r.gx),
+          gz: num(r.gz),
+          avg_y: num(r.avg_y ?? 0),
+          count: num(r.count ?? 0),
+        })),
     );
   }
 
   /** One session's ordered walked path: camera positions, oldest first (ADR 0026). */
-  sessionTrajectory(id: string, params?: QueryParams): Promise<TrajectoryPoint[]> {
+  sessionTrajectory(
+    id: string,
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<TrajectoryPoint[]> {
     return this.get<Record<string, unknown>[]>(
       `api/v1/sessions/${encodeURIComponent(id)}/trajectory`,
       params,
+      options,
     ).then((rows) =>
       rows.map((r) => ({
         ts: num(r.ts),
@@ -1733,8 +1860,8 @@ export class CollectorApi {
    * onto the ground grid and ordered, keyed by session. Overlay one low-opacity
    * poly-line per session so the common routes self-reinforce into desire lines.
    */
-  aggregatePaths(params?: QueryParams): Promise<AggregateTrajectoryPoint[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/paths", params).then((rows) =>
+  aggregatePaths(params?: QueryParams, options?: ReadOptions): Promise<AggregateTrajectoryPoint[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/paths", params, options).then((rows) =>
       rows.map((r) => ({
         session_id: String(r.session_id ?? ""),
         ts: num(r.ts),
@@ -1745,16 +1872,17 @@ export class CollectorApi {
   }
 
   /** View-gated click rays: camera-origin → hit, per voxel and clicked mesh. */
-  clickRays(params?: QueryParams): Promise<ClickRay[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/click-rays", params).then((rows) =>
-      rows.map((r): ClickRay => ({
-        camVoxel: [num(r.cam_vx), num(r.cam_vy), num(r.cam_vz)],
-        origin: [num(r.origin_x), num(r.origin_y), num(r.origin_z)],
-        hitVoxel: [num(r.hit_vx), num(r.hit_vy), num(r.hit_vz)],
-        hit: [num(r.hit_x), num(r.hit_y), num(r.hit_z)],
-        mesh: String(r.mesh ?? ""),
-        count: num(r.count),
-      })),
+  clickRays(params?: QueryParams, options?: ReadOptions): Promise<ClickRay[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/click-rays", params, options).then(
+      (rows) =>
+        rows.map((r): ClickRay => ({
+          camVoxel: [num(r.cam_vx), num(r.cam_vy), num(r.cam_vz)],
+          origin: [num(r.origin_x), num(r.origin_y), num(r.origin_z)],
+          hitVoxel: [num(r.hit_vx), num(r.hit_vy), num(r.hit_vz)],
+          hit: [num(r.hit_x), num(r.hit_y), num(r.hit_z)],
+          mesh: String(r.mesh ?? ""),
+          count: num(r.count),
+        })),
     );
   }
 
@@ -1762,34 +1890,35 @@ export class CollectorApi {
    * Aggregate gaze→mesh flow links for no-timeline directional analysis (§7.5).
    * In position-aware mode (§7.8) each link also carries its standpoint voxel.
    */
-  flowHeatmap(params?: QueryParams): Promise<FlowLink[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/flow", params).then((rows) =>
-      rows.map((r) => {
-        const link: FlowLink = {
-          azimuth_bin: num(r.azimuth_bin),
-          elevation_bin: num(r.elevation_bin),
-          mesh: String(r.mesh ?? ""),
-          count: num(r.count),
-        };
-        if (r.origin_vx != null) {
-          link.originVoxel = [num(r.origin_vx), num(r.origin_vy), num(r.origin_vz)];
-          link.origin = [num(r.origin_x), num(r.origin_y), num(r.origin_z)];
-        }
-        return link;
-      }),
+  flowHeatmap(params?: QueryParams, options?: ReadOptions): Promise<FlowLink[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/flow", params, options).then(
+      (rows) =>
+        rows.map((r) => {
+          const link: FlowLink = {
+            azimuth_bin: num(r.azimuth_bin),
+            elevation_bin: num(r.elevation_bin),
+            mesh: String(r.mesh ?? ""),
+            count: num(r.count),
+          };
+          if (r.origin_vx != null) {
+            link.originVoxel = [num(r.origin_vx), num(r.origin_vy), num(r.origin_vz)];
+            link.origin = [num(r.origin_x), num(r.origin_y), num(r.origin_z)];
+          }
+          return link;
+        }),
     );
   }
 
   /** Distinct scenes (+ activity) for the scene selector (ADR 0010). */
-  scenes(params?: QueryParams): Promise<SceneInfo[]> {
-    return this.get<SceneInfo[]>("api/v1/scenes", params).then((rows) =>
+  scenes(params?: QueryParams, options?: ReadOptions): Promise<SceneInfo[]> {
+    return this.get<SceneInfo[]>("api/v1/scenes", params, options).then((rows) =>
       rows.map((r) => ({ ...r, events: num(r.events) })),
     );
   }
 
   /** Event-volume time-series, bucketed by interval (the 4th dimension). */
-  timeseries(params?: QueryParams): Promise<TimeseriesBucket[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/timeseries", params).then((rows) =>
+  timeseries(params?: QueryParams, options?: ReadOptions): Promise<TimeseriesBucket[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/timeseries", params, options).then((rows) =>
       rows.map((r) => ({
         bucket: num(r.bucket),
         events: num(r.events ?? 0),
@@ -1799,9 +1928,9 @@ export class CollectorApi {
   }
 
   /** Per-event-type counts over the active range (powers the health panel). */
-  eventCounts(params?: QueryParams): Promise<EventTypeCount[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/event-counts", params).then((rows) =>
-      rows.map((r) => ({ event_type: String(r.event_type), count: num(r.count ?? 0) })),
+  eventCounts(params?: QueryParams, options?: ReadOptions): Promise<EventTypeCount[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/event-counts", params, options).then(
+      (rows) => rows.map((r) => ({ event_type: String(r.event_type), count: num(r.count ?? 0) })),
     );
   }
 
@@ -1814,28 +1943,31 @@ export class CollectorApi {
    * factor and computes the score in TypeScript, so the rows are the same on
    * every store. Omit `scene` to score the busiest scenes in the range.
    */
-  sceneHealth(params?: QueryParams): Promise<SceneHealthScore[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/insights/scene-health", params).then(
-      (rows) =>
-        rows.map((r) => ({
-          scene: String(r.scene ?? ""),
-          score: numOrNull(r.score),
-          factors: Array.isArray(r.factors)
-            ? (r.factors as Record<string, unknown>[]).map((f) => ({
-                id: String(f.id ?? ""),
-                metric: String(f.metric ?? ""),
-                raw: numOrNull(f.raw),
-                baseline: numOrNull(f.baseline),
-                score: numOrNull(f.score),
-                weight: num(f.weight ?? 0),
-                unit: String(f.unit ?? ""),
-                note: String(f.note ?? ""),
-              }))
-            : [],
-          sampleSize: num(r.sampleSize ?? 0),
-          since: num(r.since ?? 0),
-          until: num(r.until ?? 0),
-        })),
+  sceneHealth(params?: QueryParams, options?: ReadOptions): Promise<SceneHealthScore[]> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/insights/scene-health",
+      params,
+      options,
+    ).then((rows) =>
+      rows.map((r) => ({
+        scene: String(r.scene ?? ""),
+        score: numOrNull(r.score),
+        factors: Array.isArray(r.factors)
+          ? (r.factors as Record<string, unknown>[]).map((f) => ({
+              id: String(f.id ?? ""),
+              metric: String(f.metric ?? ""),
+              raw: numOrNull(f.raw),
+              baseline: numOrNull(f.baseline),
+              score: numOrNull(f.score),
+              weight: num(f.weight ?? 0),
+              unit: String(f.unit ?? ""),
+              note: String(f.note ?? ""),
+            }))
+          : [],
+        sampleSize: num(r.sampleSize ?? 0),
+        since: num(r.since ?? 0),
+        until: num(r.until ?? 0),
+      })),
     );
   }
 
@@ -1846,11 +1978,19 @@ export class CollectorApi {
    * step with the surviving session count. Authoring lives in the hosted product —
    * here the caller supplies the steps.
    */
-  funnel(steps: FunnelStep[], params?: QueryParams): Promise<FunnelStepResult[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/funnel", {
-      ...params,
-      steps: JSON.stringify(steps),
-    }).then((rows) => rows.map((r) => ({ step: num(r.step), sessions: num(r.sessions ?? 0) })));
+  funnel(
+    steps: FunnelStep[],
+    params?: QueryParams,
+    options?: ReadOptions,
+  ): Promise<FunnelStepResult[]> {
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/funnel",
+      {
+        ...params,
+        steps: JSON.stringify(steps),
+      },
+      options,
+    ).then((rows) => rows.map((r) => ({ step: num(r.step), sessions: num(r.sessions ?? 0) })));
   }
 
   /**
@@ -1860,13 +2000,14 @@ export class CollectorApi {
    * Each row is a consecutive transition `from → to` weighted by distinct
    * sessions, busiest first. `limit` caps the number of links.
    */
-  sceneRetention(params?: QueryParams): Promise<SceneRetentionLink[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/scene-retention", params).then((rows) =>
-      rows.map((r) => ({
-        from: String(r.from_scene ?? ""),
-        to: String(r.to_scene ?? ""),
-        sessions: num(r.sessions ?? 0),
-      })),
+  sceneRetention(params?: QueryParams, options?: ReadOptions): Promise<SceneRetentionLink[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/scene-retention", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          from: String(r.from_scene ?? ""),
+          to: String(r.to_scene ?? ""),
+          sessions: num(r.sessions ?? 0),
+        })),
     );
   }
 
@@ -1878,12 +2019,17 @@ export class CollectorApi {
    */
   loadBounce(
     params?: Omit<QueryParams, "bands"> & { bands?: number[] },
+    options?: ReadOptions,
   ): Promise<LoadBounceBand[]> {
     const { bands, ...rest } = params ?? {};
-    return this.get<Record<string, unknown>[]>("api/v1/load-bounce", {
-      ...rest,
-      ...(bands != null && bands.length > 0 ? { bands: bands.join(",") } : {}),
-    }).then((rows) =>
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/load-bounce",
+      {
+        ...rest,
+        ...(bands != null && bands.length > 0 ? { bands: bands.join(",") } : {}),
+      },
+      options,
+    ).then((rows) =>
       rows.map((r) => ({
         band: num(r.band ?? 0),
         sessions: num(r.sessions ?? 0),
@@ -1903,12 +2049,17 @@ export class CollectorApi {
   variantLeaderboard(
     opts: { variant?: FunnelStep; conversion?: FunnelStep } = {},
     params?: QueryParams,
+    options?: ReadOptions,
   ): Promise<VariantLeaderboardRow[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/variant-leaderboard", {
-      ...params,
-      variant: opts.variant ? JSON.stringify(opts.variant) : undefined,
-      conversion: opts.conversion ? JSON.stringify(opts.conversion) : undefined,
-    }).then((rows) =>
+    return this.get<Record<string, unknown>[]>(
+      "api/v1/variant-leaderboard",
+      {
+        ...params,
+        variant: opts.variant ? JSON.stringify(opts.variant) : undefined,
+        conversion: opts.conversion ? JSON.stringify(opts.conversion) : undefined,
+      },
+      options,
+    ).then((rows) =>
       rows.map((r) => {
         const sessions = num(r.sessions ?? 0);
         const conversions = num(r.conversions ?? 0);
@@ -1925,8 +2076,8 @@ export class CollectorApi {
   }
 
   /** Occupied camera-position voxels for scene coverage / dead-zone analysis (#38). */
-  coverage(params?: QueryParams): Promise<CoverageVoxel[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/coverage", params).then((rows) =>
+  coverage(params?: QueryParams, options?: ReadOptions): Promise<CoverageVoxel[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/coverage", params, options).then((rows) =>
       rows.map((r) => ({
         vx: num(r.vx),
         vy: num(r.vy),
@@ -1937,29 +2088,30 @@ export class CollectorApi {
   }
 
   /** Spatial FPS heatmap voxels — where FPS is bad in world space (#145). */
-  perfHeatmap(params?: QueryParams): Promise<PerfHeatmapVoxel[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/perf", params).then((rows) =>
-      rows.map((r) => ({
-        vx: num(r.vx),
-        vy: num(r.vy),
-        vz: num(r.vz),
-        samples: num(r.samples ?? 0),
-        avgFps: num(r.avg_fps ?? 0),
-        minFps: num(r.min_fps ?? 0),
-      })),
+  perfHeatmap(params?: QueryParams, options?: ReadOptions): Promise<PerfHeatmapVoxel[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/heatmaps/perf", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          vx: num(r.vx),
+          vy: num(r.vy),
+          vz: num(r.vz),
+          samples: num(r.samples ?? 0),
+          avgFps: num(r.avg_fps ?? 0),
+          minFps: num(r.min_fps ?? 0),
+        })),
     );
   }
 
   /** Camera-to-center distance histogram for zoom / distance distribution (#39). */
-  cameraDistance(params?: QueryParams): Promise<CameraDistanceBucket[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/camera/distance", params).then((rows) =>
-      rows.map((r) => ({ bucket: num(r.bucket), count: num(r.count ?? 0) })),
+  cameraDistance(params?: QueryParams, options?: ReadOptions): Promise<CameraDistanceBucket[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/camera/distance", params, options).then(
+      (rows) => rows.map((r) => ({ bucket: num(r.bucket), count: num(r.count ?? 0) })),
     );
   }
 
   /** Per-session navigation effort / friction (#40). */
-  navigation(params?: QueryParams): Promise<NavigationStat[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/navigation", params).then((rows) =>
+  navigation(params?: QueryParams, options?: ReadOptions): Promise<NavigationStat[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/navigation", params, options).then((rows) =>
       rows.map((r) => ({
         session_id: String(r.session_id ?? ""),
         segments: num(r.segments ?? 0),
@@ -1975,8 +2127,8 @@ export class CollectorApi {
    * often visitors re-walk a coarse grid cell, derived from the `camera_sample`
    * position stream. Drives the backtracking-hotspots panel.
    */
-  backtrackRatio(params?: QueryParams): Promise<BacktrackRatioStat[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/backtrack", params).then((rows) =>
+  backtrackRatio(params?: QueryParams, options?: ReadOptions): Promise<BacktrackRatioStat[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/backtrack", params, options).then((rows) =>
       rows.map((r) => ({
         scene: String(r.scene ?? ""),
         sessions: num(r.sessions ?? 0),
@@ -1992,27 +2144,29 @@ export class CollectorApi {
    * (ADR 0025): orbit / pan / dolly / zoom / roll / fly / navigate, each with a
    * count and duration stats. Drives the navigation-style mix panel.
    */
-  cameraGestures(params?: QueryParams): Promise<CameraGestureStat[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/camera-gestures", params).then((rows) =>
-      rows.map((r) => ({
-        kind: String(r.kind ?? ""),
-        gestures: num(r.gestures ?? 0),
-        total_ms: num(r.total_ms ?? 0),
-        avg_ms: num(r.avg_ms ?? 0),
-        max_ms: num(r.max_ms ?? 0),
-      })),
+  cameraGestures(params?: QueryParams, options?: ReadOptions): Promise<CameraGestureStat[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/camera-gestures", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          kind: String(r.kind ?? ""),
+          gestures: num(r.gestures ?? 0),
+          total_ms: num(r.total_ms ?? 0),
+          avg_ms: num(r.avg_ms ?? 0),
+          max_ms: num(r.max_ms ?? 0),
+        })),
     );
   }
 
   /** Input-source breakdown: per `(event_type, source)` interaction counts (ADR 0011). */
-  interactionsBySource(params?: QueryParams): Promise<InteractionSource[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/interactions/sources", params).then((rows) =>
-      rows.map((r) => ({
-        event_type: String(r.event_type ?? ""),
-        source: String(r.source ?? ""),
-        count: num(r.count ?? 0),
-        sessions: num(r.sessions ?? 0),
-      })),
+  interactionsBySource(params?: QueryParams, options?: ReadOptions): Promise<InteractionSource[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/interactions/sources", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          event_type: String(r.event_type ?? ""),
+          source: String(r.source ?? ""),
+          count: num(r.count ?? 0),
+          sessions: num(r.sessions ?? 0),
+        })),
     );
   }
 
@@ -2021,17 +2175,18 @@ export class CollectorApi {
    * (fly / navigate / teleport counts + duration) and wall-clock span. Drives the
    * VR comfort & locomotion panel.
    */
-  xrLocomotion(params?: QueryParams): Promise<XrLocomotionStat[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/xr/locomotion", params).then((rows) =>
-      rows.map((r) => ({
-        session_id: String(r.session_id ?? ""),
-        fly_gestures: num(r.fly_gestures ?? 0),
-        navigate_gestures: num(r.navigate_gestures ?? 0),
-        teleports: num(r.teleports ?? 0),
-        locomotion_ms: num(r.locomotion_ms ?? 0),
-        started_at: String(r.started_at ?? ""),
-        ended_at: String(r.ended_at ?? ""),
-      })),
+  xrLocomotion(params?: QueryParams, options?: ReadOptions): Promise<XrLocomotionStat[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/xr/locomotion", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          session_id: String(r.session_id ?? ""),
+          fly_gestures: num(r.fly_gestures ?? 0),
+          navigate_gestures: num(r.navigate_gestures ?? 0),
+          teleports: num(r.teleports ?? 0),
+          locomotion_ms: num(r.locomotion_ms ?? 0),
+          started_at: String(r.started_at ?? ""),
+          ended_at: String(r.ended_at ?? ""),
+        })),
     );
   }
 
@@ -2040,13 +2195,14 @@ export class CollectorApi {
    * the headset approached its play-space boundary and the total near-boundary
    * time. A room-scale comfort signal beside the VR locomotion panel.
    */
-  boundaryContacts(params?: QueryParams): Promise<BoundaryContactStat[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/xr/boundary-contacts", params).then((rows) =>
-      rows.map((r) => ({
-        session_id: String(r.session_id ?? ""),
-        contacts: num(r.contacts ?? 0),
-        near_ms: num(r.near_ms ?? 0),
-      })),
+  boundaryContacts(params?: QueryParams, options?: ReadOptions): Promise<BoundaryContactStat[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/xr/boundary-contacts", params, options).then(
+      (rows) =>
+        rows.map((r) => ({
+          session_id: String(r.session_id ?? ""),
+          contacts: num(r.contacts ?? 0),
+          near_ms: num(r.near_ms ?? 0),
+        })),
     );
   }
 
@@ -2055,8 +2211,8 @@ export class CollectorApi {
    * transition, its degraded / lost-tracking time split by hand vs. controller
    * and wall-clock span. Drives the tracking-quality timeline panel.
    */
-  trackingQuality(params?: QueryParams): Promise<TrackingQualityStat[]> {
-    return this.get<Record<string, unknown>[]>("api/v1/xr/tracking", params).then((rows) =>
+  trackingQuality(params?: QueryParams, options?: ReadOptions): Promise<TrackingQualityStat[]> {
+    return this.get<Record<string, unknown>[]>("api/v1/xr/tracking", params, options).then((rows) =>
       rows.map((r) => ({
         session_id: String(r.session_id ?? ""),
         degraded_ms: num(r.degraded_ms ?? 0),
@@ -2070,8 +2226,12 @@ export class CollectorApi {
   }
 
   /** Coarse descriptor for a single session (device/scene/user). */
-  sessionMeta(id: string): Promise<SessionMeta> {
-    return this.get<SessionMeta>(`api/v1/sessions/${encodeURIComponent(id)}/meta`);
+  sessionMeta(id: string, options?: ReadOptions): Promise<SessionMeta> {
+    return this.get<SessionMeta>(
+      `api/v1/sessions/${encodeURIComponent(id)}/meta`,
+      undefined,
+      options,
+    );
   }
 
   /**
@@ -2085,35 +2245,40 @@ export class CollectorApi {
    * {@link MISSING_REPRESENTATION_TTL_MS}, so a scene that registers late still
    * shows up within seconds. A failed request is not cached.
    */
-  async sceneRepresentation(sceneId: string): Promise<SceneRepresentation | null> {
+  async sceneRepresentation(
+    sceneId: string,
+    { signal }: ReadOptions = {},
+  ): Promise<SceneRepresentation | null> {
+    signal?.throwIfAborted();
     const now = Date.now();
     const cached = this.representations.get(sceneId);
-    if (cached) {
-      const value = await cached.value.catch(() => undefined);
+    if (cached && !cached.request.cancelled) {
+      const value = await cached.request.join(signal).catch(() => undefined);
+      signal?.throwIfAborted();
       if (value !== undefined) {
         const ttl = value ? REPRESENTATION_TTL_MS : MISSING_REPRESENTATION_TTL_MS;
         // Each caller gets its own copy, as with a shared request.
         if (now - cached.at < ttl) return structuredClone(value);
       }
     }
-    const value = (async () => {
+    const request = new SharedRequest(async (requestSignal) => {
       try {
         return await this.get<SceneRepresentation>(
           `api/v1/scenes/${encodeURIComponent(sceneId)}/representation`,
+          undefined,
+          { signal: requestSignal },
         );
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) return null;
         throw err;
       }
-    })();
-    const entry = { at: now, value };
+    });
+    const entry = { at: now, request };
     this.representations.set(sceneId, entry);
-    try {
-      return structuredClone(await value);
-    } catch (err) {
+    request.result.catch(() => {
       if (this.representations.get(sceneId) === entry) this.representations.delete(sceneId);
-      throw err;
-    }
+    });
+    return structuredClone(await request.join(signal));
   }
 
   /**
@@ -2122,10 +2287,12 @@ export class CollectorApi {
    * hover labels, which name the region a voxel falls in alongside the nearest
    * proxy mesh.
    */
-  async sceneRegions(sceneId: string): Promise<SceneRegionInfo[]> {
+  async sceneRegions(sceneId: string, options?: ReadOptions): Promise<SceneRegionInfo[]> {
     try {
       return await this.get<SceneRegionInfo[]>(
         `api/v1/scenes/${encodeURIComponent(sceneId)}/regions`,
+        undefined,
+        options,
       );
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return [];
@@ -2194,12 +2361,18 @@ export class CollectorApi {
    * The replay client is imported lazily so the core entry stays free of the
    * schema/zod validation graph until a consumer actually replays a session.
    */
-  async sessionEvents(sessionId: string): Promise<AnyEvent[]> {
+  async sessionEvents(sessionId: string, { signal }: ReadOptions = {}): Promise<AnyEvent[]> {
     const { fetchSessionEvents } = await import("@uptimizr/replay");
+    signal?.throwIfAborted();
     const events = await fetchSessionEvents({
       endpoint: this.baseUrl,
       apiKey: this.apiKey,
       sessionId,
+      ...(signal ? { fetchImpl: (input, init) => fetch(input, { ...init, signal }) } : {}),
+    }).catch((err: unknown) => {
+      // The replay client reports an aborted download as a network error.
+      signal?.throwIfAborted();
+      throw err;
     });
     this.loadedUntil.set(sessionId, events.at(-1)?.ts ?? -Infinity);
     return events;

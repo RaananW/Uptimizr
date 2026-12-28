@@ -157,6 +157,8 @@ test("dashboard renders the guardian boundary heatmap + contacts panels (#157)",
   await expect(
     contactsPanel.getByRole("heading", { name: "Guardian boundary contacts" }),
   ).toBeVisible({ timeout: 20_000 });
+  // A panel loads once it is scrolled into view (#408).
+  await contactsPanel.scrollIntoViewIfNeeded();
   // The seeded approaches populate the summary stats (not the empty state). Target
   // the summary <dt> terms specifically: "Contacts" also appears as a table column
   // header, so a plain text match would be ambiguous under Playwright strict mode.

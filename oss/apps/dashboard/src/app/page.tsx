@@ -52,7 +52,7 @@ const SessionReplayView = dynamic(
 const FLOOR_CELL_SIZE = 1;
 /** Maximum rows kept in the in-memory live event feed (ADR 0032 §3). */
 const LIVE_FEED_MAX = 30;
-/** Minimum gap between live-triggered aggregate refetches (ms). */
+/** Minimum gap between live-triggered refetches of the overview (ms). */
 const LIVE_REFETCH_THROTTLE_MS = 5_000;
 /**
  * How often an open session checks whether new events arrived for it (ms). The
@@ -70,6 +70,15 @@ interface SessionDetail {
   meta: SessionMeta | null;
 }
 
+/** The collector and project everything on the page reads from. */
+interface Connection {
+  baseUrl: string;
+  apiKey: string;
+}
+
+/** Between picking another project and loading it, the page reads from nowhere. */
+const NO_CONNECTION: Connection = { baseUrl: "", apiKey: "" };
+
 interface ProjectOption {
   id: string;
   name: string;
@@ -80,6 +89,14 @@ interface ProjectOption {
 export default function Page() {
   const [baseUrl, setBaseUrl] = useState(DEFAULT_COLLECTOR_URL);
   const [apiKey, setApiKey] = useState(DEFAULT_API_KEY);
+  // `baseUrl` and `apiKey` are what the form shows. The page keeps reading from the
+  // connection that was last loaded until the form is submitted, so an edited or
+  // half-typed key never mixes two projects.
+  const [connection, setConnection] = useState<Connection>({ baseUrl, apiKey });
+  const connectionRef = useRef(connection);
+  // Counts what was opened and closed, so that a session whose metadata answers late
+  // doesn't open after the viewer went elsewhere.
+  const openingRef = useRef(0);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -199,55 +216,85 @@ export default function Page() {
     };
   }, []);
 
-  const load = useCallback(
-    async (overrideKey?: string) => {
-      const key = overrideKey ?? apiKey;
-      if (!key) {
-        setStatus("error");
+  // Read the page's own data again: the scene list and the first-person signal.
+  const load = useCallback(async () => {
+    const target = connectionRef.current;
+    // A project was picked and not loaded yet.
+    if (target === NO_CONNECTION) return;
+    setStatus("loading");
+    setError(null);
+    openingRef.current += 1;
+    setDetail(null);
+    setDetailStatus("idle");
+    const active = filtersRef.current;
+    const params = toQueryParams(active);
+    const range = resolveRange(active);
+    const api = new CollectorApi(target.baseUrl, target.apiKey);
+    try {
+      // The analytics panels self-fetch through the catalog (ADR 0036); the
+      // shell only needs the scene list for the filter bar and a data-driven
+      // first-person signal for the panel capability. The floor-plan ("where
+      // visitors stand") having any bins means walkable samples exist. It is
+      // always scoped to first-person, independent of the global camera-mode
+      // toggle, because an arc-rotate camera's position orbits the model
+      // (ADR 0026).
+      const [sceneList, floorPlan] = await Promise.all([
+        api.scenes({ since: range.since, until: range.until, limit: 200 }),
+        api.cameraPositionHeatmap({
+          ...params,
+          source: undefined,
+          cameraMode: "first-person",
+          cellSize: FLOOR_CELL_SIZE,
+        }),
+      ]);
+      // Another project was loaded meanwhile.
+      if (connectionRef.current !== target) return;
+      setScenes(sceneList);
+      setHasFirstPerson(floorPlan.length > 0);
+      setStatus("ready");
+    } catch (err) {
+      if (connectionRef.current !== target) return;
+      setHasFirstPerson(false);
+      setStatus("error");
+      setError(
+        err instanceof ApiError
+          ? `${err.status}: ${err.message}`
+          : err instanceof Error
+            ? err.message
+            : "Request failed.",
+      );
+    }
+  }, []);
+
+  // Read from this collector and project from now on, and load them.
+  const connect = useCallback(
+    (next: Connection) => {
+      if (!next.apiKey) {
+        // Before the first load there is nothing for the panels to read from.
+        setStatus((s) => (s === "idle" ? s : "error"));
         setError("An API key is required.");
         return;
       }
-      setStatus("loading");
-      setError(null);
-      setDetail(null);
-      setDetailStatus("idle");
-      const active = filtersRef.current;
-      const params = toQueryParams(active);
-      const range = resolveRange(active);
-      const api = new CollectorApi(baseUrl, key);
-      try {
-        // The analytics panels self-fetch through the catalog (ADR 0036); the
-        // shell only needs the scene list for the filter bar and a data-driven
-        // first-person signal for the panel capability. The floor-plan ("where
-        // visitors stand") having any bins means walkable samples exist. It is
-        // always scoped to first-person, independent of the global camera-mode
-        // toggle, because an arc-rotate camera's position orbits the model
-        // (ADR 0026).
-        const [sceneList, floorPlan] = await Promise.all([
-          api.scenes({ since: range.since, until: range.until, limit: 200 }),
-          api.cameraPositionHeatmap({
-            ...params,
-            source: undefined,
-            cameraMode: "first-person",
-            cellSize: FLOOR_CELL_SIZE,
-          }),
-        ]);
-        setScenes(sceneList);
-        setHasFirstPerson(floorPlan.length > 0);
-        setStatus("ready");
-      } catch (err) {
+      const current = connectionRef.current;
+      if (next.baseUrl !== current.baseUrl || next.apiKey !== current.apiKey) {
+        connectionRef.current = next;
+        setConnection(next);
+        // All of this describes the previous project.
+        setScenes([]);
         setHasFirstPerson(false);
-        setStatus("error");
-        setError(
-          err instanceof ApiError
-            ? `${err.status}: ${err.message}`
-            : err instanceof Error
-              ? err.message
-              : "Request failed.",
-        );
+        if (filtersRef.current.scene) {
+          filtersRef.current = { ...filtersRef.current, scene: undefined };
+          setFilters(filtersRef.current);
+        }
+        setLiveFeed([]);
+        setLiveSceneId(undefined);
+        liveSceneIdRef.current = undefined;
       }
+      // Bring the panels' time window up to now, too.
+      setLiveRevision((r) => r + 1);
+      void load();
     },
-    [apiKey, baseUrl],
+    [load],
   );
 
   // Open a scene/project's analytics from the landing scene-selector: select it,
@@ -257,14 +304,10 @@ export default function Page() {
     (project: ProjectOption) => {
       setSelectedId(project.id);
       setApiKey(project.apiKey);
-      // Reset the live-followed section so the new project's backdrop doesn't
-      // inherit the previous project's last section (ADR 0040).
-      setLiveSceneId(undefined);
-      liveSceneIdRef.current = undefined;
       pushPath(projectPath(project.id));
-      void load(project.apiKey);
+      connect({ baseUrl, apiKey: project.apiKey });
     },
-    [load, projectPath, pushPath],
+    [baseUrl, connect, projectPath, pushPath],
   );
 
   // Debounced auto-refetch when filters change (only once connected).
@@ -279,10 +322,39 @@ export default function Page() {
   // The aggregate dashboard reflects live activity in two ways: the presence/feed
   // panel updates in place from the firehose, and arriving events throttle a
   // background refetch so the heatmaps/charts catch up without a manual reload.
-  const liveEnabled = status !== "idle" && Boolean(apiKey);
+  const liveEnabled = status !== "idle" && Boolean(connection.apiKey);
   const lastRefetchRef = useRef(0);
+  const refetchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detailOpenRef = useRef(false);
   detailOpenRef.current = detail != null;
+
+  // Refetch the overview now, or as soon as the throttle allows. Every caller goes
+  // through here, so no kind of live event can refetch more often than that, and
+  // the last event of a burst is never left out.
+  const refetchOverview = useCallback(() => {
+    if (refetchTimerRef.current) return;
+    const wait = lastRefetchRef.current + LIVE_REFETCH_THROTTLE_MS - Date.now();
+    refetchTimerRef.current = setTimeout(
+      () => {
+        refetchTimerRef.current = null;
+        // A session opened meanwhile: it has its own scope and refresh.
+        if (detailOpenRef.current) return;
+        lastRefetchRef.current = Date.now();
+        void load();
+        setLiveRevision((r) => r + 1);
+      },
+      Math.max(0, wait),
+    );
+  }, [load]);
+
+  // Drop a waiting refetch when the connection it was for changes.
+  useEffect(
+    () => () => {
+      if (refetchTimerRef.current) clearTimeout(refetchTimerRef.current);
+      refetchTimerRef.current = null;
+    },
+    [connection],
+  );
 
   const onLiveEvent = useCallback(
     (event: LiveEvent) => {
@@ -294,34 +366,27 @@ export default function Page() {
         sessionDirtyRef.current = true;
       }
       // Live area tracking (ADR 0040): note the section the live avatar is in.
-      // The backdrop shows the whole building, so we no longer swap geometry per
-      // section; but on a real section change (rare, at boundary crossings) bump
-      // the revision so the backdrop effect re-merges and picks up an area that
-      // just became active. Skip while a session drill-down is open — that view
-      // owns its own scope and renders the whole building already.
-      if (!detailOpenRef.current && event.sceneId && event.sceneId !== liveSceneIdRef.current) {
+      // The backdrop shows the whole building and picks up an area that just became
+      // active on the next refetch. Visitors in different scenes make this alternate
+      // on every event, so it must not trigger a refetch of its own. Skip while a
+      // session drill-down is open — that view owns its own scope and renders the
+      // whole building already.
+      if (detailOpenRef.current) return;
+      if (event.sceneId && event.sceneId !== liveSceneIdRef.current) {
         liveSceneIdRef.current = event.sceneId;
         setLiveSceneId(event.sceneId);
-        setLiveRevision((r) => r + 1);
       }
-      // Throttle the aggregate refetch and skip it while a session drill-down is
-      // open (that view has its own scope and shouldn't be reset under the user).
-      const nowTs = Date.now();
-      if (detailOpenRef.current) return;
-      if (nowTs - lastRefetchRef.current < LIVE_REFETCH_THROTTLE_MS) return;
-      lastRefetchRef.current = nowTs;
-      void load();
-      setLiveRevision((r) => r + 1);
+      refetchOverview();
     },
-    [load],
+    [refetchOverview],
   );
 
   const { snapshot: livePresence, status: liveStatus } = useLivePresence(
-    baseUrl,
-    apiKey,
+    connection.baseUrl,
+    connection.apiKey,
     liveEnabled,
   );
-  useLiveStream(baseUrl, apiKey, liveEnabled, onLiveEvent);
+  useLiveStream(connection.baseUrl, connection.apiKey, liveEnabled, onLiveEvent);
 
   // 1s clock so the presence roster / feed relative times stay fresh.
   useEffect(() => {
@@ -337,7 +402,7 @@ export default function Page() {
   // subset until the next full reload (ADR 0040).
   useEffect(() => {
     if (!liveEnabled) return;
-    const api = new CollectorApi(baseUrl, apiKey);
+    const api = new CollectorApi(connection.baseUrl, connection.apiKey);
     let cancelled = false;
     const tick = async () => {
       const range = resolveRange(filtersRef.current);
@@ -351,32 +416,38 @@ export default function Page() {
       cancelled = true;
       clearInterval(t);
     };
-  }, [liveEnabled, baseUrl, apiKey]);
+  }, [liveEnabled, connection]);
 
   // Fetch one session's metadata (scene, camera type, device). The session's
   // analytics panels self-fetch off the session context; the shell only needs
   // the metadata for the header and to hand to panels via `ctx.session`.
   const fetchSessionMeta = useCallback(
     async (id: string): Promise<SessionDetail> => {
-      const api = new CollectorApi(baseUrl, apiKey);
+      const api = new CollectorApi(connection.baseUrl, connection.apiKey);
       const meta = await api.sessionMeta(id).catch(() => null);
       return { id, meta };
     },
-    [baseUrl, apiKey],
+    [connection],
   );
 
   const openSession = useCallback(
     async (id: string) => {
       const pid = selectedIdRef.current;
       if (pid) pushPath(projectPath(pid, id));
-      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+      // Jump rather than glide: a smooth scroll would bring every panel on the way
+      // into view, and so load them all.
+      if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "instant" });
+      const opening = ++openingRef.current;
       setDetail({ id, meta: null });
       setDetailStatus("loading");
       setHiddenTypes(new Set());
       try {
-        setDetail(await fetchSessionMeta(id));
+        const opened = await fetchSessionMeta(id);
+        if (openingRef.current !== opening) return;
+        setDetail(opened);
         setDetailStatus("ready");
       } catch (err) {
+        if (openingRef.current !== opening) return;
         setDetailStatus("error");
         setError(
           err instanceof ApiError
@@ -393,9 +464,13 @@ export default function Page() {
   const closeSession = useCallback(() => {
     const pid = selectedIdRef.current;
     if (pid) pushPath(projectPath(pid));
+    openingRef.current += 1;
     setDetail(null);
     setDetailStatus("idle");
     setHiddenTypes(new Set());
+    // The overview loads again now, so move its time window up to now. It stood still
+    // while the session was open, and a refetch that was waiting was dropped.
+    setLiveRevision((r) => r + 1);
   }, [projectPath, pushPath]);
 
   // Switching projects in the selector picks a new API key but does NOT auto-load.
@@ -406,6 +481,12 @@ export default function Page() {
       const next = projects.find((p) => p.id === id);
       setSelectedId(id);
       if (next) setApiKey(next.apiKey);
+      // Let go of the previous project, so that neither a late answer nor a waiting live
+      // refetch (the effect above drops it) brings it back under the new one's name.
+      connectionRef.current = NO_CONNECTION;
+      setConnection(NO_CONNECTION);
+      openingRef.current += 1;
+      pendingSessionRef.current = null;
       setHasFirstPerson(false);
       setScenes([]);
       setStatus("idle");
@@ -449,9 +530,9 @@ export default function Page() {
   useEffect(() => {
     if (wantLoadRef.current && apiKey) {
       wantLoadRef.current = false;
-      void load();
+      connect({ baseUrl, apiKey });
     }
-  }, [projects, apiKey, load]);
+  }, [projects, baseUrl, apiKey, connect]);
 
   // Once the deep-linked project view is ready, open the requested session.
   useEffect(() => {
@@ -484,7 +565,12 @@ export default function Page() {
   // each panel. `panelParams` recomputes on a live refetch so relative windows
   // advance; it is otherwise stable across renders so panels don't refetch on
   // every render.
-  const panelApi = useMemo(() => new CollectorApi(baseUrl, apiKey), [baseUrl, apiKey]);
+  const panelApi = useMemo(
+    () => new CollectorApi(connection.baseUrl, connection.apiKey),
+    [connection],
+  );
+  // Another project is another set of panels: none of the previous one's data stays.
+  const connectionKey = `${connection.baseUrl} ${connection.apiKey}`;
   const panelParams = useMemo(() => toQueryParams(filters), [filters, liveRevision]);
   // The session surface resolves its own window: a relative preset ("Last hour")
   // becomes absolute `since`/`until` bounds, and `liveRevision` is frozen while a
@@ -513,8 +599,8 @@ export default function Page() {
   );
   const panelBase = {
     api: panelApi,
-    baseUrl,
-    apiKey,
+    baseUrl: connection.baseUrl,
+    apiKey: connection.apiKey,
     params: panelParams,
     filters,
     capabilities: { hasFirstPerson },
@@ -628,7 +714,7 @@ export default function Page() {
         onSubmit={(e) => {
           e.preventDefault();
           if (selectedId) pushPath(projectPath(selectedId));
-          void load();
+          connect({ baseUrl, apiKey });
         }}
       >
         {projects.length > 0 ? (
@@ -666,12 +752,13 @@ export default function Page() {
             placeholder="utk_…"
           />
         </label>
+        {/* Never disabled: the page also refetches on its own, and a click on Load during
+            one of those refetches must not get lost. The filter bar shows the progress. */}
         <button
           type="submit"
-          disabled={status === "loading"}
-          className="rounded-md bg-amber px-4 py-2 text-sm font-medium text-ink transition hover:bg-ember disabled:opacity-50"
+          className="rounded-md bg-amber px-4 py-2 text-sm font-medium text-ink transition hover:bg-ember"
         >
-          {status === "loading" ? "Loading…" : "Load"}
+          Load
         </button>
       </form>
 
@@ -747,8 +834,8 @@ export default function Page() {
           </div>
           <div className="lg:col-span-2">
             <SessionInspector
-              baseUrl={baseUrl}
-              apiKey={apiKey}
+              baseUrl={connection.baseUrl}
+              apiKey={connection.apiKey}
               sessionId={detail.id}
               revision={sessionRevision}
               hiddenTypes={hiddenTypes}
@@ -758,6 +845,7 @@ export default function Page() {
           </div>
           {sessionCtx ? (
             <PanelHost
+              key={connectionKey}
               panels={allPanels}
               ctx={sessionCtx}
               surface="session"
@@ -775,8 +863,9 @@ export default function Page() {
           ) : null}
           <div className="lg:col-span-2">
             <AssistantDrawer
-              collectorUrl={baseUrl}
-              apiKey={apiKey}
+              key={connectionKey}
+              collectorUrl={connection.baseUrl}
+              apiKey={connection.apiKey}
               filters={filters}
               onPinned={specPanels.reload}
             />
@@ -797,6 +886,7 @@ export default function Page() {
             </Panel>
           </div>
           <PanelHost
+            key={connectionKey}
             panels={allPanels}
             ctx={overviewCtx}
             surface="overview"

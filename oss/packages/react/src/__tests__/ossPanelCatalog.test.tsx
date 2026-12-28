@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement } from "react";
 import {
+  CollectorApi,
   ossPanelCatalog,
   topMeshesPanel,
   meshLeaderboardPanel,
@@ -233,6 +234,53 @@ describe("ossPanelCatalog (ADR 0036 / ADR 0047)", () => {
       const type = el.type as { $$typeof?: symbol };
       expect(typeof el.type).toBe("function");
       expect(type.$$typeof).not.toBe(REACT_LAZY);
+    }
+  });
+
+  it("every read a panel's load starts is cancelled with ctx.signal (#408)", async () => {
+    // Every request stays open, so a load is caught on its first read(s). A
+    // load that awaits one read before the next is followed by the second pass.
+    const pending: Array<{ url: string; signal: AbortSignal; answer: () => void }> = [];
+    vi.stubGlobal("fetch", (url: URL, init: RequestInit) => {
+      const signal = init.signal!;
+      return new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason));
+        // One row that satisfies the loads that read an id off the first result.
+        const body = [{ id: "sub-1", scene_id: "s", started_at: "2026-01-01T00:00:00Z" }];
+        const answer = () => resolve({ ok: true, status: 200, json: async () => body });
+        pending.push({ url: url.pathname, signal, answer });
+      });
+    });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      for (const panel of ossPanelCatalog) {
+        if (!panel.load) continue;
+        for (const answerFirst of [false, true]) {
+          pending.length = 0;
+          const controller = new AbortController();
+          const run = panel.load({
+            ...ctx,
+            surface: panel.surfaces?.[0] ?? "overview",
+            params: {},
+            filters: { window: "all" },
+            api: new CollectorApi("http://localhost:4318", "k"),
+            signal: controller.signal,
+          } as unknown as PanelDataContext);
+          run.catch(() => {});
+          await settle();
+          expect(pending.length, panel.id).toBeGreaterThan(0);
+          if (answerFirst) {
+            for (const request of pending.splice(0)) request.answer();
+            await settle();
+          }
+          controller.abort();
+          for (const { url, signal } of pending) {
+            expect(signal.aborted, `${panel.id} must pass ctx.signal to ${url}`).toBe(true);
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

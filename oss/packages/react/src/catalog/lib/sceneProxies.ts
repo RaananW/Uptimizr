@@ -10,7 +10,7 @@
 // bridges two areas — a ramp/stairway — is registered in both, so dedup keeps a
 // single copy).
 
-import type { CollectorApi, QueryParams, SceneProxyMesh } from "../../api";
+import type { CollectorApi, QueryParams, ReadOptions, SceneProxyMesh } from "../../api";
 
 /**
  * Identity of a proxy mesh for de-duplication. Named meshes dedup by name (the
@@ -34,11 +34,12 @@ export function proxyMeshKey(mesh: SceneProxyMesh): string {
 export async function mergeSceneProxies(
   api: CollectorApi,
   params?: QueryParams,
+  options?: ReadOptions,
 ): Promise<SceneProxyMesh[]> {
-  const scenes = await api.scenes(params).catch(() => []);
+  const scenes = await api.scenes(params, options).catch(() => []);
   if (scenes.length === 0) return [];
   const reps = await Promise.all(
-    scenes.map((s) => api.sceneRepresentation(s.scene_id).catch(() => null)),
+    scenes.map((s) => api.sceneRepresentation(s.scene_id, options).catch(() => null)),
   );
   const seen = new Set<string>();
   const merged: SceneProxyMesh[] = [];

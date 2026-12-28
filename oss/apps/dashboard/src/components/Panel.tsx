@@ -67,8 +67,8 @@ export function Panel({
   help,
   children,
   className = "",
-  collapsible = false,
-  defaultCollapsed = false,
+  collapsed = false,
+  onToggleCollapsed,
   onHide,
   settings,
   badge,
@@ -80,10 +80,10 @@ export function Panel({
   help?: ReactNode;
   children: ReactNode;
   className?: string;
-  /** When true, the header doubles as a button that collapses the panel body. */
-  collapsible?: boolean;
-  /** Initial collapsed state when `collapsible` (defaults to expanded). */
-  defaultCollapsed?: boolean;
+  /** Hides the panel body, leaving the header. */
+  collapsed?: boolean;
+  /** When set, the header doubles as a button that collapses the panel body. */
+  onToggleCollapsed?: () => void;
   /** When set, renders a hide ("×") action that removes the panel (ADR 0039). */
   onHide?: () => void;
   /** When set, renders a settings ("⚙") toggle that reveals this content (ADR 0039). */
@@ -102,7 +102,6 @@ export function Panel({
    */
   onUnpin?: () => void;
 }) {
-  const [collapsed, setCollapsed] = useState(collapsible && defaultCollapsed);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const titleBlock = (
     <header className={collapsed ? "" : "mb-3"}>
@@ -116,7 +115,7 @@ export function Panel({
             {badge}
           </span>
         ) : null}
-        {collapsible ? (
+        {onToggleCollapsed ? (
           <span aria-hidden="true" className="text-xs text-fg-muted">
             {collapsed ? "▸" : "▾"}
           </span>
@@ -134,10 +133,10 @@ export function Panel({
       className={`rounded-xl border border-edge bg-panel p-4 shadow-lg shadow-black/20 ${className}`}
     >
       <div className="flex items-start justify-between gap-2">
-        {collapsible ? (
+        {onToggleCollapsed ? (
           <button
             type="button"
-            onClick={() => setCollapsed((c) => !c)}
+            onClick={onToggleCollapsed}
             aria-expanded={collapsed ? "false" : "true"}
             className="min-w-0 flex-1 text-left"
           >

@@ -3662,13 +3662,15 @@ export const myPanel = definePanel<MyData>({
   surfaces: ["overview", "session"], // default ["overview"]
   clientOnly: false, // true to skip SSR (canvas / Babylon)
   enabled: (ctx) => ctx.capabilities.hasFirstPerson, // optional gate
-  load: (ctx) => ctx.api.topMeshes({ ...ctx.params, limit: 25 }),
+  load: (ctx) => ctx.api.topMeshes({ ...ctx.params, limit: 25 }, { signal: ctx.signal }),
   render: ({ data, ctx }) => <MyView rows={data} ctx={ctx} />,
 });
 ```
 
-`load(ctx)` runs whenever the filters, surface, or inspected session change; the host
-cancels superseded requests via `ctx.signal` and tracks `loading` / `error`. Omit
+`load(ctx)` runs when the panel is about to scroll into view for the first time, and again whenever the filters, surface, or
+inspected session change. The host tracks `loading` / `error` and aborts `ctx.signal` when a load is
+superseded; pass the signal to every read so the request is cancelled too. A panel that is off
+screen or collapsed doesn't load; it catches up when it is visible again. Omit
 `load` for panels that self-fetch inside `render`. `render` returns the panel **body
 only** — the host wraps it in the card and grid cell.
 
@@ -3708,6 +3710,11 @@ scene's representation (`sceneRepresentation`, the 3D backdrop) for 60 s, and a 
 for 5 s, because every 3D panel asks for every scene's on each refresh. Build one client per
 connection and share it, as the provider does, so panels share these too.
 
+Every read method takes `{ signal }` as its last argument, after the query params:
+`api.sessions(params, { signal })`, `api.sessionMeta(id, { signal })`. When the signal aborts, the
+call rejects at once and the HTTP request is cancelled, unless another caller is still waiting for
+the same one.
+
 ### Per-panel settings & visibility (ADR 0039)
 
 A panel can declare typed `settings` that a viewer tunes at runtime from the panel's
@@ -3731,10 +3738,11 @@ clamped/validated) and re-runs `load()` whenever a value changes. Every panel al
 ("×") action and is restorable from a "Hidden panels" bar. Both visibility and settings persist
 per surface in `localStorage` by default; embeds can plug in their own `PanelStateStore`.
 
-Under live traffic, panels with a `load()` auto-refetch on the **overview** surface as events
-arrive. The **session** drill-down is a frozen snapshot; a panel that should keep updating while
-following an in-progress session subscribes via `ctx.live.subscribe(...)` and reacts to events
-where `event.sessionId === ctx.sessionId`.
+Under live traffic, the visible panels with a `load()` auto-refetch on the **overview** surface as
+events arrive, at most every 5 seconds. In the **session** drill-down of a session that is still live,
+the visible panels refetch when new events for that session arrive, at most every 2 seconds. A panel
+that needs each event as it happens subscribes via `ctx.live.subscribe(...)` and, in a session, reacts
+to events where `event.sessionId === ctx.sessionId`.
 
 Panels are registered at **build time** by appending to the `builtinPanels` array in
 the dashboard's `src/panels/registry.tsx`; the `PanelHost` filters by surface and each

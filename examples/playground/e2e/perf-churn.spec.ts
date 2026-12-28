@@ -79,6 +79,8 @@ test("perf-driven churn panel correlates a perf dip with the seeded session's ea
   await expect(panel.getByRole("heading", { name: "Perf-driven churn" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   // The headline stats render (the seeded session guarantees at least one ended,
   // churned session), so the empty state must be gone.

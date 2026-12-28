@@ -158,7 +158,9 @@ export function specPanel(row: Pick<PanelSpecRow, "id" | "spec">): PanelDefiniti
         return { rows: [], error: issues[0]!.message };
       }
       try {
-        const result = await ctx.api.query(specQuery(spec, activeRange(ctx.params)));
+        const result = await ctx.api.query(specQuery(spec, activeRange(ctx.params)), {
+          signal: ctx.signal,
+        });
         return { rows: toRows(result) };
       } catch (err) {
         return { rows: [], error: errorMessage(err) };

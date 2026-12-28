@@ -1,11 +1,31 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, Component, type ReactNode } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { PanelContext, PanelDefinition, PanelSurface } from "@uptimizr/react";
 import { resolvePanelSettings, specIdFromPanelId, usePanelData } from "@uptimizr/react";
 import { Panel } from "@/components/Panel";
+import { placeholderSize, useRememberedHeight } from "@/panels/panelHeight";
 import { PanelSettingsForm } from "@/panels/PanelSettingsForm";
+import { useOnScreen } from "@/panels/useOnScreen";
 import { usePanelPrefs } from "@/panels/usePanelPrefs";
+
+/** A panel this close to the viewport counts as visible and takes part in refreshes. */
+const VISIBLE_MARGIN = "200px";
+/**
+ * A panel this close loads when it has no data yet, or only data for other filters.
+ * Its height is final only once the data is there, which has to be before the panel
+ * is in view: a change above the viewport is absorbed by the browser's scroll
+ * anchoring, one inside it is a jump.
+ */
+const PRELOAD_MARGIN = "100%";
 
 /**
  * Host for registry-driven panels (ADR 0036, extended by ADR 0039). Filters the
@@ -13,6 +33,11 @@ import { usePanelPrefs } from "@/panels/usePanelPrefs";
  * each panel's BODY inside the shared `Panel` chrome and places it in the fixed
  * grid by `span`. Returns a fragment of grid cells so it composes inside the
  * page's existing `grid` container alongside any not-yet-migrated panels.
+ *
+ * A panel first loads when it is about to scroll into view, and not while it is
+ * collapsed. Refetches (live updates, filter changes) touch only the panels on
+ * screen; the others catch up when they come back into view. A panel whose data is
+ * for the previous filters or session is dimmed and says so until the new data is in.
  *
  * Per ADR 0039 it also owns **viewer-configurable** panel state: each panel can
  * be hidden (and restored from a manage bar) and exposes its declared `settings`
@@ -84,8 +109,23 @@ export function PanelHost({
     ? eligible.filter(({ panel }) => prefs.isHidden(panel.id))
     : [];
 
+  // One live region for the whole grid: a filter change updates several panels at once.
+  const [updating, setUpdating] = useState<ReadonlySet<string>>(new Set());
+  const onUpdating = useCallback((panelId: string, isUpdating: boolean) => {
+    setUpdating((prev) => {
+      if (prev.has(panelId) === isUpdating) return prev;
+      const next = new Set(prev);
+      if (isUpdating) next.add(panelId);
+      else next.delete(panelId);
+      return next;
+    });
+  }, []);
+
   return (
     <>
+      <p role="status" className="sr-only">
+        {updating.size > 0 ? "Updating panels…" : ""}
+      </p>
       {hiddenEligible.length > 0 ? (
         <div className="lg:col-span-2">
           <HiddenPanelsBar
@@ -100,27 +140,28 @@ export function PanelHost({
         // and carries an unpin control when the key can actually remove it.
         const specId = specIdFromPanelId(panel.id);
         return (
-          <div key={panel.id} className={panel.span === 2 ? "lg:col-span-2" : undefined}>
-            <PanelCell
-              panel={panel}
-              ctx={panelCtx}
-              revision={revision}
-              onHide={() => prefs.hide(panel.id)}
-              badge={specId != null ? "Pinned by agents" : undefined}
-              onUnpin={specId != null && onUnpin != null ? () => onUnpin(specId) : undefined}
-              settingsForm={
-                panel.settings ? (
-                  <PanelSettingsForm
-                    panelId={panel.id}
-                    spec={panel.settings}
-                    values={panelCtx.settings}
-                    onChange={(key, value) => prefs.setSetting(panel.id, key, value)}
-                    onReset={() => prefs.resetSettings(panel.id)}
-                  />
-                ) : undefined
-              }
-            />
-          </div>
+          <PanelCell
+            key={panel.id}
+            panel={panel}
+            ctx={panelCtx}
+            surface={surface}
+            revision={revision}
+            onUpdating={onUpdating}
+            onHide={() => prefs.hide(panel.id)}
+            badge={specId != null ? "Pinned by agents" : undefined}
+            onUnpin={specId != null && onUnpin != null ? () => onUnpin(specId) : undefined}
+            settingsForm={
+              panel.settings ? (
+                <PanelSettingsForm
+                  panelId={panel.id}
+                  spec={panel.settings}
+                  values={panelCtx.settings}
+                  onChange={(key, value) => prefs.setSetting(panel.id, key, value)}
+                  onReset={() => prefs.resetSettings(panel.id)}
+                />
+              ) : undefined
+            }
+          />
         );
       })}
     </>
@@ -164,7 +205,9 @@ function HiddenPanelsBar({
 function PanelCell({
   panel,
   ctx,
+  surface,
   revision,
+  onUpdating,
   onHide,
   settingsForm,
   badge,
@@ -172,13 +215,32 @@ function PanelCell({
 }: {
   panel: PanelDefinition<unknown>;
   ctx: PanelContext;
+  surface: PanelSurface;
   revision: number;
+  /** Told when the visible panel starts and stops showing outdated data. */
+  onUpdating: (panelId: string, isUpdating: boolean) => void;
   onHide: () => void;
   settingsForm?: ReactNode;
   badge?: string;
   onUnpin?: () => void;
 }) {
-  const { data, loading, error } = usePanelData(panel, ctx, revision);
+  const cellRef = useRef<HTMLDivElement>(null);
+  const onScreen = useOnScreen(cellRef, VISIBLE_MARGIN);
+  const near = useOnScreen(cellRef, PRELOAD_MARGIN);
+  const [needsData, setNeedsData] = useState(true);
+  const [collapsed, setCollapsed] = useState(Boolean(panel.collapsible && panel.defaultCollapsed));
+  const active = (onScreen || (near && needsData)) && !collapsed;
+
+  // While the panel is off screen its body keeps the context it last had there. A
+  // body that fetches for itself (a remote panel, the variant leaderboard) would
+  // otherwise query again on every live refresh, out of sight.
+  const shownCtxRef = useRef<PanelContext | null>(null);
+  if (active) shownCtxRef.current = ctx;
+  const shownCtx = shownCtxRef.current;
+
+  const { data, loading, error, outdated } = usePanelData(panel, ctx, revision, { active });
+  const lacksData = outdated || (data == null && (loading || shownCtx == null));
+  if (lacksData !== needsData) setNeedsData(lacksData);
   const subtitle = typeof panel.subtitle === "function" ? panel.subtitle(ctx) : panel.subtitle;
 
   // Show the "Loading…" placeholder only while there is no data to render yet:
@@ -193,30 +255,63 @@ function PanelCell({
   // panel body with null data after an error clears on the next refetch.
   const showInitialLoading = loading && Boolean(panel.load) && data == null;
 
-  // Client-only panels (canvas / Babylon) wait for mount to avoid hydration drift.
-  const mounted = useMounted();
-  const ready = !panel.clientOnly || mounted;
+  const showBody = !error && !showInitialLoading && shownCtx != null;
+
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const heightKey = `${surface}:${panel.id}`;
+  useRememberedHeight(heightKey, bodyRef, showBody && !collapsed);
+  const placeholder = placeholderSize(heightKey, panel);
+
+  const announce = outdated && onScreen && !collapsed;
+  useEffect(() => {
+    if (!announce) return;
+    onUpdating(panel.id, true);
+    return () => onUpdating(panel.id, false);
+  }, [announce, onUpdating, panel.id]);
 
   return (
-    <Panel
-      title={panel.title}
-      subtitle={subtitle}
-      help={panel.help}
-      collapsible={panel.collapsible}
-      defaultCollapsed={panel.defaultCollapsed}
-      onHide={onHide}
-      settings={settingsForm}
-      badge={badge}
-      onUnpin={onUnpin}
+    <div
+      ref={cellRef}
+      data-panel-id={panel.id}
+      className={panel.span === 2 ? "lg:col-span-2" : undefined}
     >
-      {!ready ? null : error ? (
-        <p className="text-sm text-fg-muted">Could not load: {error.message}</p>
-      ) : showInitialLoading ? (
-        <p className="text-sm text-fg-muted">Loading…</p>
-      ) : (
-        <PanelErrorBoundary panelId={panel.id}>{panel.render({ data, ctx })}</PanelErrorBoundary>
-      )}
-    </Panel>
+      <Panel
+        title={panel.title}
+        subtitle={subtitle}
+        help={panel.help}
+        collapsed={collapsed}
+        onToggleCollapsed={panel.collapsible ? () => setCollapsed((c) => !c) : undefined}
+        onHide={onHide}
+        settings={settingsForm}
+        badge={badge}
+        onUnpin={onUnpin}
+      >
+        {error ? (
+          <p className="text-sm text-fg-muted">Could not load: {error.message}</p>
+        ) : showBody ? (
+          <div className="relative">
+            {outdated ? (
+              // Laid over the body, so that marking it moves nothing.
+              <p className="absolute right-0 top-0 z-10 rounded-md border border-edge bg-panel px-2 py-1 text-xs text-fg">
+                Updating…
+              </p>
+            ) : null}
+            <div ref={bodyRef} aria-busy={outdated} className={outdated ? "opacity-40" : undefined}>
+              <PanelErrorBoundary panelId={panel.id}>
+                {panel.render({ data, ctx: shownCtx })}
+              </PanelErrorBoundary>
+            </div>
+          </div>
+        ) : (
+          <p
+            className={`text-sm text-fg-muted ${placeholder.className ?? ""}`}
+            style={placeholder.style}
+          >
+            Loading…
+          </p>
+        )}
+      </Panel>
+    </div>
   );
 }
 
@@ -252,10 +347,4 @@ class PanelErrorBoundary extends Component<
     }
     return this.props.children;
   }
-}
-
-function useMounted(): boolean {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  return mounted;
 }

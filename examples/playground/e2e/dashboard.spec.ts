@@ -40,13 +40,16 @@ test("dashboard renders captured events end to end", async ({ page, request }) =
   await page.getByRole("button", { name: /load/i }).click();
 
   // 3) The core panels render the captured data.
+  // Each panel loads once it is scrolled into view (#408).
   await expect(page.getByText("Top meshes")).toBeVisible({ timeout: 20_000 });
+  await page.getByText("Top meshes").scrollIntoViewIfNeeded();
   // A box mesh was picked, so the top-meshes panel lists one.
   await expect(page.getByText(/box-\d/).first()).toBeVisible();
 
   // The input-source breakdown (ADR 0011) surfaces the mouse interactions.
   const inputSources = page.locator("section", { hasText: "Input sources" }).first();
   await expect(inputSources).toBeVisible();
+  await inputSources.scrollIntoViewIfNeeded();
   await expect(inputSources.getByText("Mouse")).toBeVisible();
 
   // Rendering-performance panel reflects frame_perf samples.
@@ -72,6 +75,7 @@ test("dashboard renders captured events end to end", async ({ page, request }) =
   await expect(backtrack.getByText(/entries/).first()).toBeVisible();
 
   // 4) The session appears in the sessions table; opening it loads the drill-down.
+  await page.getByRole("heading", { name: "Sessions", exact: true }).scrollIntoViewIfNeeded();
   const shortId = sessionId.slice(0, 12);
   const sessionCell = page.getByText(shortId, { exact: true }).first();
   await expect(sessionCell).toBeVisible();

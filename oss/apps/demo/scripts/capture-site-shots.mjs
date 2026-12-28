@@ -449,6 +449,8 @@ try {
     panel.getByText("Pointer-hit density", { exact: true }).waitFor(),
   );
 
+  // A panel loads when it is scrolled into view, the sessions table included.
+  await dashboard.getByRole("heading", { name: "Sessions", exact: true }).scrollIntoViewIfNeeded();
   await dashboard.getByText(featured.id.slice(0, 12), { exact: true }).first().click();
   await capture("session-replay", "Session replay (birdview timeline)", 560, async (panel) => {
     // The mesh labels would cover the small picture.

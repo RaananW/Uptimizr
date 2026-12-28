@@ -97,6 +97,8 @@ test("load-bounce funnel panel renders bounce rate per asset-load band", async (
   await expect(panel.getByRole("heading", { name: "Load → bounce funnel" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   // The fastest and slowest bands must be labelled, and bounce copy must render.
   await expect(panel.getByText("< 1 s", { exact: true })).toBeVisible();

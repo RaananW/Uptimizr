@@ -47,12 +47,10 @@ async function readPages(
   const points: MeshTrendPoint[] = [];
   let since = params.since;
   for (let page = 1; page <= opts.maxPages && !signal?.aborted; page++) {
-    const rows = await api.topMeshesTrend({
-      ...params,
-      since,
-      interval: opts.interval,
-      limit: TREND_PAGE_ROWS,
-    });
+    const rows = await api.topMeshesTrend(
+      { ...params, since, interval: opts.interval, limit: TREND_PAGE_ROWS },
+      { signal },
+    );
     if (rows.length < TREND_PAGE_ROWS) return points.concat(rows);
 
     const lastBucket = rows[rows.length - 1]!.bucket;
@@ -96,7 +94,7 @@ export async function loadMeshTrend(
   if (start == null || since == null) {
     // "All time" has no lower bound, so size the buckets by the oldest one.
     const probe = { ...params, interval: PROBE_SECONDS, limit: 1 };
-    const [oldest] = await api.topMeshesTrend(probe);
+    const [oldest] = await api.topMeshesTrend(probe, { signal });
     if (!oldest) return { points: [] };
     start = oldest.bucket;
     // Activity began somewhere inside that bucket, so compare only from its end.

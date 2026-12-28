@@ -142,6 +142,8 @@ test("scene health tile scores a regressed scene against its own baseline", asyn
   await expect(panel.getByRole("heading", { name: "Scene health score" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   const row = panel.locator(`[data-testid="scene-health-row"][data-scene="${SCENE}"]`);
   await expect(row).toBeVisible({ timeout: 30_000 });

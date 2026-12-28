@@ -23,7 +23,7 @@ export function SessionsPanel({
   const api = useCollectorApi();
   const key = JSON.stringify(params ?? {});
   const { data, loading, error } = useAsync<SessionSummary[]>(
-    () => api.sessions(params),
+    (signal) => api.sessions(params, { signal }),
     [api, key],
   );
 

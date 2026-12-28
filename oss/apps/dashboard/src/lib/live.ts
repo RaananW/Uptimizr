@@ -121,7 +121,11 @@ export function useLivePresence(
       },
       setStatus,
     );
-    return teardown;
+    return () => {
+      teardown();
+      // It names the previous project's visitors.
+      setSnapshot(null);
+    };
   }, [baseUrl, apiKey, enabled]);
 
   return { snapshot, status };

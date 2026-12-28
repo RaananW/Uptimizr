@@ -38,17 +38,26 @@ describe("loadMeshTrend", () => {
   it("reads a small trend in one request", async () => {
     const rows = grid(3, 24);
     const { api, topMeshesTrend } = collector(rows);
-    expect(await loadMeshTrend(api, { since: 0, until: DAY })).toEqual({
+    const { signal } = new AbortController();
+    expect(await loadMeshTrend(api, { since: 0, until: DAY }, signal)).toEqual({
       points: rows,
       window: { since: 0, until: DAY, intervalMs: HOUR },
     });
     expect(topMeshesTrend).toHaveBeenCalledTimes(1);
-    expect(topMeshesTrend).toHaveBeenCalledWith({
-      since: 0,
-      until: DAY,
-      interval: 3600,
-      limit: TREND_PAGE_ROWS,
-    });
+    expect(topMeshesTrend).toHaveBeenCalledWith(
+      { since: 0, until: DAY, interval: 3600, limit: TREND_PAGE_ROWS },
+      { signal },
+    );
+  });
+
+  it("passes the signal to every read of an all-time trend", async () => {
+    const { api, topMeshesTrend } = collector(grid(150, 24));
+    const { signal } = new AbortController();
+    await loadMeshTrend(api, {}, signal);
+    expect(topMeshesTrend.mock.calls.length).toBeGreaterThan(1);
+    for (const call of topMeshesTrend.mock.calls) {
+      expect((call as unknown[])[1]).toEqual({ signal });
+    }
   });
 
   it("reads on when a scene has more (mesh, bucket) rows than one page", async () => {

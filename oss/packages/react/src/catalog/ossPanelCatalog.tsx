@@ -15,7 +15,13 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { definePanel } from "../panels/contract";
-import type { PanelContext, PanelDefinition, PanelSettings } from "../panels/contract";
+import { panelScope } from "../panels/scope";
+import type {
+  PanelContext,
+  PanelDataContext,
+  PanelDefinition,
+  PanelSettings,
+} from "../panels/contract";
 import { DEFAULT_FILTERS, pickInterval, resolveRange } from "../filters";
 import { parseTimestamp } from "../format";
 import { PerfSummaryStats, SessionsTableView } from "../panels/views";
@@ -351,7 +357,7 @@ function Lazy3D({ children }: { children: ReactNode }) {
   return (
     <Suspense
       fallback={
-        <div className="grid min-h-[12rem] place-items-center text-sm text-fg-muted">
+        <div className="grid aspect-video place-items-center text-sm text-fg-muted">
           Loading 3D view…
         </div>
       }
@@ -575,13 +581,15 @@ function scoped(ctx: PanelContext): QueryParams {
  * always present and deterministic, instead of swapping to one section at a time as
  * the live avatar crosses boundaries. Returns [] when nothing anchors it.
  */
-async function resolveProxyMeshes(ctx: PanelContext): Promise<SceneProxyMesh[]> {
+async function resolveProxyMeshes(ctx: PanelDataContext): Promise<SceneProxyMesh[]> {
   const sceneId = ctx.params.scene;
   if (sceneId) {
-    const rep = await ctx.api.sceneRepresentation(sceneId).catch(() => null);
+    const rep = await ctx.api
+      .sceneRepresentation(sceneId, { signal: ctx.signal })
+      .catch(() => null);
     return rep?.proxy?.meshes ?? [];
   }
-  return mergeSceneProxies(ctx.api, ctx.params);
+  return mergeSceneProxies(ctx.api, ctx.params, { signal: ctx.signal });
 }
 
 /**
@@ -594,10 +602,10 @@ async function resolveProxyMeshes(ctx: PanelContext): Promise<SceneProxyMesh[]> 
  * atrium be labelled with the lobby's counter. "All scenes" therefore gets `[]`
  * and the tooltip falls back to the mesh name alone.
  */
-async function resolveSceneRegions(ctx: PanelContext): Promise<SceneRegionInfo[]> {
+async function resolveSceneRegions(ctx: PanelDataContext): Promise<SceneRegionInfo[]> {
   const sceneId = ctx.params.scene;
   if (!sceneId) return [];
-  return ctx.api.sceneRegions(sceneId).catch(() => []);
+  return ctx.api.sceneRegions(sceneId, { signal: ctx.signal }).catch(() => []);
 }
 
 // --- Shell-first panels: the overview's opening row of health & volume. --------
@@ -633,7 +641,10 @@ export const eventVolumePanel = definePanel<EventVolumeData>({
     if (since == null) {
       // An "all time" window has no lower bound: bound the series by the
       // earliest session in range so the bucket width stays sensible.
-      const sessions = await ctx.api.sessions({ ...ctx.params, source: undefined, limit: 100 });
+      const sessions = await ctx.api.sessions(
+        { ...ctx.params, source: undefined, limit: 100 },
+        { signal: ctx.signal },
+      );
       const earliest = sessions.reduce((min, s) => {
         const t = parseTimestamp(s.started_at);
         return Number.isFinite(t) ? Math.min(min, t) : min;
@@ -648,14 +659,19 @@ export const eventVolumePanel = definePanel<EventVolumeData>({
     // unmarked. `annotations()` arrived with #310, so a host app supplying an
     // older client of its own means "no markers", not a failed panel.
     const [buckets, annotations] = await Promise.all([
-      ctx.api.timeseries({
-        since: range.since,
-        until: range.until,
-        scene: ctx.params.scene,
-        interval: intervalSec,
-      }),
+      ctx.api.timeseries(
+        {
+          since: range.since,
+          until: range.until,
+          scene: ctx.params.scene,
+          interval: intervalSec,
+        },
+        { signal: ctx.signal },
+      ),
       typeof ctx.api.annotations === "function"
-        ? ctx.api.annotations({ since, until, limit: 100 }).catch(() => [] as AnnotationRow[])
+        ? ctx.api
+            .annotations({ since, until, limit: 100 }, { signal: ctx.signal })
+            .catch(() => [] as AnnotationRow[])
         : Promise.resolve([] as AnnotationRow[]),
     ]);
     return { buckets, intervalMs: intervalSec * 1000, annotations };
@@ -694,12 +710,15 @@ export const sceneHealthPanel = definePanel<SceneHealthData>({
   surfaces: ["overview"],
   load: async (ctx) => {
     const [counts, perf] = await Promise.all([
-      ctx.api.eventCounts({
-        since: ctx.params.since,
-        until: ctx.params.until,
-        scene: ctx.params.scene,
-      }),
-      ctx.api.perf({ ...ctx.params, source: undefined }),
+      ctx.api.eventCounts(
+        {
+          since: ctx.params.since,
+          until: ctx.params.until,
+          scene: ctx.params.scene,
+        },
+        { signal: ctx.signal },
+      ),
+      ctx.api.perf({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
     ]);
     return { counts, perf };
   },
@@ -727,11 +746,14 @@ export const sceneHealthScorePanel = definePanel<SceneHealthScore[]>({
   span: 2,
   surfaces: ["overview"],
   load: (ctx) =>
-    ctx.api.sceneHealth({
-      since: ctx.params.since,
-      until: ctx.params.until,
-      scene: ctx.params.scene,
-    }),
+    ctx.api.sceneHealth(
+      {
+        since: ctx.params.since,
+        until: ctx.params.until,
+        scene: ctx.params.scene,
+      },
+      { signal: ctx.signal },
+    ),
   render: ({ data }) => <SceneHealthScoreView rows={data ?? []} />,
 });
 
@@ -746,7 +768,8 @@ export const engineDiagnosticsPanel = definePanel<GraphicsDiagnosticCount[]>({
   subtitle: ENGINE_DIAGNOSTICS_SUBTITLE,
   span: 2,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.graphicsDiagnosticCounts({ ...ctx.params, source: undefined }),
+  load: (ctx) =>
+    ctx.api.graphicsDiagnosticCounts({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <GraphicsDiagnosticsView rows={data ?? []} />,
 });
 
@@ -761,7 +784,8 @@ export const renderingTechnologyPanel = definePanel<RenderingTechnologyCount[]>(
   subtitle: RENDERING_TECH_SUBTITLE,
   span: 2,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.renderingTechnology({ ...ctx.params, source: undefined }),
+  load: (ctx) =>
+    ctx.api.renderingTechnology({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <RenderingTechnologyView rows={data ?? []} />,
 });
 
@@ -793,9 +817,9 @@ export const sceneTraversalPanel = definePanel<SceneTraversalData>({
   load: async (ctx) => {
     const base = { ...ctx.params, source: undefined };
     const [coverage, distance, navigation] = await Promise.all([
-      ctx.api.coverage({ ...base, cellSize: COVERAGE_CELL_SIZE }),
-      ctx.api.cameraDistance({ ...base, bucketSize: DISTANCE_BUCKET_SIZE }),
-      ctx.api.navigation(base),
+      ctx.api.coverage({ ...base, cellSize: COVERAGE_CELL_SIZE }, { signal: ctx.signal }),
+      ctx.api.cameraDistance({ ...base, bucketSize: DISTANCE_BUCKET_SIZE }, { signal: ctx.signal }),
+      ctx.api.navigation(base, { signal: ctx.signal }),
     ]);
     return { coverage, distance, navigation };
   },
@@ -821,7 +845,7 @@ export const perfSummaryPanel = definePanel<PerfSummary | null>({
   subtitle: "frame_perf samples",
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.perf({ ...scoped(ctx), source: undefined }),
+  load: (ctx) => ctx.api.perf({ ...scoped(ctx), source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <PerfSummaryStats perf={data ?? null} />,
 });
 
@@ -834,12 +858,15 @@ export const topMeshesPanel = definePanel<MeshCount[], typeof TOP_MESHES_SETTING
   surfaces: ["overview", "session"],
   settings: TOP_MESHES_SETTINGS,
   load: (ctx) =>
-    ctx.api.topMeshes({
-      ...scoped(ctx),
-      source: undefined,
-      scene: undefined,
-      limit: ctx.settings.limit,
-    }),
+    ctx.api.topMeshes(
+      {
+        ...scoped(ctx),
+        source: undefined,
+        scene: undefined,
+        limit: ctx.settings.limit,
+      },
+      { signal: ctx.signal },
+    ),
   render: ({ data }) => <TopMeshesView meshes={data ?? []} />,
 });
 
@@ -857,7 +884,7 @@ export const blindSpotsPanel = definePanel<MeshBlindSpot[]>({
   help: BLIND_SPOTS_HELP,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.meshBlindSpots({ ...scoped(ctx), limit: 25 }),
+  load: (ctx) => ctx.api.meshBlindSpots({ ...scoped(ctx), limit: 25 }, { signal: ctx.signal }),
   render: ({ data }) => <BlindSpotReportView meshes={data ?? []} />,
 });
 
@@ -870,7 +897,8 @@ export const pointerHeatmapPanel = definePanel<HeatmapBin[], typeof POINTER_HEAT
   surfaces: ["overview", "session"],
   clientOnly: true,
   settings: POINTER_HEATMAP_SETTINGS,
-  load: (ctx) => ctx.api.pointerHeatmap({ ...scoped(ctx), bins: ctx.settings.bins }),
+  load: (ctx) =>
+    ctx.api.pointerHeatmap({ ...scoped(ctx), bins: ctx.settings.bins }, { signal: ctx.signal }),
   render: ({ data, ctx }) => <PointerHeatmapView bins={data ?? []} gridSize={ctx.settings.bins} />,
 });
 
@@ -889,18 +917,22 @@ export const meshUvHeatmapPanel = definePanel<MeshCount[], typeof MESH_UV_HEATMA
   clientOnly: true,
   settings: MESH_UV_HEATMAP_SETTINGS,
   load: (ctx) =>
-    ctx.api.topMeshes({
-      ...scoped(ctx),
-      source: undefined,
-      scene: undefined,
-      limit: 100,
-    }),
+    ctx.api.topMeshes(
+      {
+        ...scoped(ctx),
+        source: undefined,
+        scene: undefined,
+        limit: 100,
+      },
+      { signal: ctx.signal },
+    ),
   render: ({ data, ctx }) => (
     <MeshUvHeatmapView
       meshes={data ?? []}
       gridSize={ctx.settings.bins}
-      fetchHeatmap={(mesh) =>
-        ctx.api.meshUvHeatmap({ ...scoped(ctx), mesh, bins: ctx.settings.bins })
+      scope={panelScope(ctx)}
+      fetchHeatmap={(mesh, signal) =>
+        ctx.api.meshUvHeatmap({ ...scoped(ctx), mesh, bins: ctx.settings.bins }, { signal })
       }
     />
   ),
@@ -916,7 +948,10 @@ export const cameraDomePanel = definePanel<DirectionBin[], typeof CAMERA_DOME_SE
   clientOnly: true,
   settings: CAMERA_DOME_SETTINGS,
   load: (ctx) =>
-    ctx.api.cameraHeatmap({ ...scoped(ctx), source: undefined, bins: ctx.settings.bins }),
+    ctx.api.cameraHeatmap(
+      { ...scoped(ctx), source: undefined, bins: ctx.settings.bins },
+      { signal: ctx.signal },
+    ),
   render: ({ data, ctx }) => (
     <Lazy3D>
       <CameraDome3DLazy bins={data ?? []} gridSize={ctx.settings.bins} />
@@ -939,7 +974,11 @@ export const floorPlanPanel = definePanel<PositionBin[], typeof FLOOR_PLAN_SETTI
   clientOnly: true,
   settings: FLOOR_PLAN_SETTINGS,
   enabled: (ctx) => ctx.filters.cameraMode !== "viewer",
-  load: (ctx) => ctx.api.cameraPositionHeatmap({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+  load: (ctx) =>
+    ctx.api.cameraPositionHeatmap(
+      { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+      { signal: ctx.signal },
+    ),
   render: ({ data, ctx }) => (
     <FloorPlanHeatmapView bins={data ?? []} cellSize={ctx.settings.cellSize} />
   ),
@@ -960,7 +999,8 @@ export const desireLinesPanel = definePanel<AggregateTrajectoryPoint[]>({
   surfaces: ["overview"],
   clientOnly: true,
   enabled: (ctx) => ctx.filters.cameraMode !== "viewer",
-  load: (ctx) => ctx.api.aggregatePaths({ ...scoped(ctx), cellSize: FLOOR_CELL_SIZE }),
+  load: (ctx) =>
+    ctx.api.aggregatePaths({ ...scoped(ctx), cellSize: FLOOR_CELL_SIZE }, { signal: ctx.signal }),
   render: ({ data }) => <DesireLinesView points={data ?? []} />,
 });
 
@@ -992,10 +1032,14 @@ export const walkedPathPanel = definePanel<TrajectoryPoint[], typeof WALKED_PATH
   enabled: (ctx) => ctx.surface === "session" && ctx.session?.scene?.cameraType === "free",
   load: (ctx) =>
     ctx.sessionId
-      ? ctx.api.sessionTrajectory(ctx.sessionId, {
-          scene: ctx.session?.scene?.sceneId ?? ctx.filters.scene,
-          limit: 5000,
-        })
+      ? ctx.api.sessionTrajectory(
+          ctx.sessionId,
+          {
+            scene: ctx.session?.scene?.sceneId ?? ctx.filters.scene,
+            limit: 5000,
+          },
+          { signal: ctx.signal },
+        )
       : Promise.resolve([]),
   render: ({ data, ctx }) => (
     <WalkedPathView points={data ?? []} colorByHeight={ctx.settings.colorByHeight} />
@@ -1013,7 +1057,7 @@ export const meshKindsPanel = definePanel<MeshInteractionKind[]>({
   help: MESH_KINDS_HELP,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.meshKinds({ ...scoped(ctx), limit: 200 }),
+  load: (ctx) => ctx.api.meshKinds({ ...scoped(ctx), limit: 200 }, { signal: ctx.signal }),
   render: ({ data }) => <MeshInteractionKindsView rows={data ?? []} />,
 });
 
@@ -1031,7 +1075,10 @@ export const reachabilityPanel = definePanel<ReachabilityBin[]>({
   span: 1,
   surfaces: ["overview", "session"],
   load: (ctx) =>
-    ctx.api.reachability({ ...scoped(ctx), bucketSize: REACH_BUCKET_SIZE, limit: 500 }),
+    ctx.api.reachability(
+      { ...scoped(ctx), bucketSize: REACH_BUCKET_SIZE, limit: 500 },
+      { signal: ctx.signal },
+    ),
   render: ({ data }) => (
     <ReachabilityView
       bins={data ?? []}
@@ -1067,7 +1114,10 @@ export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [sources, trend] = await Promise.all([
-      ctx.api.topMeshesBySource({ ...scoped(ctx), source: undefined, limit: MESH_SOURCE_ROWS }),
+      ctx.api.topMeshesBySource(
+        { ...scoped(ctx), source: undefined, limit: MESH_SOURCE_ROWS },
+        { signal: ctx.signal },
+      ),
       loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
     ]);
     return { sources, trend: trend.points, trendWindow: trend.window };
@@ -1103,8 +1153,14 @@ export const inputModalityPanel = definePanel<InputModalityData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [sources, actions] = await Promise.all([
-      ctx.api.interactionsBySource({ ...scoped(ctx), source: undefined, limit: 100 }),
-      ctx.api.topInputActions({ ...scoped(ctx), source: undefined, limit: 50 }),
+      ctx.api.interactionsBySource(
+        { ...scoped(ctx), source: undefined, limit: 100 },
+        { signal: ctx.signal },
+      ),
+      ctx.api.topInputActions(
+        { ...scoped(ctx), source: undefined, limit: 50 },
+        { signal: ctx.signal },
+      ),
     ]);
     return { sources, actions };
   },
@@ -1134,7 +1190,7 @@ export const deadZonePanel = definePanel<DeadZoneData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [coverage, proxyMeshes] = await Promise.all([
-      ctx.api.coverage({ ...scoped(ctx), cellSize: FLOOR_CELL_SIZE }),
+      ctx.api.coverage({ ...scoped(ctx), cellSize: FLOOR_CELL_SIZE }, { signal: ctx.signal }),
       resolveProxyMeshes(ctx),
     ]);
     return { coverage, proxyMeshes };
@@ -1169,8 +1225,8 @@ export const perfDistributionPanel = definePanel<PerfDistributionData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [distribution, histogram] = await Promise.all([
-      ctx.api.perfDistribution(scoped(ctx)),
-      ctx.api.fpsHistogram(scoped(ctx)),
+      ctx.api.perfDistribution(scoped(ctx), { signal: ctx.signal }),
+      ctx.api.fpsHistogram(scoped(ctx), { signal: ctx.signal }),
     ]);
     return { distribution, histogram };
   },
@@ -1193,7 +1249,7 @@ export const viewCoveragePanel = definePanel<ViewCoverageBin[]>({
   help: VIEW_COVERAGE_HELP,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.viewCoverageHistogram(scoped(ctx)),
+  load: (ctx) => ctx.api.viewCoverageHistogram(scoped(ctx), { signal: ctx.signal }),
   render: ({ data }) => <ViewCoverageView bins={data ?? []} />,
 });
 
@@ -1213,12 +1269,15 @@ export const perfChurnPanel = definePanel<PerfChurn, typeof PERF_CHURN_SETTINGS>
   surfaces: ["overview", "session"],
   settings: PERF_CHURN_SETTINGS,
   load: (ctx) =>
-    ctx.api.perfChurn({
-      ...scoped(ctx),
-      windowMs: ctx.settings.windowSec * 1000,
-      fpsThreshold: ctx.settings.fpsThreshold,
-      stallMs: ctx.settings.stallMs,
-    }),
+    ctx.api.perfChurn(
+      {
+        ...scoped(ctx),
+        windowMs: ctx.settings.windowSec * 1000,
+        fpsThreshold: ctx.settings.fpsThreshold,
+        stallMs: ctx.settings.stallMs,
+      },
+      { signal: ctx.signal },
+    ),
   render: ({ data }) => <PerfChurnView churn={data} />,
 });
 
@@ -1238,9 +1297,9 @@ export const placementFunnelPanel = definePanel<PlacementFunnelData>({
   surfaces: ["overview", "session"],
   load: async (ctx) => {
     const [timeToPlace, attempts, surfaces] = await Promise.all([
-      ctx.api.arPlacementTimeToPlace(scoped(ctx)),
-      ctx.api.arPlacementAttempts(scoped(ctx)),
-      ctx.api.arPlacementSurfaces(scoped(ctx)),
+      ctx.api.arPlacementTimeToPlace(scoped(ctx), { signal: ctx.signal }),
+      ctx.api.arPlacementAttempts(scoped(ctx), { signal: ctx.signal }),
+      ctx.api.arPlacementSurfaces(scoped(ctx), { signal: ctx.signal }),
     ]);
     return { timeToPlace, attempts, surfaces };
   },
@@ -1259,7 +1318,7 @@ export const renderScalePanel = definePanel<RenderScaleTruthData>({
   help: RENDER_SCALE_HELP,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.renderScale(scoped(ctx)),
+  load: (ctx) => ctx.api.renderScale(scoped(ctx), { signal: ctx.signal }),
   render: ({ data }) => <RenderScaleTruthView data={data} />,
 });
 
@@ -1294,10 +1353,16 @@ export const worldHeatmapPanel = definePanel<WorldHeatmapData, typeof WORLD_HEAT
   settings: WORLD_HEATMAP_SETTINGS,
   load: async (ctx) => {
     const [voxels, proxyMeshes, regions, stats] = await Promise.all([
-      ctx.api.worldHeatmap({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+      ctx.api.worldHeatmap(
+        { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
       resolveSceneRegions(ctx),
-      ctx.api.worldHeatmapStats({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+      ctx.api.worldHeatmapStats(
+        { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
     ]);
     return { voxels, proxyMeshes, regions, totals: { cells: stats.cells, hits: stats.hits } };
   },
@@ -1361,7 +1426,10 @@ export const perfHeatmapPanel = definePanel<PerfHeatmapData, typeof PERF_HEATMAP
   settings: PERF_HEATMAP_SETTINGS,
   load: async (ctx) => {
     const [voxels, proxyMeshes, regions] = await Promise.all([
-      ctx.api.perfHeatmap({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+      ctx.api.perfHeatmap(
+        { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
       resolveSceneRegions(ctx),
     ]);
@@ -1428,7 +1496,10 @@ export const errorHeatmapPanel = definePanel<ErrorHeatmapData, typeof ERROR_HEAT
   settings: ERROR_HEATMAP_SETTINGS,
   load: async (ctx) => {
     const [voxels, proxyMeshes, regions] = await Promise.all([
-      ctx.api.errorHeatmap({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+      ctx.api.errorHeatmap(
+        { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
       resolveSceneRegions(ctx),
     ]);
@@ -1478,7 +1549,10 @@ export const boundaryHeatmapPanel = definePanel<
   settings: BOUNDARY_HEATMAP_SETTINGS,
   load: async (ctx) => {
     const [voxels, proxyMeshes, regions] = await Promise.all([
-      ctx.api.boundaryHeatmap({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+      ctx.api.boundaryHeatmap(
+        { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
       resolveSceneRegions(ctx),
     ]);
@@ -1518,7 +1592,8 @@ export const navigationMixPanel = definePanel<CameraGestureStat[]>({
   subtitle: NAVIGATION_MIX_SUBTITLE,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.cameraGestures({ ...scoped(ctx), source: undefined }),
+  load: (ctx) =>
+    ctx.api.cameraGestures({ ...scoped(ctx), source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <NavigationMixView stats={data ?? []} />,
 });
 
@@ -1535,7 +1610,8 @@ export const xrLocomotionComfortPanel = definePanel<XrLocomotionStat[]>({
   subtitle: XR_LOCOMOTION_SUBTITLE,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.xrLocomotion({ ...scoped(ctx), source: undefined }),
+  load: (ctx) =>
+    ctx.api.xrLocomotion({ ...scoped(ctx), source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <XrLocomotionComfortView stats={data ?? []} />,
 });
 
@@ -1554,7 +1630,7 @@ export const boundaryContactsPanel = definePanel<BoundaryContactStat[]>({
   subtitle: BOUNDARY_CONTACTS_SUBTITLE,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.boundaryContacts(scoped(ctx)),
+  load: (ctx) => ctx.api.boundaryContacts(scoped(ctx), { signal: ctx.signal }),
   render: ({ data }) => <BoundaryContactsView stats={data ?? []} />,
 });
 
@@ -1571,7 +1647,8 @@ export const trackingQualityPanel = definePanel<TrackingQualityStat[]>({
   subtitle: TRACKING_QUALITY_SUBTITLE,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.trackingQuality({ ...scoped(ctx), source: undefined }),
+  load: (ctx) =>
+    ctx.api.trackingQuality({ ...scoped(ctx), source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <TrackingQualityView stats={data ?? []} />,
 });
 
@@ -1590,7 +1667,8 @@ export const sceneRetentionPanel = definePanel<SceneRetentionLink[]>({
   help: SCENE_RETENTION_HELP,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.sceneRetention({ ...scoped(ctx), scene: undefined, limit: 50 }),
+  load: (ctx) =>
+    ctx.api.sceneRetention({ ...scoped(ctx), scene: undefined, limit: 50 }, { signal: ctx.signal }),
   render: ({ data }) => <SceneRetentionFunnelView links={data ?? []} />,
 });
 
@@ -1608,7 +1686,8 @@ export const backtrackPanel = definePanel<BacktrackRatioStat[]>({
   help: BACKTRACK_HELP,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.backtrackRatio({ ...scoped(ctx), source: undefined }),
+  load: (ctx) =>
+    ctx.api.backtrackRatio({ ...scoped(ctx), source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <BacktrackRatioView stats={data ?? []} />,
 });
 
@@ -1626,7 +1705,8 @@ export const loadBounceFunnelPanel = definePanel<LoadBounceBand[]>({
   help: LOAD_BOUNCE_HELP,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.loadBounce({ ...scoped(ctx), bands: [...LOAD_BANDS] }),
+  load: (ctx) =>
+    ctx.api.loadBounce({ ...scoped(ctx), bands: [...LOAD_BANDS] }, { signal: ctx.signal }),
   render: ({ data }) => <LoadBounceFunnelView rows={data ?? []} boundaries={LOAD_BANDS} />,
 });
 
@@ -1636,6 +1716,8 @@ interface FlowData {
   proxyMeshes: SceneProxyMesh[];
   /** Resolved base query (no camera mode) the panel re-issues per walk/orbit/all. */
   flowQuery: QueryParams;
+  /** What `flowQuery` is about, to tell a live refresh from a filter change. */
+  scope: string;
 }
 
 /**
@@ -1659,10 +1741,21 @@ export const flowPanel = definePanel<FlowData, typeof FLOW_SANKEY_SETTINGS>({
     // strips the global camera-mode filter (the panel's own toggle owns it).
     const flowQuery: QueryParams = { ...scoped(ctx), cameraMode: undefined };
     const [links, proxyMeshes] = await Promise.all([
-      ctx.api.flowHeatmap({ ...flowQuery, bins: CAMERA_BINS, limit: 400, groupByOrigin: true }),
+      ctx.api.flowHeatmap(
+        { ...flowQuery, bins: CAMERA_BINS, limit: 400, groupByOrigin: true },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
     ]);
-    return { links, proxyMeshes, flowQuery };
+    // Only what the query depends on: a setting or the global camera mode doesn't
+    // change it, and must not make the next live refresh look like a filter change.
+    const scope = panelScope({
+      ...ctx,
+      settings: {},
+      filters: { ...ctx.filters, cameraMode: undefined },
+      params: flowQuery,
+    });
+    return { links, proxyMeshes, flowQuery, scope };
   },
   render: ({ data, ctx }) => (
     <Lazy3D>
@@ -1673,6 +1766,7 @@ export const flowPanel = definePanel<FlowData, typeof FLOW_SANKEY_SETTINGS>({
         maxLinks={ctx.settings.maxLinks}
         api={ctx.api}
         flowQuery={data.flowQuery}
+        scope={data.scope}
         hasFirstPerson={ctx.capabilities.hasFirstPerson}
       />
     </Lazy3D>
@@ -1703,8 +1797,14 @@ export const divergencePanel = definePanel<DivergenceData, typeof DIVERGENCE_SET
   settings: DIVERGENCE_SETTINGS,
   load: async (ctx) => {
     const [gaze, click, proxyMeshes] = await Promise.all([
-      ctx.api.gazeHeatmap({ ...scoped(ctx), source: undefined, cellSize: ctx.settings.cellSize }),
-      ctx.api.worldHeatmap({ ...scoped(ctx), cellSize: ctx.settings.cellSize }),
+      ctx.api.gazeHeatmap(
+        { ...scoped(ctx), source: undefined, cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
+      ctx.api.worldHeatmap(
+        { ...scoped(ctx), cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
     ]);
     return { gaze, click, proxyMeshes };
@@ -1734,7 +1834,7 @@ export const variantLeaderboardPanel = definePanel<VariantLeaderboardRow[]>({
   help: VARIANT_LEADERBOARD_HELP,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.variantLeaderboard({}, scoped(ctx)),
+  load: (ctx) => ctx.api.variantLeaderboard({}, scoped(ctx), { signal: ctx.signal }),
   render: ({ data, ctx }) => (
     <VariantLeaderboardView initialRows={data ?? []} api={ctx.api} params={scoped(ctx)} />
   ),
@@ -1837,7 +1937,8 @@ export const frameTimePanel = definePanel<FrameTimePercentiles | null>({
   subtitle: FRAME_TIME_SUBTITLE,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.frameTimePercentiles({ ...ctx.params, source: undefined }),
+  load: (ctx) =>
+    ctx.api.frameTimePercentiles({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <FrameTimeView frameTime={data ?? null} />,
 });
 
@@ -1848,7 +1949,7 @@ export const jankPanel = definePanel<JankRate | null>({
   subtitle: JANK_SUBTITLE,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.jankRate({ ...ctx.params, source: undefined }),
+  load: (ctx) => ctx.api.jankRate({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <JankView jank={data ?? null} />,
 });
 
@@ -1859,7 +1960,7 @@ export const perfByDevicePanel = definePanel<PerfByDevice[]>({
   subtitle: PERF_BY_DEVICE_SUBTITLE,
   span: 2,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.perfByDevice({ ...ctx.params, source: undefined }),
+  load: (ctx) => ctx.api.perfByDevice({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <PerfByDeviceView rows={data ?? []} />,
 });
 
@@ -1873,7 +1974,11 @@ export const perfByScenePanel = definePanel<PerfByScene[]>({
   subtitle: PERF_BY_SCENE_SUBTITLE,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.perfByScene({ ...ctx.params, source: undefined, scene: undefined }),
+  load: (ctx) =>
+    ctx.api.perfByScene(
+      { ...ctx.params, source: undefined, scene: undefined },
+      { signal: ctx.signal },
+    ),
   render: ({ data }) => <PerfBySceneView rows={data ?? []} />,
 });
 
@@ -1884,7 +1989,8 @@ export const stabilityPanel = definePanel<StabilityCounts | null>({
   subtitle: STABILITY_SUBTITLE,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.stabilityCounts({ ...ctx.params, source: undefined }),
+  load: (ctx) =>
+    ctx.api.stabilityCounts({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <StabilityView stability={data ?? null} />,
 });
 
@@ -1895,7 +2001,8 @@ export const resourceFootprintPanel = definePanel<ResourcePercentiles | null>({
   subtitle: RESOURCE_FOOTPRINT_SUBTITLE,
   span: 2,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.resourcePercentiles({ ...ctx.params, source: undefined }),
+  load: (ctx) =>
+    ctx.api.resourcePercentiles({ ...ctx.params, source: undefined }, { signal: ctx.signal }),
   render: ({ data }) => <ResourceFootprintView resources={data ?? null} />,
 });
 
@@ -1911,7 +2018,7 @@ export const inputSourcesPanel = definePanel<InteractionSource[]>({
   subtitle: INPUT_SOURCES_SUBTITLE,
   span: 1,
   surfaces: ["overview"],
-  load: (ctx) => ctx.api.interactionsBySource(ctx.params),
+  load: (ctx) => ctx.api.interactionsBySource(ctx.params, { signal: ctx.signal }),
   render: ({ data }) => <InputSourcesView rows={data ?? []} />,
 });
 
@@ -1926,7 +2033,11 @@ export const viewDirectionPanel = definePanel<DirectionBin[]>({
   help: VIEW_DIRECTION_HELP,
   span: 1,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.cameraHeatmap({ ...scoped(ctx), source: undefined, bins: CAMERA_BINS }),
+  load: (ctx) =>
+    ctx.api.cameraHeatmap(
+      { ...scoped(ctx), source: undefined, bins: CAMERA_BINS },
+      { signal: ctx.signal },
+    ),
   render: ({ data }) => <ViewDirectionHeatmapView bins={data ?? []} gridSize={CAMERA_BINS} />,
 });
 
@@ -1952,7 +2063,10 @@ export const gazeHeatmapPanel = definePanel<GazeHeatmapData, typeof WORLD_HEATMA
   settings: WORLD_HEATMAP_SETTINGS,
   load: async (ctx) => {
     const [voxels, proxyMeshes, regions] = await Promise.all([
-      ctx.api.gazeHeatmap({ ...ctx.params, source: undefined, cellSize: ctx.settings.cellSize }),
+      ctx.api.gazeHeatmap(
+        { ...ctx.params, source: undefined, cellSize: ctx.settings.cellSize },
+        { signal: ctx.signal },
+      ),
       resolveProxyMeshes(ctx),
       resolveSceneRegions(ctx),
     ]);
@@ -2000,7 +2114,7 @@ export const clickRaysPanel = definePanel<ClickRaysData, typeof WORLD_HEATMAP_SE
   settings: WORLD_HEATMAP_SETTINGS,
   load: async (ctx) => {
     const [rays, proxyMeshes] = await Promise.all([
-      ctx.api.clickRays({ ...ctx.params, cellSize: ctx.settings.cellSize }),
+      ctx.api.clickRays({ ...ctx.params, cellSize: ctx.settings.cellSize }, { signal: ctx.signal }),
       resolveProxyMeshes(ctx),
     ]);
     return { rays, proxyMeshes };
@@ -2027,7 +2141,8 @@ export const sessionsPanel = definePanel<SessionSummary[]>({
   subtitle: "Most recent sessions · select to drill in",
   span: 2,
   surfaces: ["overview", "session"],
-  load: (ctx) => ctx.api.sessions({ ...ctx.params, source: undefined, limit: 100 }),
+  load: (ctx) =>
+    ctx.api.sessions({ ...ctx.params, source: undefined, limit: 100 }, { signal: ctx.signal }),
   render: ({ data, ctx }) => (
     <SessionsTableView
       sessions={data ?? []}
@@ -2057,7 +2172,7 @@ export const subscriptionsPanel = definePanel<SubscriptionsPanelData>({
   // A project may hold 100 subscriptions; a panel that read every one's log
   // would open 100 requests to render a list nobody scrolls that far down.
   load: async (ctx) => {
-    const subscriptions = await ctx.api.subscriptions();
+    const subscriptions = await ctx.api.subscriptions({ signal: ctx.signal });
     const recent = subscriptions
       .filter((sub) => sub.lastFiredAt != null)
       .sort((a, b) => Date.parse(b.lastFiredAt ?? "") - Date.parse(a.lastFiredAt ?? ""))
@@ -2065,7 +2180,10 @@ export const subscriptionsPanel = definePanel<SubscriptionsPanelData>({
     const logs = await Promise.all(
       recent.map(async (sub) => {
         try {
-          return [sub.id, await ctx.api.subscriptionEvents(sub.id, { limit: 3 })] as const;
+          return [
+            sub.id,
+            await ctx.api.subscriptionEvents(sub.id, { limit: 3 }, { signal: ctx.signal }),
+          ] as const;
         } catch {
           // One unreadable log must not blank the whole panel.
           return [sub.id, []] as const;

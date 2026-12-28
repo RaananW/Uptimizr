@@ -141,6 +141,8 @@ test("reachability report histograms per-mesh interaction distance and flags far
   await expect(panel.getByRole("heading", { name: "Reachability report" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
   await expect(panel.getByText(/meshes are reached from beyond/)).toBeVisible();
   await expect(panel.getByText("No measurable interactions in range.")).toHaveCount(0);
 });

@@ -91,6 +91,7 @@ describe("VariantLeaderboardView (#150)", () => {
     expect(variantLeaderboard).toHaveBeenCalledWith(
       { conversion: { type: "custom", name: "add_to_cart" } },
       { scene: "shop" },
+      { signal: expect.any(AbortSignal) },
     );
     await waitFor(() => expect(screen.getByText("75%")).toBeTruthy());
   });
