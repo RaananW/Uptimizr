@@ -62,6 +62,29 @@ describe("part-popularity leaderboard", () => {
   });
 });
 
+describe("a single visit", () => {
+  // The range is the overview's ("Last 24h"), so its halves only say when the visit was.
+  it.each([2, 20])("shows no trend for a visit %d hours ago", async (hoursAgo) => {
+    const topMeshesTrend = vi.fn(async () => [
+      { mesh: "box", bucket: (24 - hoursAgo) * HOUR, count: 60 },
+    ]);
+    const ctx = {
+      api: {
+        topMeshesBySource: async () => [{ mesh: "box", source: "mouse", count: 60 }],
+        topMeshesTrend,
+      },
+      params: { since: 0, until: 24 * HOUR },
+      surface: "session",
+      sessionId: "s1",
+    } as unknown as PanelDataContext;
+    const data = await meshLeaderboardPanel.load!(ctx);
+    render(<>{meshLeaderboardPanel.render({ data, ctx })}</>);
+    expect(screen.getByText("box")).toBeTruthy();
+    expect(screen.queryByText(/[▲▼—]/)).toBeNull();
+    expect(topMeshesTrend).not.toHaveBeenCalled();
+  });
+});
+
 describe("the rising/falling arrow", () => {
   const sources = [{ mesh: "box", source: "mouse", count: 60 }];
 

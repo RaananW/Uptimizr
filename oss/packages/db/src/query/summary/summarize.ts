@@ -40,6 +40,7 @@ import {
   dimensionColumn,
   genericDimensions,
   getMetric,
+  rowCap,
   type DimensionId,
   type MetricDefinition,
   type MetricId,
@@ -143,14 +144,19 @@ function limitsOf(metric: MetricDefinition): ResultLimits {
   return { maxRows: metric.limits.maxRows, maxSummaryRows: metric.limits.maxSummaryRows };
 }
 
-/** Whether the row cap was reached, so more rows may exist behind it. */
+/**
+ * Whether rows were, or may have been, left out: what the caller knows, else
+ * whether the result reached its cap. A result that fills its cap exactly counts,
+ * because the rows alone can't show whether more exist.
+ */
 function isTruncated(
   metric: MetricDefinition,
   rows: readonly ResultRow[],
   ctx: SummaryContext,
 ): boolean {
-  const cap = ctx.limit ?? metric.limits.maxRows;
-  return Number.isFinite(cap) && rows.length >= cap;
+  if (ctx.truncated != null) return ctx.truncated;
+  const cap = rowCap(metric, ctx);
+  return cap != null && rows.length >= cap;
 }
 
 /** What `total` counts, and whether it may be summed at all. */
@@ -175,8 +181,10 @@ function caveatsFor(
   }
   if (isTruncated(metric, rows, ctx)) {
     caveats.push(
-      `Rows were capped at ${ctx.limit ?? metric.limits.maxRows}; totals and shares below describe ` +
-        "the returned rows only, not the whole range.",
+      (ctx.truncated != null
+        ? "Some rows were left out"
+        : `The result reached its cap of ${rowCap(metric, ctx)} rows, so there may be more`) +
+        "; totals and shares below describe the returned rows only, not the whole range.",
     );
   }
   return caveats;
@@ -646,5 +654,6 @@ export function summarizeRows(
   // grain's shape (too few `index` columns, no axis, a non-additive weight).
   summary ??= rankedSummary(definition, rows, ctx, cap);
 
-  return { ...summary, reading: readingFor(definition, summary) } as ResultSummary;
+  const reading = readingFor(definition, summary, isTruncated(definition, rows, ctx));
+  return { ...summary, reading } as ResultSummary;
 }

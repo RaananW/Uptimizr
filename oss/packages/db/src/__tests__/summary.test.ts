@@ -579,6 +579,51 @@ describe("tableResult", () => {
     expect(tableResult("top_meshes", rows, { limit: 4 })?.meta.truncated).toBe(false);
   });
 
+  it("goes by the metric's own default when the caller named no limit", () => {
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ mesh: `m${index}`, count: 1 }));
+    expect(tableResult("top_meshes", rows(24))?.meta.truncated).toBe(false);
+    expect(tableResult("top_meshes", rows(25))?.meta.truncated).toBe(true);
+    // A regrouped query has another default.
+    expect(tableResult("top_meshes", rows(25), { tier: "generic" })?.meta.truncated).toBe(false);
+    const caveats = summarizeRows("top_meshes", rows(25))?.caveats.join() ?? "";
+    expect(caveats).toContain("reached its cap of 25 rows, so there may be more");
+  });
+
+  it("doesn't pass off the returned rows as the whole range", () => {
+    const ranked = [
+      { mesh: "a", count: 60 },
+      { mesh: "b", count: 40 },
+    ];
+    const whole = summarizeRows("top_meshes", ranked, { maxRows: 1 })!.reading;
+    expect(whole).toContain("(60% of 100). The remaining 1 mesh hold 40%.");
+    expect(whole).not.toContain("returned");
+    const cut = summarizeRows("top_meshes", ranked, { limit: 2, maxRows: 1 })!.reading;
+    expect(cut).toContain("(60% of 100, the total of the returned rows)");
+    expect(cut).toContain("The remaining 1 returned mesh hold 40% of that total.");
+    expect(cut).toContain("Sample: 100 events in the returned rows.");
+
+    const cells = [{ vx: 0, vy: 0, vz: 0, count: 9 }];
+    const map = summarizeRows("world_heatmap", cells, { limit: 1 })!.reading;
+    expect(map).toContain("over 1 returned voxel");
+    expect(map).toContain("of the total of the returned rows)");
+  });
+
+  it("never calls a result cut when the metric has no cap", () => {
+    const rows = Array.from({ length: 1500 }, (_, index) => ({ bucket: index, events: 1 }));
+    expect(tableResult("timeseries", rows, { limit: 5 })?.meta.truncated).toBe(false);
+  });
+
+  it("believes a caller that knows whether rows were left out", () => {
+    const rows = [{ mesh: "m", count: 1 }];
+    expect(tableResult("top_meshes", rows, { truncated: true })?.meta.truncated).toBe(true);
+    expect(tableResult("top_meshes", rows, { limit: 1, truncated: false })?.meta.truncated).toBe(
+      false,
+    );
+    const caveats = summarizeRows("top_meshes", rows, { truncated: true })?.caveats.join() ?? "";
+    expect(caveats).toContain("Some rows were left out");
+  });
+
   it("counts sessions as rows for a session-grain metric", () => {
     const table = tableResult("list_sessions", [
       { session_id: "a", visitor_id: "v", events: 3, started_at: "", ended_at: "" },

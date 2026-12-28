@@ -18,6 +18,7 @@
  * registry entry.
  */
 
+import { defaultLimit } from "@uptimizr/metrics";
 import {
   ParamBag,
   cameraModeClause,
@@ -84,7 +85,7 @@ export function buildListSessions(
   const pid = bag.add("projectId", "string", projectId);
   const range = rangeClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("list_sessions"));
   return {
     query: `
       SELECT
@@ -217,7 +218,7 @@ export function buildWorldHeatmap(
   const source = sourceClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
   const region = regionClause(bag, opts, HIT_POINT_COLS);
-  const limit = bag.add("limit", "u32", opts.limit ?? 1000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("world_heatmap"));
   return {
     query: `
       SELECT
@@ -310,7 +311,7 @@ export function buildGazeHeatmap(
   const session = sessionClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
   const region = regionClause(bag, opts, HIT_POINT_COLS);
-  const limit = bag.add("limit", "u32", opts.limit ?? 1000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("gaze_heatmap"));
   return {
     query: `
       SELECT
@@ -486,7 +487,7 @@ export function buildCameraPositionHeatmap(
   const session = sessionClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
   const region = regionClause(bag, opts, POSITION_COLS);
-  const limit = bag.add("limit", "u32", opts.limit ?? 2000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("position_heatmap"));
   return {
     query: `
       SELECT
@@ -522,7 +523,7 @@ export function buildSessionTrajectory(
   const session = bag.add("session", "string", opts.session);
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 5000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("session_trajectory"));
   return {
     query: `
       SELECT
@@ -577,7 +578,7 @@ export function buildAggregateTrajectories(
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
   const region = regionClause(bag, opts, POSITION_COLS);
   const cellSize = bag.add("cellSize", "f64", opts.cellSize ?? 1);
-  const limit = bag.add("limit", "u32", opts.limit ?? 20000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("aggregate_paths"));
   return {
     query: `
       SELECT
@@ -728,7 +729,7 @@ export function buildClickGazeRay(
       WHERE j.ox IS NOT NULL
       GROUP BY cam_vx, cam_vy, cam_vz, hit_vx, hit_vy, hit_vz, mesh
       ORDER BY count DESC
-      LIMIT ${bag.add("limit", "u32", opts.limit ?? 500)}
+      LIMIT ${bag.add("limit", "u32", opts.limit ?? defaultLimit("click_rays"))}
     `,
     metric: "click_rays",
     query_params: bag.values,
@@ -773,7 +774,7 @@ export function buildFlowHeatmap(
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 150);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("flow_links"));
 
   // §7.8 is opt-in: only restructure the query when a position dimension is asked
   // for, so the default §7.5 flow renders byte-for-byte as before.
@@ -899,7 +900,7 @@ export function buildTopMeshes(
   const pid = bag.add("projectId", "string", projectId);
   const range = rangeClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 25);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("top_meshes"));
   return {
     query: `
       SELECT mesh, count(*) AS count
@@ -934,7 +935,7 @@ export function buildTopMeshesBySource(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 200);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("mesh_sources"));
   return {
     query: `
       SELECT mesh, source, count(*) AS count
@@ -975,7 +976,7 @@ export function buildTopMeshesTrend(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 2000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("mesh_trend"));
   return {
     query: `
       SELECT
@@ -1010,7 +1011,7 @@ export function buildMeshDwell(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 25);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("mesh_dwell"));
   return {
     query: `
       SELECT
@@ -1062,7 +1063,7 @@ export function buildMeshBlindSpots(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 25);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("mesh_blind_spots"));
   return {
     query: `
       SELECT
@@ -1109,7 +1110,7 @@ export function buildMeshInteractionKinds(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("mesh_interaction_kinds"));
   return {
     query: `
       SELECT
@@ -1159,7 +1160,7 @@ export function buildReachability(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("mesh_reachability"));
   return {
     query: `
       SELECT
@@ -1265,7 +1266,7 @@ export function buildRageClicks(
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
   const minRepeats = bag.add("minRepeats", "u32", opts.minRepeats ?? 3);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("rage_clicks"));
   return {
     query: `
       SELECT
@@ -1304,7 +1305,7 @@ export function buildHoverDwell(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 25);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("hover_dwell"));
   return {
     query: `
       SELECT
@@ -1341,7 +1342,7 @@ export function buildCompileStalls(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 25);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("compile_stalls"));
   return {
     query: `
       SELECT
@@ -1562,7 +1563,7 @@ export function buildErrorHeatmap(
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
   const region = regionClause(bag, opts, POSITION_COLS);
-  const limit = bag.add("limit", "u32", opts.limit ?? 1000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("error_heatmap"));
   const filters: string[] = [];
   if (opts.severity != null && opts.severity.length > 0) {
     filters.push(
@@ -1630,7 +1631,7 @@ export function buildBoundaryHeatmap(
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
   const region = regionClause(bag, opts, POSITION_COLS);
-  const limit = bag.add("limit", "u32", opts.limit ?? 1000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("boundary_heatmap"));
   return {
     query: `
       SELECT
@@ -1714,7 +1715,7 @@ export function buildBoundaryContacts(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("xr_boundary_contacts"));
   return {
     query: `
       SELECT
@@ -1794,7 +1795,7 @@ export function buildCapabilityChanges(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 50);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("capability_changes"));
   return {
     query: `
       SELECT
@@ -1833,7 +1834,7 @@ export function buildCameraGestures(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 25);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("camera_gestures"));
   return {
     query: `
       SELECT
@@ -2292,7 +2293,7 @@ export function buildPerfDaily(
   const bag = new ParamBag(d);
   const pid = bag.add("projectId", "string", projectId);
   const range = dayRangeClause(bag, d, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 30);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("perf_daily"));
   return {
     query: `
       SELECT
@@ -2324,7 +2325,7 @@ export function buildEventsDaily(
   const bag = new ParamBag(d);
   const pid = bag.add("projectId", "string", projectId);
   const range = dayRangeClause(bag, d, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 200);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("events_daily"));
   return {
     query: `
       SELECT
@@ -2354,7 +2355,7 @@ export function buildDistinctScenes(
   const bag = new ParamBag(d);
   const pid = bag.add("projectId", "string", projectId);
   const range = rangeClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 200);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("list_scenes"));
   return {
     query: `
       SELECT
@@ -2452,7 +2453,7 @@ export function buildSceneCoverage(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 5000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("scene_coverage"));
   return {
     query: `
       SELECT
@@ -2497,7 +2498,7 @@ export function buildPerfHeatmap(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 2000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("perf_heatmap"));
   return {
     query: `
       SELECT
@@ -2548,7 +2549,7 @@ export function buildCameraDistance(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 1000);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("camera_distance"));
   return {
     query: `
       SELECT
@@ -2590,7 +2591,7 @@ export function buildNavigationStats(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("navigation_stats"));
   const sampleSelect = `
         SELECT session_id, ts, position[1] AS px, position[2] AS py, position[3] AS pz
         FROM events
@@ -2669,7 +2670,7 @@ export function buildBacktrackRatio(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("backtrack_ratio"));
   const sampleSelect = `
         SELECT session_id, scene_id AS scene, ts,
           floor(position[1] / ${cellSize}) AS gx,
@@ -2765,7 +2766,7 @@ export function buildInteractionsBySource(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("interaction_sources"));
   return {
     query: `
       SELECT
@@ -2805,7 +2806,7 @@ export function buildTopInputActions(
   const scene = sceneClause(bag, opts);
   const source = sourceClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("top_input_actions"));
   return {
     query: `
       SELECT
@@ -2844,7 +2845,7 @@ export function buildXrRotationRate(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("xr_rotation"));
   const sampleSelect = `
         SELECT session_id, ts, direction[1] AS dx, direction[2] AS dy, direction[3] AS dz
         FROM events
@@ -2907,7 +2908,7 @@ export function buildXrSourceUsage(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 50);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("xr_sources"));
   return {
     query: `
       SELECT
@@ -2944,7 +2945,7 @@ export function buildXrAbandonment(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("xr_abandonment"));
   return {
     query: `
       SELECT
@@ -2996,7 +2997,7 @@ export function buildXrLocomotionComfort(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("xr_locomotion"));
   return {
     query: `
       SELECT
@@ -3054,7 +3055,7 @@ export function buildTrackingQuality(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const session = sessionClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 500);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("xr_tracking_quality"));
   return {
     query: `
       SELECT
@@ -3319,7 +3320,7 @@ export function buildSceneRetention(
   const bag = new ParamBag(d);
   const pid = bag.add("projectId", "string", projectId);
   const range = rangeClause(bag, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 100);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("scene_retention"));
 
   return {
     query: `
@@ -3600,7 +3601,7 @@ export function buildVariantLeaderboard(
   const range = rangeClause(bag, opts);
   const scene = sceneClause(bag, opts);
   const cameraMode = cameraModeClause(bag, d, projectId, opts);
-  const limit = bag.add("limit", "u32", opts.limit ?? 50);
+  const limit = bag.add("limit", "u32", opts.limit ?? defaultLimit("variant_leaderboard"));
 
   const variantPred = leaderboardPredicate(bag, opts.variant ?? { type: "custom" }, "v");
   const hasConversion = opts.conversion != null;
@@ -3723,7 +3724,7 @@ export function buildVariantLeaderboard(
  * Default number of distinct custom-event names returned by
  * {@link buildCustomEventVocabulary}, ranked by event count.
  */
-export const CUSTOM_EVENT_VOCABULARY_LIMIT = 100;
+export const CUSTOM_EVENT_VOCABULARY_LIMIT = defaultLimit("custom_event_vocabulary");
 /** Hard cap on the distinct names the vocabulary returns. */
 export const CUSTOM_EVENT_VOCABULARY_MAX_LIMIT = 200;
 /**

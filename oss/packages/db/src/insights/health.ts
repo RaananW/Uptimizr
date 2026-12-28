@@ -35,7 +35,7 @@
  * which series are read.
  */
 
-import type { MetricId } from "@uptimizr/metrics";
+import { defaultLimit, type MetricId } from "@uptimizr/metrics";
 import type { MetricBucketRow } from "./buckets.js";
 import { BUCKET_SECONDS, type BucketGrain, type BucketVariant } from "./measures.js";
 import { referenceSpread } from "./movers.js";
@@ -182,7 +182,7 @@ export const HEALTH_PRECISION = 6;
 export const HEALTH_MIN_SESSIONS = 20;
 
 /** How many scenes one request may score when the caller names none. */
-export const HEALTH_DEFAULT_SCENES = 5;
+export const HEALTH_DEFAULT_SCENES = defaultLimit("insight_scene_health");
 
 /** The hard cap on scenes per request — the fan-out is linear in this. */
 export const HEALTH_MAX_SCENES = 10;

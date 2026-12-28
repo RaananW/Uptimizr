@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { CollectorApi, QueryParams, VariantLeaderboardRow } from "../../api";
 import { formatNumber } from "../../format";
@@ -27,21 +27,33 @@ export function formatRate(rate: number, hasConversion: boolean): string {
  * with no success event chosen (so conversion is "—"); the viewer picks a success
  * custom event from the in-panel dropdown — its options are the discovered variant
  * names — and the view re-fetches through `ctx.api` to reveal conversion rates.
+ * A live refresh keeps the choice and updates the rates in place; a filter change
+ * clears it.
  * Panel BODY only (no chrome); the host supplies title/subtitle/help (ADR 0036).
  */
 export function VariantLeaderboardView({
   initialRows,
   api,
   params,
+  scope = "",
 }: {
   initialRows: VariantLeaderboardRow[];
   api: CollectorApi;
   params: QueryParams;
+  /** Names the filters `params` is for. It stays the same across a live refresh. */
+  scope?: string;
 }) {
-  const [conversion, setConversion] = useState("");
-  const [rows, setRows] = useState(initialRows);
-  const [loading, setLoading] = useState(false);
+  const [picked, setPicked] = useState({ name: "", scope });
+  const [converted, setConverted] = useState<{
+    rows: VariantLeaderboardRow[];
+    conversion: string;
+  } | null>(null);
   const [error, setError] = useState(false);
+  // Cleared, not just ignored, so that going back to earlier filters doesn't revive it.
+  if (picked.scope !== scope) {
+    setPicked({ name: "", scope });
+    setConverted(null);
+  }
 
   // Candidate success events = every variant name discovered in the base load,
   // sorted for a stable dropdown.
@@ -50,45 +62,40 @@ export function VariantLeaderboardView({
     [initialRows],
   );
 
-  // A new base load (range/scene/filters changed) resets to the un-converted view.
-  useEffect(() => {
-    setRows(initialRows);
-    setConversion("");
-    setError(false);
-  }, [initialRows]);
+  // The choice counts while its event is in range.
+  const conversion = names.includes(picked.name) ? picked.name : "";
 
-  // Serialize params so the effect re-runs on a real filter change, not identity.
-  const paramsKey = JSON.stringify(params);
+  // New params are followed by a new base load, so re-run on that alone: a live
+  // refresh, which moves the time bounds, then costs one request and not two.
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
   useEffect(() => {
-    if (!conversion) {
-      setRows(initialRows);
-      setLoading(false);
-      setError(false);
-      return;
-    }
+    setError(false);
+    if (!conversion) return;
     const controller = new AbortController();
     const { signal } = controller;
-    setLoading(true);
-    setError(false);
     api
-      .variantLeaderboard({ conversion: { type: "custom", name: conversion } }, params, { signal })
-      .then((next) => {
-        if (!signal.aborted) setRows(next);
+      .variantLeaderboard({ conversion: { type: "custom", name: conversion } }, paramsRef.current, {
+        signal,
+      })
+      .then((rows) => {
+        if (!signal.aborted) setConverted({ rows, conversion });
       })
       .catch(() => {
         if (!signal.aborted) setError(true);
-      })
-      .finally(() => {
-        if (!signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [conversion, paramsKey, initialRows, api]);
+  }, [conversion, initialRows, api]);
 
   if (initialRows.length === 0) {
     return <p className="text-sm text-fg-muted">No configurator variants in range.</p>;
   }
 
-  const hasConversion = conversion !== "";
+  // While a refresh is on its way, the rates of the same choice stay on screen.
+  const current = conversion !== "" && converted?.conversion === conversion ? converted.rows : null;
+  const hasConversion = current != null;
+  const loading = conversion !== "" && !hasConversion && !error;
+  const rows = current ?? initialRows;
   const maxViews = rows.reduce((m, r) => Math.max(m, r.views), 0) || 1;
 
   return (
@@ -98,7 +105,7 @@ export function VariantLeaderboardView({
         <select
           className="min-w-0 flex-1 rounded border border-ink/40 bg-ink/40 px-2 py-1 text-xs text-fg"
           value={conversion}
-          onChange={(e) => setConversion(e.target.value)}
+          onChange={(e) => setPicked({ name: e.target.value, scope })}
         >
           <option value="">None — views only</option>
           {names.map((name) => (

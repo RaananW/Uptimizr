@@ -1079,8 +1079,11 @@ export type CollectorClientKind = "dashboard" | "assistant" | "agent";
  */
 /** How long a fetched scene representation is reused (see `CollectorApi.sceneRepresentation`). */
 const REPRESENTATION_TTL_MS = 60_000;
-/** How long "this scene has no representation" is reused before asking again. */
-const MISSING_REPRESENTATION_TTL_MS = 5_000;
+/**
+ * How long "this scene has no representation" is reused before asking again. Well
+ * above the interval of live refreshes, because each of them asks for every scene.
+ */
+const MISSING_REPRESENTATION_TTL_MS = 30_000;
 
 export class CollectorApi {
   constructor(
@@ -2240,10 +2243,10 @@ export class CollectorApi {
    *
    * Cached per scene: a representation changes only when the scene registers a
    * new proxy, but every 3D panel asks for every scene's on each refresh (every
-   * 2 s while a session is open). A found representation is reused for
+   * 5 s while data is live). A found representation is reused for
    * {@link REPRESENTATION_TTL_MS}, a missing one for
    * {@link MISSING_REPRESENTATION_TTL_MS}, so a scene that registers late still
-   * shows up within seconds. A failed request is not cached.
+   * shows up soon. A failed request is not cached.
    */
   async sceneRepresentation(
     sceneId: string,

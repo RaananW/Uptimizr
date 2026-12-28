@@ -2062,12 +2062,12 @@ context alongside its rows; the endpoint default is untouched by that.
 self-describing without a second lookup:
 
 ```jsonc
-// GET /api/v1/meshes/top?since=…&format=table
+// GET /api/v1/meshes/top?since=…&limit=100&format=table
 {
   "meta": {
     "metric": "top_meshes",
     "range": { "since": 1757000000000, "until": 1757600000000 },
-    "filters": { "limit": 50 },
+    "filters": { "limit": 100 },
     "sampleSize": { "sessions": null, "events": 9130 },
     "rows": 63,
     "truncated": false,
@@ -2076,6 +2076,16 @@ self-describing without a second lookup:
   "rows": [{ "mesh": "checkout_button", "count": 2210 }],
 }
 ```
+
+`truncated` is `true` when rows were left out, and when the result fills its cap exactly,
+because then nothing shows whether more exist. The cap is the `limit` you send. Without one it is
+the metric's own default, `limits.defaultLimit` in the registry: 25 rows for `top_meshes`, 2,000
+for `position_heatmap`. That is usually far below `maxRows`, which is the most you can ask for. A
+metric without a `defaultLimit` always returns all its rows, except `session_narrative`, which stops
+at `maxEntries` (200 unless you set it). For `insight_movers` the limit applies to risers, fallers
+and unmoved metrics separately. `summary` has no such field; its `caveats` say that there may be
+more, and its `reading` says that shares and totals are of the returned rows. The bare rows of `full`
+can't say it at all.
 
 `summary` is the one to reach for from an agent: a **bounded** digest capped at
 the metric's `limits.maxSummaryRows`, so a 500-bin heatmap costs the same number
@@ -2095,12 +2105,12 @@ lowest first, so the digest leads with the scene in the most trouble. Below-samp
 movers rank after every mover that cleared its minimum sample.
 
 ```jsonc
-// GET /api/v1/meshes/top?since=…&format=summary
+// GET /api/v1/meshes/top?since=…&limit=100&format=summary
 {
   "kind": "ranked",
   "metric": "top_meshes",
   "range": { "since": 1757000000000, "until": 1757600000000 },
-  "filters": {},
+  "filters": { "limit": 100 },
   "sampleSize": { "sessions": null, "events": 9130 },
   "total": 9130,
   "measure": { "column": "count", "unit": "count", "additive": true },
@@ -2442,7 +2452,7 @@ same way, and they can compute nothing the canned endpoints cannot.
 | `compare`    | no       | `{ range }` or `{ segment }` to measure this query against. The result comes back joined (see below).                             |
 | `order`      | no       | `{ by, dir }` over a measure column of a ranked or regrouped result.                                                              |
 | `explain`    | no       | `true` returns the compiled plan and its warnings instead of the rows.                                                            |
-| `limit`      | no       | Row cap, at most 1000 and at most the metric's own `limits.maxRows`.                                                              |
+| `limit`      | no       | Row cap, at most 1000 and at most the metric's own `limits.maxRows`. Default: its `limits.defaultLimit`, or 200 when regrouped.   |
 | `format`     | no       | `full` \| `table` \| `summary` — the [result envelope](#result-formats-formatfull--table--summary). **Defaults to `table`** here. |
 
 The grammar is **closed**. There is no raw SQL, no expression language and no free-form value: every
@@ -2556,7 +2566,9 @@ and wrong:
 | Below the minimum      | The window holds fewer events than the metric's own `minSample`.                               |
 | No spatial labels      | A binned or voxelised metric in a project with no scene proxy and no regions, so a hotspot has |
 |                        | nothing to be named after.                                                                     |
-| Truncated              | The result hit its row cap, so totals and shares describe the returned rows only.              |
+
+`explain` doesn't run the query, so it can't say whether a cap cuts the result. Read `truncated` on
+the answer for that.
 
 `rowsScanned` is how many events of the metric's own capture channels exist in the window. No
 supported engine reports true rows-scanned without a second pass, and this number answers the
@@ -3800,7 +3812,7 @@ methods, `CollectorApi` exposes two seams for session replay:
 A `CollectorApi` shares a GET that is already in flight: panels that ask for the same URL on
 the same refresh get one request, each with its own copy of the result. It also keeps each
 scene's representation (`sceneRepresentation`, the 3D backdrop) for 60 s, and a missing one
-for 5 s, because every 3D panel asks for every scene's on each refresh. Build one client per
+for 30 s, because every 3D panel asks for every scene's on each refresh. Build one client per
 connection and share it, as the provider does, so panels share these too.
 
 Every read method takes `{ signal }` as its last argument, after the query params:
@@ -3833,7 +3845,7 @@ per surface in `localStorage` by default; embeds can plug in their own `PanelSta
 
 Under live traffic, the visible panels with a `load()` auto-refetch on the **overview** surface as
 events arrive, at most every 5 seconds. In the **session** drill-down of a session that is still live,
-the visible panels refetch when new events for that session arrive, at most every 2 seconds. A panel
+the visible panels refetch when new events for that session arrive, at most every 5 seconds. A panel
 that needs each event as it happens subscribes via `ctx.live.subscribe(...)` and, in a session, reacts
 to events where `event.sessionId === ctx.sessionId`.
 

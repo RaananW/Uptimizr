@@ -82,9 +82,12 @@ export function SessionInspector({
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const seenRevisionRef = useRef(revision);
 
   useEffect(() => {
     let cancelled = false;
+    // This load covers a bump that comes with the new session.
+    seenRevisionRef.current = revision;
     setPhase("loading");
     setError(null);
     setEvents([]);
@@ -104,6 +107,7 @@ export function SessionInspector({
     return () => {
       cancelled = true;
     };
+    // A revision bump alone refreshes in place, below.
   }, [baseUrl, apiKey, sessionId]);
 
   // Live refresh: re-read the session when the host bumps `revision`, keeping
@@ -111,7 +115,6 @@ export function SessionInspector({
   // A bump that arrives while a refresh is still running is dropped; the next
   // bump picks up whatever arrived meanwhile.
   const refreshingRef = useRef(false);
-  const seenRevisionRef = useRef(revision);
   const identityRef = useRef(`${baseUrl}|${sessionId}`);
   identityRef.current = `${baseUrl}|${sessionId}`;
   useEffect(() => {

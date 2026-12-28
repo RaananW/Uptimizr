@@ -16,12 +16,22 @@ picks the envelope the rows arrive in.
 | `format`  | Response                                                                                                                                   |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `full`    | **The endpoint default.** The bare rows, unchanged. What the dashboard uses.                                                                 |
-| `table`   | **The agent tools' default.** `{ meta, rows }` — the same rows plus the metric, range, applied filters, sample size, row count, whether the cap truncated them, and limits. |
+| `table`   | **The agent tools' default.** `{ meta, rows }` — the same rows plus the metric, range, applied filters, sample size, row count, whether rows may be missing (`truncated`), and limits. |
 | `summary` | A bounded digest: top rows, a trend or spatial clusters, with shares, a sample size, a templated `reading` sentence and the metric's caveats. |
 
 The generated agent tools (`@uptimizr/agent-core`, `@uptimizr/mcp`) send `format=table` when the
 caller names none, so a model gets the `meta` context with its rows; the endpoint itself still
 defaults to `full` for every other client.
+
+`truncated` is `true` when rows were left out, and when the result fills its cap exactly,
+because then nothing shows whether more exist. The cap is the `limit` you send. Without one it is
+the metric's own default, `limits.defaultLimit` in the registry: 25 rows for `top_meshes`, 2,000
+for `position_heatmap`. That is usually far below `maxRows`, which is the most you can ask for. A
+metric without a `defaultLimit` always returns all its rows, except `session_narrative`, which stops
+at `maxEntries` (200 unless you set it). For `insight_movers` the limit applies to risers, fallers
+and unmoved metrics separately. `summary` has no such field; its `caveats` say that there may be
+more, and its `reading` says that shares and totals are of the returned rows. The bare rows of `full`
+can't say it at all.
 
 `summary` is the one to use from an assistant or an MCP client: it is capped at the metric's
 `maxSummaryRows`, so a 500-bin heatmap costs the same as a 5-bin one. Its shape follows what one row
@@ -33,7 +43,7 @@ ranks lowest first.
 
 ```bash
 curl -H "x-api-key: $KEY" \
-  "https://collect.example.com/api/v1/meshes/top?since=$SINCE&format=summary"
+  "https://collect.example.com/api/v1/meshes/top?since=$SINCE&limit=100&format=summary"
 ```
 
 ```jsonc
@@ -300,7 +310,7 @@ every other read — the DSL can compute nothing the endpoints above cannot.
 | `compare`    | no       | Another `{ range }` or `{ segment }` to measure this query against; the result comes back joined.       |
 | `order`      | no       | `{ by, dir }` over a measure column of a ranked or regrouped result.                                    |
 | `explain`    | no       | `true` returns the compiled plan and its warnings instead of the rows.                                  |
-| `limit`      | no       | Row cap, at most 1000 and at most the metric's own limit.                                               |
+| `limit`      | no       | Row cap, at most 1000 and the metric's `maxRows`. Default: its `defaultLimit`, or 200 when regrouped.   |
 | `format`     | no       | `full` / `table` / `summary`. **Defaults to `table`** here, unlike the endpoints above.                 |
 
 The grammar is closed: no SQL, no expression language, every identifier checked against the registry,

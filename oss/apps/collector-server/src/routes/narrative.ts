@@ -104,7 +104,7 @@ export const narrativeRoutes: FastifyPluginAsync<Options> = async (app, { store,
       if (format === "table") {
         const context: SummaryContext = {
           filters: { session: req.params.id, minDwellMs, fpsThreshold, maxEntries },
-          limit: maxEntries ?? NARRATIVE_LIMITS.defaultMaxEntries,
+          truncated: narrative.truncated,
         };
         return tableResult("session_narrative", narrative.entries, context);
       }

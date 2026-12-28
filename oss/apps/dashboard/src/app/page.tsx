@@ -57,9 +57,11 @@ const LIVE_REFETCH_THROTTLE_MS = 5_000;
 /**
  * How often an open session checks whether new events arrived for it (ms). The
  * session panels refetch only on a tick that follows new events, so an idle
- * session issues no queries at all.
+ * session issues no queries at all. The SDK sends a batch every 5 s by default, so
+ * a shorter interval would mostly cost requests: at 2 s, two viewers behind one
+ * address exceeded the collector's default rate limit.
  */
-const SESSION_REFRESH_MS = 2_000;
+const SESSION_REFRESH_MS = 5_000;
 /**
  * Per-session drill-down. The shell keeps only the session's identity and
  * metadata; every analytics panel scopes itself to the session through the
@@ -216,6 +218,13 @@ export default function Page() {
     };
   }, []);
 
+  // Go back to the overview, also when a session is still opening.
+  const leaveSession = useCallback(() => {
+    openingRef.current += 1;
+    setDetail(null);
+    setDetailStatus("idle");
+  }, []);
+
   // Read the page's own data again: the scene list and the first-person signal.
   const load = useCallback(async () => {
     const target = connectionRef.current;
@@ -223,9 +232,6 @@ export default function Page() {
     if (target === NO_CONNECTION) return;
     setStatus("loading");
     setError(null);
-    openingRef.current += 1;
-    setDetail(null);
-    setDetailStatus("idle");
     const active = filtersRef.current;
     const params = toQueryParams(active);
     const range = resolveRange(active);
@@ -290,11 +296,12 @@ export default function Page() {
         setLiveSceneId(undefined);
         liveSceneIdRef.current = undefined;
       }
+      leaveSession();
       // Bring the panels' time window up to now, too.
       setLiveRevision((r) => r + 1);
       void load();
     },
-    [load],
+    [load, leaveSession],
   );
 
   // Open a scene/project's analytics from the landing scene-selector: select it,
@@ -313,6 +320,8 @@ export default function Page() {
   // Debounced auto-refetch when filters change (only once connected).
   useEffect(() => {
     if (status === "idle") return;
+    // Now, and not with the delayed load: a session opened in between stays open.
+    leaveSession();
     const t = setTimeout(() => void load(), 300);
     return () => clearTimeout(t);
     // `load` reads filters via ref, so re-running only on `filters` is sufficient.
@@ -441,6 +450,10 @@ export default function Page() {
       setDetail({ id, meta: null });
       setDetailStatus("loading");
       setHiddenTypes(new Set());
+      // Load the panels up to now: the time window may date from before the session's
+      // last events. Later ones mark the session as changed, also while it is opening.
+      sessionDirtyRef.current = false;
+      setSessionRevision((r) => r + 1);
       try {
         const opened = await fetchSessionMeta(id);
         if (openingRef.current !== opening) return;
@@ -675,7 +688,7 @@ export default function Page() {
   }, [detailIsLive, detailStatus]);
 
   // While the open session is live, its panels would otherwise stay frozen at
-  // the values fetched when it opened. Every two seconds, if the firehose delivered
+  // the values fetched when it opened. Every few seconds, if the firehose delivered
   // events for this session since the last refresh, bump the session revision
   // so the panels refetch and visibly update. No new events, no queries: the
   // refresh follows the SDK's batches rather than polling every panel blindly.
@@ -684,7 +697,6 @@ export default function Page() {
   const openSessionId = detail?.id;
   useEffect(() => {
     if (!openSessionId || detailStatus !== "ready") return;
-    sessionDirtyRef.current = false;
     const timer = setInterval(() => {
       if (!sessionDirtyRef.current) return;
       sessionDirtyRef.current = false;

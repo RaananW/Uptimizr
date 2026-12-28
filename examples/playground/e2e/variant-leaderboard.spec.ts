@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 import { API_KEY, COLLECTOR_URL, DASHBOARD_URL, PROJECT_ID } from "./constants.js";
@@ -167,4 +169,46 @@ test("the query API says whether a variant converts differently from the rest (#
   // Nothing to test without a success event.
   const unjudged = await leaderboard({});
   expect(unjudged.oak).toMatchObject({ conversions: 0, p: null, ci95: [null, null] });
+});
+
+test("the chosen success event survives a live refresh", async ({ page, request }) => {
+  // In a scene of its own, so that nothing else changes the rates.
+  const run = randomUUID().slice(0, 8);
+  const sceneId = `variants-${run}`;
+  const collect = async (session: string, name: string, ts: number) => {
+    const res = await request.post(`${COLLECTOR_URL}/api/v1/collect`, {
+      data: {
+        events: [
+          {
+            type: "custom",
+            projectId: PROJECT_ID,
+            sessionId: `vlb-${run}-${session}`,
+            sdkVersion: "0.0.0-e2e",
+            sceneId,
+            ts,
+            name,
+          },
+        ],
+      },
+    });
+    expect(res.ok(), `ingest should succeed (got ${res.status()})`).toBeTruthy();
+  };
+  const base = Date.now() - 60_000;
+  await collect("a", "oak", base);
+  await collect("a", "order", base + 1_000);
+
+  await loadDashboard(page);
+  await page.getByRole("combobox", { name: "Scene" }).selectOption(sceneId);
+  const panel = page.locator('[data-panel-id="variant-leaderboard"]');
+  await panel.scrollIntoViewIfNeeded();
+  const oak = panel.locator("ol > li").filter({ hasText: "oak" });
+  await expect(oak).toBeVisible({ timeout: 20_000 });
+  const success = panel.getByRole("combobox");
+  await success.selectOption("order");
+  await expect(oak.getByText("100%")).toBeVisible();
+
+  // A second visitor looks at the same variant and leaves: live data brings the rate down.
+  await collect("b", "oak", Date.now());
+  await expect(oak.getByText("50%")).toBeVisible({ timeout: 20_000 });
+  await expect(success).toHaveValue("order");
 });

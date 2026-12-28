@@ -86,7 +86,17 @@ describe("registryToTools", () => {
     for (const tool of tools) {
       const { limit, format } = tool.inputSchema as Record<string, z.ZodType | undefined>;
       if (limit == null) continue;
-      expect(limit.description, tool.name).toMatch(/^Maximum rows to return\./);
+      if (tool.name === "insight_movers") {
+        expect(limit.description).toMatch(/^Maximum rows per group: .*Default 10 each\.$/);
+        continue;
+      }
+      const { defaultLimit } = getMetric(tool.name)!.limits;
+      // The number that really applies, or that the argument does nothing.
+      expect(limit.description?.split(" This metric can")[0], tool.name).toBe(
+        defaultLimit == null
+          ? "Has no effect: this metric always returns all its rows."
+          : `Maximum rows to return. Default ${defaultLimit}.`,
+      );
       if (!limit.description?.includes("format=summary")) continue;
       warned.push(tool.name);
       // Never advice the tool can't take.

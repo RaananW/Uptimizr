@@ -48,7 +48,9 @@ export {
 // The registry half of validating a `queryV1` document: `@uptimizr/schema`
 // checks the shape, this checks the vocabulary.
 export {
+  GENERIC_DEFAULT_LIMIT,
   REQUIRED_FILTERS,
+  defaultLimit,
   dimensionColumn,
   genericDimensions,
   maxLimit,
@@ -57,10 +59,17 @@ export {
   queryTier,
   queryableFilters,
   requiredFilters,
+  rowCap,
   segmentableDimensions,
   validateQuery,
 } from "./query.js";
-export type { QueryIssue, QueryIssueCode, QueryTier, QueryValidation } from "./query.js";
+export type {
+  QueryIssue,
+  QueryIssueCode,
+  QueryTier,
+  QueryValidation,
+  RowCapRequest,
+} from "./query.js";
 
 // --- Declarative panel specs (ADR 0051 §7 / sketch §G.3) -------------------
 // The registry half of validating a `panelSpecV1`: its query through
