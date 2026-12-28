@@ -450,6 +450,10 @@ export default function Page() {
       setDetail({ id, meta: null });
       setDetailStatus("loading");
       setHiddenTypes(new Set());
+      // Load the panels up to now: the time window may date from before the session's
+      // last events. Later ones mark the session as changed, also while it is opening.
+      sessionDirtyRef.current = false;
+      setSessionRevision((r) => r + 1);
       try {
         const opened = await fetchSessionMeta(id);
         if (openingRef.current !== opening) return;
@@ -693,7 +697,6 @@ export default function Page() {
   const openSessionId = detail?.id;
   useEffect(() => {
     if (!openSessionId || detailStatus !== "ready") return;
-    sessionDirtyRef.current = false;
     const timer = setInterval(() => {
       if (!sessionDirtyRef.current) return;
       sessionDirtyRef.current = false;

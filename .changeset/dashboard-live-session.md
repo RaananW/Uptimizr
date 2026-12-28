@@ -9,4 +9,6 @@ The Part-popularity leaderboard no longer shows a sparkline or an arrow in an op
 
 A session opened right after changing a filter stays open. The delayed reload for that filter used to close it again.
 
-The Variant leaderboard keeps the success event you chose, and its rates, while live data refreshes. Changing a filter still clears it. `VariantLeaderboardView` takes an optional `scope`, a string that names the filters its query is for, to tell a filter change from a live refresh.
+A live session now opens with its latest events in the panels. Events from just before you opened it, or from while it was opening, could be missing until the next event came in, or for about 30 seconds.
+
+The Variant leaderboard keeps the success event you chose, and its rates, while live data refreshes. Changing a filter still clears it, and so does a refresh that fails.

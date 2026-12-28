@@ -76,6 +76,36 @@ async function openOverview(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Count what the page's live stream receives, by session. Call it before the page loads:
+ * the listener is then added before the page's own, and both run in the same task, so a
+ * counted event has been handled.
+ */
+async function watchLiveStream(page: Page) {
+  interface Stream {
+    open: boolean;
+    received: Record<string, number>;
+  }
+  await page.addInitScript(() => {
+    const stream: Stream = { open: false, received: {} };
+    Object.assign(window, { liveStream: stream });
+    const Native = window.EventSource;
+    window.EventSource = class extends Native {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (!String(url).includes("/live/stream")) return;
+        this.addEventListener("open", () => (stream.open = true));
+        this.addEventListener("error", () => (stream.open = false));
+        this.addEventListener("event", (message) => {
+          const { sessionId } = JSON.parse(message.data) as { sessionId: string };
+          stream.received[sessionId] = (stream.received[sessionId] ?? 0) + 1;
+        });
+      }
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { liveStream: Stream }).liveStream);
+}
+
 const cell = (page: Page, id: string) => page.locator(`[data-panel-id="${id}"]`);
 
 /** Wait until the page has sent no query for a second. */
@@ -365,31 +395,7 @@ test("a session opened right after a filter change stays open", async ({ page })
 
 test("two viewers of a live session stay under the default rate limit", async ({ page }) => {
   test.setTimeout(120_000);
-  // Count what the page's live stream has received. This listener is added before the
-  // page's own, and both run in the same task, so a counted event has been handled.
-  await page.addInitScript(() => {
-    const stream = { open: false, received: {} as Record<string, number> };
-    Object.assign(window, { liveStream: stream });
-    const Native = window.EventSource;
-    window.EventSource = class extends Native {
-      constructor(url: string | URL, init?: EventSourceInit) {
-        super(url, init);
-        if (!String(url).includes("/live/stream")) return;
-        this.addEventListener("open", () => (stream.open = true));
-        this.addEventListener("error", () => (stream.open = false));
-        this.addEventListener("event", (message) => {
-          const { sessionId } = JSON.parse(message.data) as { sessionId: string };
-          stream.received[sessionId] = (stream.received[sessionId] ?? 0) + 1;
-        });
-      }
-    };
-  });
-  const liveStream = () =>
-    page.evaluate(
-      () =>
-        (window as unknown as { liveStream: { open: boolean; received: Record<string, number> } })
-          .liveStream,
-    );
+  const liveStream = await watchLiveStream(page);
   await page.setViewportSize({ width: 1920, height: 1080 });
   // The page's timers follow this clock, so the result doesn't depend on the runner's speed.
   await page.clock.install();
@@ -444,4 +450,102 @@ test("two viewers of a live session stay under the default rate limit", async ({
   expect(requests.filter((path) => path.endsWith("/perf/churn")).length).toBeGreaterThanOrEqual(2);
   const perMinute = requests.length * (60 / seconds);
   expect(2 * perMinute, "requests a minute of two viewers").toBeLessThan(DEFAULT_RATE_LIMIT);
+});
+
+test.describe("the last event before a live session opens", () => {
+  /** An id whose first 12 characters, which the sessions table shows, are unique. */
+  const newSession = () => `${randomUUID().slice(0, 8)}-opening`;
+
+  /** Open the overview of a project with URLs of its own, and record a session's queries. */
+  async function openProject(page: Page, sessionId: string) {
+    const liveStream = await watchLiveStream(page);
+    await page.route("**/api/projects", (route) =>
+      route.fulfill({ json: [{ id: PROJECT_ID, name: "E2E", apiKey: API_KEY }] }),
+    );
+    // Without presence, no session goes live or ends during the test. Either reads data
+    // again, at a moment that depends on the runner's speed.
+    await page.route("**/api/v1/live/presence*", () => {});
+    const queries: { path: string; until: number }[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.origin !== COLLECTOR_URL || url.searchParams.get("session") !== sessionId) return;
+      queries.push({ path: url.pathname, until: Number(url.searchParams.get("until")) });
+    });
+    const requests = recordRequests(page);
+    // One project without a scene loads by itself.
+    await page.goto(DASHBOARD_URL);
+    await expect.poll(async () => (await liveStream()).open, { timeout: 30_000 }).toBe(true);
+    /** Send an event of the session, wait until the page has it, and return its time. */
+    const sendEvent = async () => {
+      const before = (await liveStream()).received[sessionId] ?? 0;
+      const sent = Date.now();
+      await sendVisitors([sessionId]);
+      await expect
+        .poll(async () => (await liveStream()).received[sessionId] ?? 0)
+        .toBeGreaterThan(before);
+      return sent;
+    };
+    return { queries, requests, sendEvent };
+  }
+
+  /** The id above an open session. The inspector shows it too, once it has loaded. */
+  const opened = (page: Page, sessionId: string) =>
+    page.getByRole("paragraph").filter({ hasText: sessionId });
+
+  const open = async (page: Page, sessionId: string) => {
+    await cell(page, "sessions").scrollIntoViewIfNeeded();
+    await cell(page, "sessions").getByText(sessionId.slice(0, 12), { exact: true }).click();
+    await expect(opened(page, sessionId)).toBeVisible();
+  };
+
+  test("is in its panels after a switch from another session", async ({ page }) => {
+    test.setTimeout(90_000);
+    const [first, second] = [newSession(), newSession()];
+    await sendVisitors([first, second], { start: true });
+    const { queries, requests, sendEvent } = await openProject(page, second);
+    await open(page, second);
+    await page.getByRole("button", { name: /all sessions/i }).click();
+    await open(page, first);
+    await settled(page, requests);
+
+    const sent = await sendEvent();
+    queries.length = 0;
+    requests.length = 0;
+    // Two steps back in one go: from the first session straight to the second.
+    await page.evaluate(() => history.go(-2));
+    await expect(opened(page, second)).toBeVisible();
+    await expect.poll(() => queries.length).toBeGreaterThan(0);
+    await settled(page, requests);
+
+    expect(Math.min(...queries.map(({ until }) => until))).toBeGreaterThanOrEqual(sent);
+    // Opening reads everything once: the panels, and the events for replay and inspector.
+    const paths = queries.map(({ path }) => path);
+    expect(paths).toEqual([...new Set(paths)]);
+    expect(requests.filter((path) => path === `sessions/${second}/events`)).toHaveLength(2);
+  });
+
+  test("is in its panels when it arrives while the session's metadata loads", async ({ page }) => {
+    test.setTimeout(90_000);
+    const sessionId = newSession();
+    await sendVisitors([sessionId], { start: true });
+    const { queries, requests, sendEvent } = await openProject(page, sessionId);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/sessions\/[^/]+\/meta/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await open(page, sessionId);
+    await settled(page, requests);
+    // The inspector above the panels has grown, and only panels on screen refresh.
+    await cell(page, "perf-summary").scrollIntoViewIfNeeded();
+    await expect(cell(page, "perf-summary")).toBeInViewport();
+    await settled(page, requests);
+
+    const sent = await sendEvent();
+    release();
+    await expect
+      .poll(() => Math.max(...queries.map(({ until }) => until)), { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(sent);
+  });
 });

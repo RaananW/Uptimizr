@@ -7,6 +7,8 @@ import {
   formatDwell,
   formatRate,
 } from "../catalog/views/VariantLeaderboard";
+import { variantLeaderboardPanel } from "../catalog/ossPanelCatalog";
+import type { PanelContext } from "../panels/contract";
 
 afterEach(cleanup);
 
@@ -142,6 +144,36 @@ describe("VariantLeaderboardView (#150)", () => {
       rerender(view({ until: 1, scene: "shop" }, "shop"));
       expect(select.value).toBe("");
       expect(screen.queryByText("75%")).toBeNull();
+    });
+
+    it("doesn't bring it back when the filters return", async () => {
+      const { rerender, view, select } = await choose();
+      rerender(view({ until: 1, scene: "shop" }, "shop"));
+      rerender(view({ until: 1 }, "lobby"));
+      expect(select.value).toBe("");
+      expect(screen.queryByText("75%")).toBeNull();
+    });
+
+    it("tells a filter change from a live refresh in the catalog panel", async () => {
+      const api = { variantLeaderboard: async () => converted(0.75) } as unknown as CollectorApi;
+      const panel = (scene: string, until: number) => {
+        const ctx = {
+          api,
+          surface: "overview",
+          filters: { window: "1h", scene },
+          params: { scene, until },
+          settings: {},
+        } as unknown as PanelContext;
+        return <>{variantLeaderboardPanel.render({ data: rows(), ctx })}</>;
+      };
+      const { rerender } = render(panel("lobby", 1));
+      const select = screen.getByRole<HTMLSelectElement>("combobox");
+      fireEvent.change(select, { target: { value: "add_to_cart" } });
+      await waitFor(() => expect(screen.getAllByText("75%")).toHaveLength(3));
+      rerender(panel("lobby", 2));
+      expect(select.value).toBe("add_to_cart");
+      rerender(panel("shop", 2));
+      expect(select.value).toBe("");
     });
 
     it("lets go of it when the event is no longer in range", async () => {

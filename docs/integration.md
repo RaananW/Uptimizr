@@ -3740,7 +3740,7 @@ per surface in `localStorage` by default; embeds can plug in their own `PanelSta
 
 Under live traffic, the visible panels with a `load()` auto-refetch on the **overview** surface as
 events arrive, at most every 5 seconds. In the **session** drill-down of a session that is still live,
-the visible panels refetch when new events for that session arrive, at most every 2 seconds. A panel
+the visible panels refetch when new events for that session arrive, at most every 5 seconds. A panel
 that needs each event as it happens subscribes via `ctx.live.subscribe(...)` and, in a session, reacts
 to events where `event.sessionId === ctx.sessionId`.
 

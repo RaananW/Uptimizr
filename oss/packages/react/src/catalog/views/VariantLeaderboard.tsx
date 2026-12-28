@@ -27,8 +27,8 @@ export function formatRate(rate: number, hasConversion: boolean): string {
  * with no success event chosen (so conversion is "—"); the viewer picks a success
  * custom event from the in-panel dropdown — its options are the discovered variant
  * names — and the view re-fetches through `ctx.api` to reveal conversion rates.
- * A live refresh keeps the choice and updates the rates in place; other filters
- * start without one.
+ * A live refresh keeps the choice and updates the rates in place; a filter change
+ * clears it.
  * Panel BODY only (no chrome); the host supplies title/subtitle/help (ADR 0036).
  */
 export function VariantLeaderboardView({
@@ -47,9 +47,13 @@ export function VariantLeaderboardView({
   const [converted, setConverted] = useState<{
     rows: VariantLeaderboardRow[];
     conversion: string;
-    scope: string;
   } | null>(null);
   const [error, setError] = useState(false);
+  // Cleared, not just ignored, so that going back to earlier filters doesn't revive it.
+  if (picked.scope !== scope) {
+    setPicked({ name: "", scope });
+    setConverted(null);
+  }
 
   // Candidate success events = every variant name discovered in the base load,
   // sorted for a stable dropdown.
@@ -58,8 +62,8 @@ export function VariantLeaderboardView({
     [initialRows],
   );
 
-  // The choice holds for the filters it was made for, while its event is in range.
-  const conversion = picked.scope === scope && names.includes(picked.name) ? picked.name : "";
+  // The choice counts while its event is in range.
+  const conversion = names.includes(picked.name) ? picked.name : "";
 
   // New params are followed by a new base load, so re-run on that alone: a live
   // refresh, which moves the time bounds, then costs one request and not two.
@@ -75,23 +79,20 @@ export function VariantLeaderboardView({
         signal,
       })
       .then((rows) => {
-        if (!signal.aborted) setConverted({ rows, conversion, scope });
+        if (!signal.aborted) setConverted({ rows, conversion });
       })
       .catch(() => {
         if (!signal.aborted) setError(true);
       });
     return () => controller.abort();
-  }, [conversion, scope, initialRows, api]);
+  }, [conversion, initialRows, api]);
 
   if (initialRows.length === 0) {
     return <p className="text-sm text-fg-muted">No configurator variants in range.</p>;
   }
 
   // While a refresh is on its way, the rates of the same choice stay on screen.
-  const current =
-    conversion !== "" && converted?.conversion === conversion && converted.scope === scope
-      ? converted.rows
-      : null;
+  const current = conversion !== "" && converted?.conversion === conversion ? converted.rows : null;
   const hasConversion = current != null;
   const loading = conversion !== "" && !hasConversion && !error;
   const rows = current ?? initialRows;
