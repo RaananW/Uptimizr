@@ -667,6 +667,44 @@ describe("flush delivery under failure (#402)", () => {
     return { accepted, refused };
   }
 
+  /**
+   * Stub `fetch` as a collector that answers with the given statuses in turn, then 202.
+   * An `Error` is a network failure, and "hang" never settles unless it is aborted.
+   */
+  function stubFetchCollector(...answers: Array<number | Error | "hang">) {
+    const bodies: CollectRequest[] = [];
+    const inits: RequestInit[] = [];
+    const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(init.body as string) as CollectRequest);
+      inits.push(init);
+      const answer = answers.shift() ?? 202;
+      if (answer instanceof Error) throw answer;
+      if (answer === "hang") {
+        return new Promise<Response>((_resolve, reject) =>
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error)),
+        );
+      }
+      return { ok: answer < 300, status: answer } as Response;
+    });
+    vi.stubGlobal("fetch", fetchFn);
+    return { bodies, inits, fetchFn };
+  }
+
+  /** The client's own transport, flushed by hand. */
+  const defaultTransport = {
+    projectId: "proj_demo",
+    endpoint: "https://collect.test",
+    flushIntervalMs: 0,
+    batchSize: 1000,
+  };
+
+  /** Flush with fake timers; a refused `keepalive` request is repeated a task later. */
+  async function flushNow(client: UptimizrClient): Promise<void> {
+    const flushed = client.flush();
+    await vi.advanceTimersByTimeAsync(1);
+    await flushed;
+  }
+
   const parseBlobs = (blobs: Blob[]) =>
     Promise.all(blobs.map(async (b) => JSON.parse(await b.text()) as CollectRequest));
 
@@ -683,6 +721,7 @@ describe("flush delivery under failure (#402)", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -773,6 +812,7 @@ describe("flush delivery under failure (#402)", () => {
 
   it("retries a failed flush on an exponential backoff, then resumes normal flushing", async () => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(1); // no jitter
     const m = mockTransport();
     m.setOk(false);
     const client = new UptimizrClient({ ...baseConfig(m.transport), batchSize: 2 });
@@ -794,20 +834,23 @@ describe("flush delivery under failure (#402)", () => {
     client.track("during-outage");
     m.setOk(true);
     await vi.advanceTimersByTimeAsync(4000);
-    expect(m.batches).toHaveLength(4);
-    // The recovered send carries the whole backlog, still in order.
-    expect(m.batches[3]!.events.map(label)).toEqual(["session_start", "first", "during-outage"]);
+    // The batch that failed goes out as it was, then the rest of the backlog, in order.
+    expect(m.batches.slice(3).map((b) => b.events.map(label))).toEqual([
+      ["session_start", "first"],
+      ["during-outage"],
+    ]);
 
     // Healthy again: the batch-size trigger fires on emit with no delay.
     client.track("x");
     client.track("y");
     await vi.advanceTimersByTimeAsync(0);
-    expect(m.batches).toHaveLength(5);
-    expect(m.batches[4]!.events.map(label)).toEqual(["x", "y"]);
+    expect(m.batches).toHaveLength(6);
+    expect(m.batches[5]!.events.map(label)).toEqual(["x", "y"]);
   });
 
   it("does not let the interval timer defeat the backoff", async () => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(1); // no jitter
     const m = mockTransport();
     m.setOk(false);
     const client = new UptimizrClient({ ...baseConfig(m.transport), flushIntervalMs: 100 });
@@ -824,6 +867,7 @@ describe("flush delivery under failure (#402)", () => {
 
   it("caps the backoff delay at 60s", async () => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(1); // no jitter
     const m = mockTransport();
     m.setOk(false);
     const client = new UptimizrClient(baseConfig(m.transport));
@@ -868,8 +912,9 @@ describe("flush delivery under failure (#402)", () => {
     expect(m.batches).toHaveLength(after);
   });
 
-  it("splits a backlog into chunks under the beacon quota so it can drain", async () => {
+  it("splits a backlog into chunks under the keepalive quota so it can drain", async () => {
     const beacon = stubBeacon();
+    const net = stubFetchCollector();
     const client = new UptimizrClient({
       projectId: "proj_demo",
       endpoint: "https://collect.test",
@@ -880,10 +925,13 @@ describe("flush delivery under failure (#402)", () => {
     for (let i = 0; i < 20; i++) client.emit(bigError(i)); // ~90 KB serialized
     await client.flush();
 
-    expect(beacon.refused).toEqual([]);
-    expect(beacon.accepted.length).toBeGreaterThan(1);
-    for (const blob of beacon.accepted) expect(blob.size).toBeLessThanOrEqual(60_000);
-    const bodies = await parseBlobs(beacon.accepted);
+    expect(beacon.accepted).toEqual([]); // the page is open: no beacon
+    const { bodies, inits } = net;
+    expect(bodies.length).toBeGreaterThan(1);
+    for (const init of inits) {
+      expect(new Blob([init.body as string]).size).toBeLessThanOrEqual(60_000);
+      expect(init.keepalive).toBe(true);
+    }
     // Every event delivered exactly once, in emit order.
     expect(bodies.flatMap((b) => b.events).map(message)).toEqual([
       "session_start",
@@ -892,29 +940,11 @@ describe("flush delivery under failure (#402)", () => {
     for (const b of bodies) expect(b.events.length).toBeLessThanOrEqual(LIMITS.maxBatchEvents);
   });
 
-  /** Stub `fetch` as a reachable collector that accepts every batch (202). */
-  function stubFetchCollector() {
-    const bodies: CollectRequest[] = [];
-    const fetchFn = vi.fn(async (_url: string, init: RequestInit) => {
-      bodies.push(JSON.parse(init.body as string) as CollectRequest);
-      return { ok: true, status: 202 } as Response;
-    });
-    vi.stubGlobal("fetch", fetchFn);
-    return { bodies, fetchFn };
-  }
-
-  // #418: one event can be bigger than the whole beacon quota. It is sent alone,
-  // the beacon refuses it, and before the fix it was retried with sendBeacon on
-  // the backoff until the queue evicted it, holding up everything behind it.
-  it("delivers a single event over the beacon quota with fetch", async () => {
-    const beacon = stubBeacon();
+  // #418: one event can be bigger than the whole keepalive quota. It must not hold up
+  // everything behind it until the queue evicts it.
+  it("delivers a single event over the keepalive quota without it", async () => {
     const net = stubFetchCollector();
-    const client = new UptimizrClient({
-      projectId: "proj_demo",
-      endpoint: "https://collect.test",
-      flushIntervalMs: 0,
-      batchSize: 1000,
-    });
+    const client = new UptimizrClient(defaultTransport);
     client.start();
     const props = Object.fromEntries(
       Array.from({ length: 64 }, (_, i) => [`p${i}`, "x".repeat(1024)]),
@@ -923,56 +953,150 @@ describe("flush delivery under failure (#402)", () => {
     client.track("after");
     await client.flush();
 
-    expect(beacon.refused).toHaveLength(1);
-    expect(beacon.refused[0]).toBeGreaterThan(64 * 1024);
-    expect(net.fetchFn).toHaveBeenCalledTimes(1);
-    expect(net.fetchFn.mock.calls[0]![1]).toMatchObject({ keepalive: false });
-    const viaBeacon = (await parseBlobs(beacon.accepted)).flatMap((b) => b.events);
-    const viaFetch = net.bodies.flatMap((b) => b.events);
-    expect(viaFetch.map(label)).toEqual(["huge"]);
-    // Delivery stays ordered and nothing is left waiting on a retry.
-    expect(viaBeacon.map(label)).toEqual(["session_start", "after"]);
+    expect(net.bodies.map((b) => b.events.map(label))).toEqual([
+      ["session_start"],
+      ["huge"],
+      ["after"],
+    ]);
+    expect(net.inits.map((i) => i.keepalive)).toEqual([true, false, true]);
     await client.stop();
   });
 
-  // #418: the quota is shared by the beacons still in flight, so a second large
-  // batch sent right after the first is refused. It goes out with fetch at once
-  // instead of waiting a backoff step per batch.
-  it("sends a batch the shared beacon quota refuses with fetch, without backing off", async () => {
+  // #418: the quota is shared by everything in flight, the page's own requests included.
+  // A batch refused for it goes out at once without `keepalive`, not a backoff later.
+  it("sends a batch the used-up keepalive quota refuses without backing off", async () => {
     vi.useFakeTimers();
-    const accepted: Blob[] = [];
-    let inFlight = 0; // beacons queued by the browser and not yet sent
-    vi.stubGlobal("navigator", {
-      sendBeacon: (_url: string, data: Blob) => {
-        if (inFlight + data.size > 64 * 1024) return false;
-        inFlight += data.size;
-        accepted.push(data);
-        return true;
-      },
-    });
-    const net = stubFetchCollector();
-    const client = new UptimizrClient({
-      projectId: "proj_demo",
-      endpoint: "https://collect.test",
-      flushIntervalMs: 0,
-      batchSize: 1000,
-    });
+    const net = stubFetchCollector(new TypeError("Failed to fetch"));
+    const client = new UptimizrClient(defaultTransport);
     client.start();
-    for (let i = 0; i < 20; i++) client.emit(bigError(i)); // ~90 KB -> two chunks
-    await client.flush();
-
-    expect(accepted).toHaveLength(1);
-    expect(net.fetchFn).toHaveBeenCalledTimes(1);
-    const viaBeacon = (await parseBlobs(accepted)).flatMap((b) => b.events);
-    const viaFetch = net.bodies.flatMap((b) => b.events);
-    expect([...viaBeacon, ...viaFetch].map(message)).toEqual([
-      "session_start",
-      ...Array.from({ length: 20 }, (_, i) => `boom ${i}`),
-    ]);
-    // No retry was scheduled: nothing more goes out later.
+    await flushNow(client);
+    expect(net.inits.map((i) => i.keepalive)).toEqual([true, false]);
+    expect(net.bodies[1]).toEqual(net.bodies[0]);
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(accepted).toHaveLength(1);
+    expect(net.fetchFn).toHaveBeenCalledTimes(2); // no retry was scheduled
+  });
+
+  // #531: a beacon only says that the browser queued it, so these were lost.
+  it.each([500, 502, 503, 504, 408, 429, "network error"] as const)(
+    "sends a batch again that failed with %s, until it arrives",
+    async (failure) => {
+      vi.useFakeTimers();
+      const beacon = stubBeacon();
+      const answers =
+        failure === "network error"
+          ? Array.from({ length: 4 }, () => new TypeError("Failed to fetch")) // two attempts
+          : [failure, failure];
+      const net = stubFetchCollector(...answers);
+      const client = new UptimizrClient(defaultTransport);
+      client.start();
+      client.track("click");
+      await flushNow(client);
+      client.track("later");
+      await vi.advanceTimersByTimeAsync(3_000);
+
+      const [arrived, rest] = net.bodies.slice(answers.length);
+      expect(arrived!.events.map(label)).toEqual(["session_start", "click"]);
+      expect(rest!.events.map(label)).toEqual(["later"]);
+      expect(net.fetchFn).toHaveBeenCalledTimes(answers.length + 2);
+      // Every attempt was the same batch, and says so.
+      const attempts = net.bodies.slice(0, answers.length + 1);
+      expect(new Set(attempts.map((b) => b.meta?.batchId)).size).toBe(1);
+      expect(arrived!.meta?.batchId).toEqual(expect.any(String));
+      expect(rest!.meta?.batchId).not.toBe(arrived!.meta?.batchId);
+      expect(beacon.accepted).toEqual([]);
+    },
+  );
+
+  it("gives up on a request that never settles, aborts it, and delivers the batch", async () => {
+    vi.useFakeTimers();
+    const net = stubFetchCollector("hang");
+    const client = new UptimizrClient(defaultTransport);
+    client.start();
+    void client.flush();
+    client.track("behind it");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(net.inits[0]!.signal!.aborted).toBe(false); // slow is not gone
     expect(net.fetchFn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(net.inits[0]!.signal!.aborted).toBe(true);
+    expect(net.fetchFn).toHaveBeenCalledTimes(1); // the retry waits for the backoff
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(net.bodies.map((b) => b.events.map(label))).toEqual([
+      ["session_start"],
+      ["session_start"],
+      ["behind it"],
+    ]);
+    expect(net.bodies[1]!.meta).toEqual(net.bodies[0]!.meta);
+  });
+
+  it("spreads retries by jitter, between half of each step and all of it", async () => {
+    vi.useFakeTimers();
+    const retryAt = async (random: number) => {
+      vi.spyOn(Math, "random").mockReturnValue(random);
+      const m = mockTransport();
+      m.setOk(false);
+      const client = new UptimizrClient(baseConfig(m.transport));
+      client.start();
+      await client.flush();
+      const from = Date.now();
+      const gaps: number[] = [];
+      for (let tries = 1; tries <= 3; tries++) {
+        while (m.batches.length === tries) await vi.advanceTimersByTimeAsync(10);
+        gaps.push(Date.now() - from);
+      }
+      await client.stop();
+      return gaps;
+    };
+    expect(await retryAt(0)).toEqual([500, 1_500, 3_500]);
+    expect(await retryAt(0.5)).toEqual([750, 2_250, 5_250]);
+    expect(await retryAt(1)).toEqual([1_000, 3_000, 7_000]);
+  });
+
+  it("keeps the batch ID when the page exit sends a waiting batch by beacon", async () => {
+    vi.useFakeTimers();
+    const win = installFakeWindow();
+    try {
+      const beacon = stubBeacon();
+      const net = stubFetchCollector(503);
+      const client = new UptimizrClient({ ...defaultTransport, captureLifecycle: false });
+      client.start();
+      await client.flush();
+      client.track("last");
+      win.fire("pagehide");
+      const [again, rest] = await parseBlobs(beacon.accepted);
+      expect(again).toEqual(net.bodies[0]);
+      expect(rest!.events.map(label)).toEqual(["last", "session_end"]);
+      expect(rest!.meta?.batchId).not.toBe(again!.meta?.batchId);
+      expect(net.fetchFn).toHaveBeenCalledTimes(1); // the page exit is beacon-only
+    } finally {
+      win.restore();
+    }
+  });
+
+  it("gives a request that fails after stop() one last attempt, by beacon", async () => {
+    const beacon = stubBeacon();
+    let fail = (_reason: Error): void => {};
+    const fetchFn = vi.fn(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          fail = reject;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchFn);
+    const client = new UptimizrClient(defaultTransport);
+    client.start();
+    client.track("in flight");
+    void client.flush();
+    await client.stop(); // does not wait for the request
+    const sent = async () =>
+      (await parseBlobs(beacon.accepted)).map((b) => b.events.map(label).join());
+    expect(await sent()).toEqual(["session_end"]);
+    fail(new TypeError("Failed to fetch")); // with keepalive
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
+    fail(new TypeError("Failed to fetch")); // and without
+    await vi.waitFor(async () =>
+      expect(await sent()).toEqual(["session_end", "session_start,in flight"]),
+    );
   });
 
   it("keeps the unload flush beacon-only: a refused batch is re-queued, not fetched", async () => {
@@ -1058,7 +1182,7 @@ describe("flush delivery under failure (#402)", () => {
       });
       client.start();
       for (let i = 0; i < 20; i++) client.emit(bigError(i));
-      await client.flush(); // collector unreachable -> backing off
+      await flushNow(client); // collector unreachable -> backing off
       beaconOk = true;
 
       win.fire("pagehide");
@@ -1086,11 +1210,10 @@ describe("flush delivery under failure (#402)", () => {
       m.setOk(true);
       win.doc.visibilityState = "hidden";
       win.fire("visibilitychange");
-      expect(m.batches).toHaveLength(before + 1);
-      expect(m.batches.at(-1)!.events.map((e) => e.type)).toEqual([
-        "session_start",
-        "viewport_resize",
-        "visibility_change",
+      // In the same task: the batch that failed, as it was, and what came after it.
+      expect(m.batches.slice(before).map((b) => b.events.map((e) => e.type))).toEqual([
+        ["session_start", "viewport_resize"],
+        ["visibility_change"],
       ]);
       await client.stop();
     } finally {

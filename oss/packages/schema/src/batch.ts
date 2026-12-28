@@ -18,7 +18,10 @@ export const collectRequestSchema = z.object({
   schemaVersion: z.string().default(SCHEMA_VERSION),
   /** One or more events captured during the session (bounded per batch). */
   events: z.array(anyEventSchema).min(1).max(LIMITS.maxBatchEvents),
-  /** Optional transport-level metadata (reserved for forward-compatible hints). */
+  /**
+   * Optional transport-level metadata. The SDK sends `batchId`, a string that is the same for each
+   * attempt of the same batch (ADR 0064); a collector may use it to recognise a repeat.
+   */
   meta: z.record(z.string(), z.unknown()).optional(),
 });
 export type CollectRequest = z.infer<typeof collectRequestSchema>;

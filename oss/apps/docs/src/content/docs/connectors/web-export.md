@@ -97,7 +97,7 @@ set without `name` and `frame`.
 | `beforeSend`            | —                     | Inspect, redact or drop each event before it is queued.                                 |
 | `user`, `meta`          | —                     | `session_start` context. Nothing fills in `graphics` here; pass it via `meta.graphics`. |
 | `flushIntervalMs`       | `5000`                | Max time between flushes.                                                               |
-| `transport`             | beacon → fetch        | Custom transport object.                                                                |
+| `transport`             | fetch / beacon        | Custom transport object.                                                                |
 | `disabled`, `debug`     | `false`               | Collect nothing / console debug logs.                                                   |
 
 | `capture` key | Default | Channel                                                                       |

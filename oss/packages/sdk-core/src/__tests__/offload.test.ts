@@ -276,9 +276,10 @@ describe("offload: worker response handling", () => {
   it("keeps transient failures retryable", async () => {
     for (const failure of [408, 429, 500, 503, new Error("network down")]) {
       const { real, names } = await flushTwice(failure);
-      expect(real.fetch).toHaveBeenCalledTimes(2);
       expect(names(0)).toEqual(["first"]);
-      expect(names(1)).toEqual(["first", "second"]); // re-queued at the head
+      expect(names(1)).toEqual(["first"]); // sent again, ahead of what came later
+      expect(names(2)).toEqual(["second"]);
+      expect(real.fetch).toHaveBeenCalledTimes(3);
     }
   });
 });
@@ -378,6 +379,7 @@ describe("offload: worker body size bound (#417)", () => {
 
   it("restarts the backoff after a partial success", async () => {
     vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(1); // no jitter
     // Three failures raise the delay to 4 s; then one part is accepted before the next failure.
     const { real, client } = await boot([503, 503, 503, 202, 503, 202]);
     trackLarge(client, 300, 4000); // two parts
@@ -441,6 +443,95 @@ describe("offload: worker body size bound (#417)", () => {
 
 // An uncaught error in the worker reaches the page as an `error` event, which means "this
 // worker is gone". One bad snapshot must not do that, nor cost the open window.
+// The worker sends by the same rules as the main thread (ADR 0064).
+describe("offload: worker delivery attempts (#531)", () => {
+  async function boot(responses: Array<number | Error>, debug = false) {
+    const real = await bootRealWorker(responses);
+    const client = new UptimizrClient({
+      ...baseConfig,
+      debug,
+      batchSize: 5000,
+      offload: "worker",
+      createWorker: () => real.worker as unknown as Worker,
+    });
+    client.start();
+    const ids = () => real.posted.map((b) => (b as CollectRequest).meta?.batchId as string);
+    return { real, client, ids };
+  }
+
+  it("sends every attempt of a batch with the same ID, and the next batch with another", async () => {
+    const { real, client, ids } = await boot([503, 429, 200]);
+    client.track("first");
+    await client.flush();
+    client.track("second");
+    await client.flush();
+    await client.flush();
+    expect(real.posted.map((b) => b.events.length)).toEqual([2, 2, 2, 1]);
+    const [first, again, arrived, next] = ids();
+    expect(first).toEqual(expect.any(String));
+    expect([again, arrived]).toEqual([first, first]);
+    expect(next).not.toBe(first);
+  });
+
+  it("gives each part of an oversized batch an ID, and keeps it when the part is retried", async () => {
+    const { real, client, ids } = await boot([200, 503, 200]);
+    for (let i = 0; i < 600; i++) client.track(`e${i}`, { pad: "x".repeat(4000) }); // 3 parts
+    await client.flush();
+    await client.flush();
+    const [one, two, twoAgain, three] = ids();
+    expect(real.posted).toHaveLength(4);
+    expect(real.posted[2]).toEqual(real.posted[1]);
+    expect(twoAgain).toBe(two);
+    expect(new Set([one, two, three]).size).toBe(3);
+  });
+
+  it("tries again at once without keepalive when that is refused (#418)", async () => {
+    vi.useFakeTimers();
+    const { real, client, ids } = await boot([new TypeError("Failed to fetch"), 200]);
+    const flushed = client.flush();
+    await vi.advanceTimersByTimeAsync(1);
+    await flushed;
+    expect(real.fetch.mock.calls.map(([, init]) => init.keepalive)).toEqual([true, false]);
+    expect(ids()[1]).toBe(ids()[0]);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(real.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up on a request that never settles, aborts it, and delivers the batch", async () => {
+    vi.useFakeTimers();
+    const { real, client, ids } = await boot([200]);
+    const answer = real.fetch.getMockImplementation()!;
+    real.fetch.mockImplementationOnce((url, init) => {
+      void answer(url, init); // recorded, and never answered
+      return new Promise((_resolve, reject) =>
+        init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error)),
+      );
+    });
+    void client.flush();
+    client.track("behind it");
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(real.fetch).toHaveBeenCalledTimes(1);
+    expect(real.fetch.mock.calls[0]![1].signal!.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect(real.fetch.mock.calls[0]![1].signal!.aborted).toBe(true);
+    expect(real.posted.map((b) => b.events.length)).toEqual([1, 1, 1]);
+    expect(ids()[1]).toBe(ids()[0]);
+    // Without `keepalive` until something is answered: see `createCollectPost`.
+    expect(real.fetch.mock.calls.map(([, init]) => init.keepalive)).toEqual([true, false, true]);
+  });
+
+  it("names CORS in the debug log, if the client has `debug` on", async () => {
+    for (const debug of [false, true]) {
+      const log = vi.spyOn(console, "debug").mockImplementation(() => {});
+      const { client } = await boot([new TypeError("Failed to fetch")], debug);
+      for (let i = 0; i < 3; i++) await client.flush();
+      const hints = log.mock.calls.filter((args) => args.join(" ").includes("CORS"));
+      expect(hints).toHaveLength(debug ? 1 : 0);
+      log.mockRestore();
+    }
+  });
+});
+
 describe("offload: a snapshot the worker cannot aggregate", () => {
   it("is dropped, and the window it fell into goes on", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});

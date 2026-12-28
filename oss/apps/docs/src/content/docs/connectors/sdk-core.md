@@ -1,7 +1,7 @@
 ---
 title: sdk-core (advanced)
 description: Build an UptimizrClient directly for custom transports, beforeSend hooks, and multiple collectors.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 `trackScene` is the one-call path. When you need finer control — a custom transport, a `beforeSend`
@@ -41,7 +41,7 @@ await client.stop("manual");
 | `flushIntervalMs`            | `5000`         | Max time between flushes (`0` disables the timer).                            |
 | `maxQueueSize`               | `1000`         | Events retained while offline. Past it, the oldest samples are dropped first. |
 | `beforeSend`                 | —              | Per-event hook; return `null` to drop. Runs after the envelope is filled in.  |
-| `transport`                  | beacon → fetch | Custom transport object: `{ send(batch) }`. Resolve `false` to re-queue.      |
+| `transport`                  | fetch / beacon | Custom transport object: `{ send(batch) }`. Resolve `false` to re-queue.      |
 | `offload`                    | `main`         | Run aggregation + batching on the main thread or an opt-in worker.            |
 | `createWorker`               | —              | Construct the offload worker yourself. Only consulted with `offload: worker`. |
 | `captureLifecycle`           | `true`         | Emit `viewport_resize` / `focus_change` / `visibility_change`.                |
@@ -90,20 +90,35 @@ client.emit({ type: "asset_load", name: "hero.glb", loadMs: 842 });
 ```
 
 `flush` sends the queue in batches of at most 1,000 events and about 60 KB of JSON, one at a time
-and in order, so a backlog fits under the browser's `sendBeacon` quota. With `offload: "worker"`
-the worker posts with `fetch`, so the bound is about 900 KB, which stays under the collector's default
+and in order, so each fits under the browser's quota for `sendBeacon` and `keepalive` requests. With
+`offload: "worker"` the bound is about 900 KB, which stays under the collector's default
 1 MiB body limit; see [worker offload](#worker-offload-opt-in). Only one flush runs at a
 time; a call made while one is running joins it. When a batch fails, it stays queued in order and
-the client retries after 1 s, doubling up to 60 s, instead of on every new event. Calling `flush()`
+the client retries after 1 s, doubling up to 60 s, instead of on every new event. Each wait is
+shortened by a random part of up to half, so that browsers that failed together don't all come back
+together. The batch goes out again as it was, before anything queued later. Calling `flush()`
 yourself still tries at once, and the page-exit flush ignores the backoff. A custom `transport`
 receives the same bounded batches; its `send(batch, options)` gets `options.unload === true` on the
 page-exit flush.
 
-The default transport sends a batch with a plain `fetch` when `sendBeacon` refuses it outside the
-page-exit flush, for example when beacons still in flight use up the quota or a single event is
-bigger than it. The `fetch` is settled by its response status, so a backlog drains without waiting
-on the backoff. The page-exit flush stays beacon-only, and a batch the browser refuses there is
-re-queued.
+### Delivery
+
+While the page is open, the default transport sends each batch with `fetch` and settles it by the
+response. A network error, a 5xx, 408 or 429, or no answer within 45 seconds means the batch is sent
+again, so a short outage of the collector or its store loses nothing that fits in the queue while the page stays open
+(`maxQueueSize`).
+
+- **When the page closes,** what is queued goes out with `sendBeacon`, once. Requests ask for
+  `keepalive`, so the browser finishes one that is in flight. If it refuses `keepalive`, because its
+  quota is used up or one event is bigger than it, the batch goes out without; when the page is then
+  hidden or closed before the answer, the batch is handed to `sendBeacon`.
+- **A batch can arrive twice,** when the collector stored it but its answer was lost or came too late.
+  The collector doesn't filter repeats. Every request carries `meta.batchId`, a random ID that is the
+  same for each attempt of the same events and different for any other set of events, so a server of
+  your own can recognise them. It is not a visitor or device ID: each batch gets a new one, kept in
+  memory only.
+- **In a custom `transport`,** pass `batch.meta` on with the events. Batches go one at a time, so give a
+  request that never settles a time limit, and resolve `false` to have the batch sent again.
 
 ## Custom collectors
 
@@ -178,15 +193,16 @@ What moves to the worker when enabled:
   and camera-gesture classification. Connectors read live engine state into plain-number snapshots
   on the main thread (the only place engine state is reachable) and hand them to the aggregator,
   which finalizes the events in the worker.
-- **Serialization + steady-state dispatch** — `JSON.stringify` and the `fetch`/`sendBeacon` for
-  ordinary batches. The worker settles each response by the same rule as the default transport: a
-  2xx or a definitive 4xx (other than 408/429) is done, while a network error, 5xx, 408 or 429 is
-  re-queued for the next flush. A batch over about 900 KB is split in the worker and posted in parts,
+- **Serialization + steady-state dispatch** — `JSON.stringify` and the `fetch` for ordinary batches,
+  by the same [delivery rules](#delivery) as on the main thread: a
+  2xx or a definitive 4xx (other than 408/429) is done, while a network error, 5xx, 408, 429 or a
+  request over the time limit is re-queued for the next flush. A batch over about 900 KB is split in the worker and posted in parts,
   in order. If a part fails, only that part and what follows it are re-queued.
 
 What always stays on the main thread: reading engine state (frustum tests, bounds, gaze rays, FPS,
 pointer/keyboard observers) and the **terminal unload flush** on stop/`pagehide`, whose `sendBeacon`
-reliability requires the page context. No new data is collected and the wire contract
+reliability requires the page context. A batch the worker is sending when the page closes ends with the
+page, and may not arrive. No new data is collected and the wire contract
 (`@uptimizr/schema`) is unchanged — worker mode is an execution-location choice only. See
 [ADR 0031](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0031-optional-worker-offload.md)
 and [ADR 0044](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0044-connector-aggregation-offload.md).

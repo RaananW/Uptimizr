@@ -316,8 +316,8 @@ The session **starts** automatically when you call `trackScene` (it invokes
 `client.start()` for you). It also **ends** automatically:
 
 - When the tab is closed or navigated away (`pagehide`), the client emits
-  `session_end` (reason `"hidden"`) and flushes the final batch via
-  `navigator.sendBeacon`, so no events are lost on exit.
+  `session_end` (reason `"hidden"`) and flushes what is queued via
+  `navigator.sendBeacon`. The browser finishes a request already in flight.
 - When the tab is merely backgrounded (`visibilitychange` → hidden), queued events
   are flushed immediately but the session stays open.
 
@@ -373,8 +373,8 @@ collector; see
 
 A flush sends the queue as one or more batches, one at a time and in order. Each
 batch holds at most 1,000 events (`LIMITS.maxBatchEvents`) and about 60 KB of
-JSON, so it fits under the browser's `sendBeacon` quota (64 KiB in Chromium). With
-`offload: "worker"` the worker posts with `fetch`, which has no such quota, so it
+JSON, so it fits under the browser's quota for `sendBeacon` and `keepalive` requests
+(64 KiB in Chromium). With `offload: "worker"` the worker
 sends up to about 900 KB of JSON per request, under the collector's default 1 MiB body
 limit (`COLLECTOR_BODY_LIMIT`). It splits a larger batch itself, off the main thread,
 and posts the parts in order. If a part fails, only that part and what follows it are
@@ -395,10 +395,21 @@ they may have arrived; only what was never posted still goes out. A connector's 
 as an open hover, are lost if its worker has not answered by then. You can call `start()` at any
 time after `stop()`, without awaiting it. It opens new workers.
 
-When `sendBeacon` refuses a batch outside the page-exit flush (beacons still in flight
-use up the quota, or one event is bigger than it), the default transport sends it with
-a plain `fetch` and settles it by the response status, so the backlog keeps draining
-instead of waiting on the backoff. The page-exit flush stays beacon-only.
+While the page is open, the default transport sends each batch with `fetch` and settles it
+by the response: a network error, a 5xx, 408 or 429, or no answer within 45 seconds means it
+is sent again. So a short outage of the collector or its store loses nothing that fits in the
+queue while the page stays open. Requests ask for `keepalive`, so one in flight outlives the page. If the browser refuses
+that (the quota is used up, or one event is bigger than it), the batch goes out without it at
+once; when the page is then hidden or closed before the answer, the batch is handed to
+`sendBeacon`. The page-exit flush uses only `sendBeacon`, once, and nothing reports how the
+collector answered it. With `offload: "worker"`, a batch the worker is sending when the page
+closes ends with the page, and may not arrive (ADR 0064).
+
+A batch can arrive twice, when the collector stored it but its answer was lost or came after
+the time limit. The collector doesn't filter repeats. Every request carries `meta.batchId`, a
+random ID that is the same for each attempt of the same events and different for any other set
+of events, so a server of your own can recognise them. It is not a visitor or device ID: each
+batch gets a new one, kept in memory only.
 
 Only one flush runs at a time; a `flush()` call made while one is running joins it.
 The batch-size trigger starts at most one flush a second, and each flush sends everything
@@ -407,14 +418,17 @@ queued. A scene that emits hundreds of events a second (an animated character's
 per round trip, and stays under the collector's ingest rate limit.
 When a batch fails, it and everything queued after it stay queued in order, and the
 client retries after 1 s, then 2 s, 4 s and so on up to 60 s, rather than on every
-new event. The batch-size and interval triggers wait the backoff out; calling
+new event. Each wait is shortened by a random part of up to half, so that browsers that
+failed together don't all come back together. The failed batch goes out again as it was,
+before anything queued later. The batch-size and interval triggers wait the backoff out; calling
 `client.flush()` yourself still tries at once. The page-exit flush
 (`visibilitychange` → hidden, `pagehide`, `stop()`) ignores the backoff and hands
 every batch to `sendBeacon` straight away. If the queue passes `maxQueueSize`
 during an outage, events are dropped: the oldest samples (`camera_sample`,
 `pointer_move`, `frame_perf`, `node_transform`, `resource_sample`) first, and the oldest other
 events only once no sample is left, so clicks, picks and custom events outlast an outage
-(ADR 0054).
+(ADR 0054). Samples of a batch that is waiting to be sent again go after the ones that were
+never sent.
 
 ### Browser & engine lifecycle events
 
@@ -915,7 +929,7 @@ and/or raise the sampling rate; to dedupe a stable FPS, set
 | `gaze`                                                                                                                            | _off_        | Opt-in world-space gaze capture (`camera_sample.hitPoint` / `hitMesh`, ADR 0030). Enable `capture.gaze` and (optionally) pass a `gaze` options object; off by default for privacy + cost. See below.                                                                                                                                                                                  |
 | `jankFrameMs`                                                                                                                     | `50`         | A rendered frame slower than this counts toward `frame_perf.longFrames`. Babylon and web exports only.                                                                                                                                                                                                                                                                                |
 | `flushIntervalMs`                                                                                                                 | `5000`       | Max time between network flushes. `0` disables the timer.                                                                                                                                                                                                                                                                                                                             |
-| `transport`                                                                                                                       | beacon→fetch | Custom transport object, `{ send(batch) }`, e.g. to observe sends. Resolve `false` to re-queue a batch.                                                                                                                                                                                                                                                                               |
+| `transport`                                                                                                                       | fetch/beacon | Custom transport object, `{ send(batch) }`, e.g. to observe sends. Resolve `false` to re-queue a batch.                                                                                                                                                                                                                                                                               |
 | `offload`                                                                                                                         | `main`       | `UptimizrClient` option. `"worker"` moves per-frame aggregation (percentiles, transform decomposition, visibility bucketing, idle-diffs, gesture classification) + serialization off the render thread into an opt-in same-origin worker; engine reads and the terminal unload flush stay main-thread. Opt-in, byte-for-byte identical output, silent fallback (ADR 0031 / ADR 0044). |
 | `disabled`                                                                                                                        | `false`      | Collect nothing (e.g. honor Do-Not-Track).                                                                                                                                                                                                                                                                                                                                            |
 | `debug`                                                                                                                           | `false`      | Console debug logs.                                                                                                                                                                                                                                                                                                                                                                   |
@@ -1933,16 +1947,32 @@ full walkthrough of each store.
 
 ### Ingestion
 
-| Method | Path              | Notes                                                                                                          |
-| ------ | ----------------- | -------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/api/v1/collect` | Batched events. The SDK uses `navigator.sendBeacon` (credentialed) and falls back to `fetch` with `keepalive`. |
+| Method | Path              | Notes                                                                                                                |
+| ------ | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/v1/collect` | Batched events. The SDK uses `fetch` while the page is open, and `navigator.sendBeacon` (credentialed) on page exit. |
 
 The body is `{ schemaVersion?, events, meta? }` with 1–1000 events, and the response is
-`{ accepted, rejected }`. Ingestion is keyless: every event's public `projectId` must
+`{ accepted, rejected }`. The SDK sends a batch ID in `meta.batchId`; the collector accepts it and does
+not use it yet, so a batch that is sent twice is stored twice. Ingestion is keyless: every event's public `projectId` must
 match (`400` otherwise) and name an existing project (`401 unknown project`). Bodies are
 capped by `COLLECTOR_BODY_LIMIT` (default `1048576` bytes, `413` above it), and each
 client by `COLLECTOR_INGEST_RATE_LIMIT_MAX` (default `300`) per
 `COLLECTOR_INGEST_RATE_LIMIT_WINDOW_MS` (default `60000`, `429` above it).
+
+#### Ingestion behind a proxy
+
+While the page is open, the SDK waits for the answer to each batch, so whatever stands in front of the
+collector has to answer the browser properly:
+
+- **Every answer to the `POST` needs the CORS headers, errors included**, not only the answer to the
+  `OPTIONS` preflight. The collector sends them itself. A proxy that strips them, or answers with an error page
+  of its own, must add `Access-Control-Allow-Origin`. The browser hides an answer without it from the page, so it
+  looks like a network error: the SDK sends the same batch again and again, it can be stored each time,
+  and later events wait behind it.
+- **Don't ask for a cookie.** A cross-origin `fetch` sends none, unlike `sendBeacon`, so a proxy that checks one
+  refuses every batch sent while the page is open.
+
+With `debug: true`, the SDK logs a hint after three attempts in a row without a readable answer.
 
 ### Query (read)
 

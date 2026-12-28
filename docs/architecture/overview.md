@@ -22,11 +22,11 @@ flowchart LR
   subgraph Browser["End user's browser (the developer's 3D app)"]
     Scene["3D scene<br/>(Babylon.js / three.js / PlayCanvas / R3F / A-Frame / web export)"]
     Conn["connector<br/>(@uptimizr/babylon, …)"]
-    Core["@uptimizr/sdk-core<br/>session · batching · sendBeacon"]
+    Core["@uptimizr/sdk-core<br/>session · batching · retry"]
     Scene --> Conn --> Core
   end
 
-  Core -- "POST /api/v1/collect<br/>(batched, sendBeacon)" --> Collector
+  Core -- "POST /api/v1/collect<br/>(batched; fetch, sendBeacon on page exit)" --> Collector
 
   subgraph Server["Self-hosted backend"]
     Collector["collector-server (Fastify)<br/>validate → enrich → insert<br/>aggregate reads · OpenAPI · audit"]
@@ -63,7 +63,8 @@ flowchart LR
   **replay-complete**: ordered, timestamped, keyed by `sessionId`, and detailed enough to
   reconstruct the session.
 - **`@uptimizr/sdk-core`** — framework-agnostic runtime: session lifecycle, an in-memory batching
-  queue, a `navigator.sendBeacon` transport with retry, cookieless configuration, capture-fidelity
+  queue, a `fetch` transport with retry and `navigator.sendBeacon` on page exit
+  ([ADR 0064](../adr/0064-fetch-while-the-page-is-open.md)), cookieless configuration, capture-fidelity
   dials ([ADR 0012](../adr/0012-sampling-and-fidelity.md)), the scene registry
   ([ADR 0014](../adr/0014-scene-registry.md)) and scene-region registration. Holds **no** persistent
   identifier on the client.
