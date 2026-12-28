@@ -1144,11 +1144,13 @@ uncertain is left out.
 
 Babylon.js also calls `scene.pointerDownPredicate` itself on a press, before any observer runs. If it throws
 there, Babylon stops handling the press: the exception reaches your page, and there is no `pointer_down`. In
-the same way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`.
+the same way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`. Either
+one also costs the `mesh_interaction` of the click.
 
 The first failure after each start is logged with `console.warn`, whether `debug` is on or not (WebXR capture
 counts separately). `window.onerror` does not see it, so neither does error monitoring or `runtime_error`.
-To have it reported there, catch it in your own function.
+To have it reported there, catch it in your own function and report it, for example
+with `reportError()`.
 
 A resolver in `actors` that throws costs only that actor that sample. The first failure of each actor is
 logged in the same way.

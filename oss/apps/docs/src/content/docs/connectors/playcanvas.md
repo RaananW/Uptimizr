@@ -90,7 +90,7 @@ failure after each start is logged as a console warning, with the error, so chec
 without an entity.
 
 The exception does not reach `window.onerror`, so error monitoring and `runtime_error` events do not see it. To
-have it reported there, catch it in your own function.
+have it reported there, catch it in your own function and report it, for example with `reportError()`.
 
 `trackScene` also takes `cameraType` to override the detected navigation model on `session_start`:
 PlayCanvas camera entities carry no orbit-vs-free-fly distinction, so pass

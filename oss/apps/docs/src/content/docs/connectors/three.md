@@ -152,7 +152,7 @@ failure after each start is logged as a console warning, with the error, so chec
 without an object. WebXR capture logs its own first failure.
 
 The exception does not reach `window.onerror`, so error monitoring and `runtime_error` events do not see it. To
-have it reported there, catch it in your own function.
+have it reported there, catch it in your own function and report it, for example with `reportError()`.
 
 ## Replay and heatmaps in your own scene
 

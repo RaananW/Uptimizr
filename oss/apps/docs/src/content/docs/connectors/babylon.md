@@ -150,10 +150,12 @@ without a mesh. WebXR capture logs its own first failure.
 
 Babylon also calls `scene.pointerDownPredicate` itself on a press, before any observer runs. If it throws there,
 Babylon stops handling the press: the exception reaches your page, and there is no `pointer_down`. In the same
-way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`.
+way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`. Either one also
+costs the `mesh_interaction` of the click.
 
 An exception during one of the connector's own picks does not reach `window.onerror`, so error monitoring and
-`runtime_error` events do not see it. To have it reported there, catch it in your own function.
+`runtime_error` events do not see it. To have it reported there, catch it in your own function and
+report it, for example with `reportError()`.
 
 ## Opt-in channels
 
