@@ -35,9 +35,10 @@ export interface AggregationSink {
   /**
    * Ingest one raw snapshot. `capturedAt` is the page-stamped capture time
    * (epoch ms); it is carried onto the emitted events' `ts` so worker round-trip
-   * latency does not skew timestamps.
+   * latency does not skew timestamps. `scene` is the scene at that time, carried along
+   * for the same reason: by the time the events are back, the page may be in another.
    */
-  ingest(snapshot: Snapshot, capturedAt: number): void;
+  ingest(snapshot: Snapshot, capturedAt: number, scene?: string): void;
   /**
    * Drain any aggregator state that finalizes on demand, then resolve once all
    * resulting events have been emitted on the main thread. Awaited by the
@@ -67,7 +68,7 @@ export interface WorkerAggregationSinkOptions {
   /** Serializable per-channel aggregation config (no callbacks/handles). */
   config: AggregatorConfig;
   /** Called on the main thread with finalized events from the worker. */
-  onEvents: (events: EventInput[], capturedAt: number) => void;
+  onEvents: (events: EventInput[], capturedAt: number, scene?: string) => void;
   /**
    * How to construct the worker. Defaults to the SDK-bundled module worker, the
    * same asset the transport processor uses.
@@ -117,16 +118,16 @@ export function createWorkerAggregationSink(
   let nextId = 1;
   const pendingDrains = new Map<number, () => void>();
   /** Set once the worker has failed: aggregates on the main thread from then on. */
-  let fallback: ((snapshot: Snapshot, capturedAt: number) => void) | undefined;
+  let fallback: AggregationSink["ingest"] | undefined;
   /**
    * What was sent before the worker's first message. Until then it has produced
    * nothing, so if it fails these can be replayed without repeating an event.
    * Snapshots that carry buffers are not kept: posting them gave the buffers away.
    */
-  let unconfirmed: Array<{ snapshot: Snapshot; capturedAt: number }> | undefined = [];
+  let unconfirmed: Array<Parameters<AggregationSink["ingest"]>> | undefined = [];
   let unconfirmedPerFrame = 0;
 
-  const keepForReplay = (snapshot: Snapshot, capturedAt: number): void => {
+  const keepForReplay: AggregationSink["ingest"] = (snapshot, capturedAt, scene) => {
     if (!unconfirmed) {
       return;
     }
@@ -136,10 +137,10 @@ export function createWorkerAggregationSink(
       }
       unconfirmedPerFrame++;
     } else if (unconfirmed.length - unconfirmedPerFrame >= MAX_UNCONFIRMED_DISCRETE) {
-      const oldest = unconfirmed.findIndex((kept) => !isPerFrame(kept.snapshot));
+      const oldest = unconfirmed.findIndex(([kept]) => !isPerFrame(kept));
       unconfirmed.splice(oldest, 1);
     }
-    unconfirmed.push({ snapshot, capturedAt });
+    unconfirmed.push([snapshot, capturedAt, scene]);
   };
 
   const releaseDrains = (): void => {
@@ -156,7 +157,7 @@ export function createWorkerAggregationSink(
     }
     unconfirmed = undefined;
     if (data.type === "events") {
-      options.onEvents(data.events, data.capturedAt);
+      options.onEvents(data.events, data.capturedAt, data.scene);
     } else if (data.type === "unloadDone") {
       const resolve = pendingDrains.get(data.id);
       if (resolve) {
@@ -175,12 +176,14 @@ export function createWorkerAggregationSink(
     worker.terminate?.();
     options.onFailure?.();
     let ts = 0;
+    let sceneThen: string | undefined;
     const aggregator = createAggregator({
       ...options.config,
-      emit: (e) => options.onEvents([e], ts),
+      emit: (e) => options.onEvents([e], ts, sceneThen),
     });
-    fallback = (snapshot, capturedAt) => {
+    fallback = (snapshot, capturedAt, scene) => {
       ts = capturedAt;
+      sceneThen = scene;
       try {
         aggregator.ingest(snapshot);
       } catch (error) {
@@ -189,8 +192,8 @@ export function createWorkerAggregationSink(
       }
     };
     try {
-      for (const { snapshot, capturedAt } of unconfirmed ?? []) {
-        fallback(snapshot, capturedAt);
+      for (const kept of unconfirmed ?? []) {
+        fallback(...kept);
       }
     } finally {
       unconfirmed = undefined;
@@ -206,22 +209,22 @@ export function createWorkerAggregationSink(
   }
 
   return {
-    ingest(snapshot: Snapshot, capturedAt: number): void {
+    ingest(snapshot, capturedAt, scene): void {
       if (disposed) {
         return;
       }
       if (fallback) {
-        fallback(snapshot, capturedAt);
+        fallback(snapshot, capturedAt, scene);
         return;
       }
       try {
         const transfer = collectSnapshotTransferables(snapshot);
         worker.postMessage(
-          { type: "snapshot", capturedAt, snapshot } satisfies WorkerSnapshotMessage,
+          { type: "snapshot", capturedAt, scene, snapshot } satisfies WorkerSnapshotMessage,
           transfer,
         );
         if (transfer.length === 0) {
-          keepForReplay(snapshot, capturedAt);
+          keepForReplay(snapshot, capturedAt, scene);
         }
       } catch {
         /* drop a single snapshot rather than throw into the render loop */

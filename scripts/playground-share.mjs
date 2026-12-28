@@ -186,7 +186,7 @@ function allowedOrigin(allowedOrigins, origin) {
 
 /** Set the CORS + Private-Network-Access headers a public https page needs to reach localhost. */
 function setCrossOriginHeaders(res, origin) {
-  // `navigator.sendBeacon` (the SDK's primary transport) always sends in
+  // `navigator.sendBeacon` (how the SDK sends when the page closes) always sends in
   // credentials mode "include", so a credentialed response must echo the exact
   // origin and set Allow-Credentials — a wildcard origin is rejected. `origin`
   // is an allowlisted origin (see `allowedOrigin`), or null for public assets.

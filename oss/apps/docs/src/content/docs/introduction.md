@@ -1,7 +1,7 @@
 ---
 title: What is Uptimizr?
 description: Uptimizr is open-source, self-hosted analytics for 3D scenes. See what it captures, how the pieces fit together and the principles behind it.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-28
 ---
 
 Uptimizr is a **3D-scene analytics platform** — like web analytics, but for 3D apps. It captures
@@ -24,7 +24,7 @@ and custom events from a 3D scene, and can **replay** a recorded session inside 
 ## How it fits together
 
 ```text
- 3D scene ──connector──▶ sdk-core ──beacon──▶ collector ──▶ store
+ 3D scene ──connector──▶ sdk-core ──fetch───▶ collector ──▶ store
    (Babylon/three/…)     (batch/flush)     POST /api/v1/collect   (DuckDB or ClickHouse)
                                                        │
                                               query API (x-api-key)
@@ -33,7 +33,8 @@ and custom events from a 3D scene, and can **replay** a recorded session inside 
 ```
 
 1. A **connector** (e.g. `@uptimizr/babylon`) observes your scene and emits events.
-2. **`@uptimizr/sdk-core`** batches them and sends them over `navigator.sendBeacon`.
+2. **`@uptimizr/sdk-core`** batches them and sends them with `fetch`, again if the collector is briefly
+   unavailable, and with `navigator.sendBeacon` when the page closes.
 3. The **collector** validates and stores them, scoped to a project by its public `projectId`.
 4. The **dashboard** (or the read-only MCP server, or your own code) queries aggregates back out.
 

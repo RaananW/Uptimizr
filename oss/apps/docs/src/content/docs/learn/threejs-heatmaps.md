@@ -1,7 +1,7 @@
 ---
 title: Heatmaps for three.js scenes
 description: Click, view-direction, gaze and floor-plan heatmaps for three.js and React Three Fiber, what each one answers, and how to draw one inside your own scene.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-28
 ---
 
 A page heatmap shows where people clicked on a flat page. A three.js scene needs more than one kind,
@@ -70,7 +70,8 @@ centre of the screen can collect more gaze than it deserves.
 
 In a first-person or walkable scene, the **position heatmap** bins camera positions onto the ground
 plane, with the mean height per cell. It shows where visitors stand and linger, and which areas they
-never reach. `GET /api/v1/paths` returns each session's route on the same grid.
+never reach. `GET /api/v1/paths` returns each session's route on the same grid. Both take a
+`region`, so you can look at one room: see [the query API](/docs/api/query/).
 
 These scenes usually use `PointerLockControls`. While pointer lock is held, the connector reports
 clicks from the crosshair at the centre of the screen, so the screen pointer heatmap clusters in the

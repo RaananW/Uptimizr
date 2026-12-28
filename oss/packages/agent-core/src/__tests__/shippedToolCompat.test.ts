@@ -72,7 +72,7 @@ const EXPECTED_ADDED_PARAMS: Readonly<Record<string, readonly string[]>> = {
   session_meta: [],
   scene_representation: [],
   funnel: ["format"],
-  aggregate_paths: ["format"],
+  aggregate_paths: ["region", "format"],
   rendering_technology: ["bins", "limit", "format"],
   xr_rotation: ["format"],
   xr_sources: ["bins", "format"],

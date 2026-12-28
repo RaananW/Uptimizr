@@ -24,11 +24,13 @@ import type { EventInput } from "./types.js";
  *   (ADR 0031 §5) and `beforeSend` (a main-thread closure) are preserved.
  */
 
-/** Sets the collector URL the worker dispatches to. Sent once at construction. */
+/** Sets where and how the worker dispatches. Sent once at construction. */
 export interface WorkerInitMessage {
   type: "init";
   /** Fully-resolved collect endpoint (e.g. `https://host/api/v1/collect`). */
   url: string;
+  /** Log delivery problems to the console, as the client does. */
+  debug?: boolean;
 }
 
 /** A batch to serialize and dispatch off the main thread. */
@@ -52,6 +54,8 @@ export interface WorkerSnapshotMessage {
   type: "snapshot";
   /** Capture timestamp (epoch ms) stamped on the page; carried onto emitted events. */
   capturedAt: number;
+  /** The scene it was captured in; carried onto the emitted events like `capturedAt`. */
+  scene?: string;
   /** The plain-number snapshot to ingest. */
   snapshot: Snapshot;
 }
@@ -107,6 +111,8 @@ export interface WorkerEventsMessage {
   type: "events";
   /** The `capturedAt` of the snapshot that produced these events (for `ts`). */
   capturedAt: number;
+  /** The `scene` of that snapshot. Missing from a worker file of an older version. */
+  scene?: string;
   /** Finalized, envelope-less events to emit on the page. */
   events: EventInput[];
 }

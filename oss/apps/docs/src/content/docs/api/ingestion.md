@@ -1,7 +1,7 @@
 ---
 title: Ingestion
 description: The collector's batched event ingestion endpoint.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 The SDK delivers events to a single ingestion endpoint. You normally never call this directly — a
@@ -11,8 +11,8 @@ another engine, start with [Write your own client](/docs/connectors/write-your-o
 
 ## `POST /api/v1/collect`
 
-Batched events. The SDK uses `navigator.sendBeacon` (credentialed) and falls back to `fetch` with
-`keepalive`. Ingestion is keyless: a browser beacon cannot carry a secret header, so the public
+Batched events. The SDK uses `fetch` while the page is open and `navigator.sendBeacon` (credentialed)
+when it closes. Ingestion is keyless: a browser beacon cannot carry a secret header, so the public
 `projectId` in each event's envelope is the credential.
 
 | Property     | Value                                                                  |
@@ -23,6 +23,10 @@ Batched events. The SDK uses `navigator.sendBeacon` (credentialed) and falls bac
 | Content-Type | `application/json`                                                     |
 | Body         | `{ schemaVersion?, events, meta? }`, with 1–1000 events                |
 | Response     | `200 { accepted, rejected }`                                           |
+
+`meta` is optional and is not stored. The SDK sends a batch ID in it, `meta.batchId`, which is the same
+each time it sends the same batch. The collector doesn't use it yet, so a batch that is sent twice is
+stored twice.
 
 Events are validated against the Zod schemas in `@uptimizr/schema` at the edge; invalid batches are
 rejected. Every event carries the shared envelope (ordered, timestamped, keyed by `sessionId`).
@@ -38,24 +42,44 @@ The ingest budget is per client, separate from the read budget:
 `COLLECTOR_INGEST_RATE_LIMIT_MAX` requests (default `300`) per
 `COLLECTOR_INGEST_RATE_LIMIT_WINDOW_MS` (default `60000`).
 
+## Behind a proxy
+
+While the page is open, the SDK waits for the answer to each batch, so whatever stands in front of the
+collector has to answer the browser properly:
+
+- **Every answer to the `POST` needs the CORS headers, errors included**, not only the answer to the
+  `OPTIONS` preflight. The collector sends them itself. A proxy that strips them, or answers with an error page
+  of its own, must add `Access-Control-Allow-Origin`. The browser hides an answer without it from the page, so it
+  looks like a network error: the SDK sends the same batch again and again, it can be stored each time,
+  and later events wait behind it.
+- **Don't ask for a cookie.** A cross-origin `fetch` sends none, unlike `sendBeacon`, so a proxy that checks one
+  refuses every batch sent while the page is open.
+
+With `debug: true`, the SDK logs a hint after three attempts in a row without a readable answer.
+
 ## Delivery behavior
 
 - **Batching.** `@uptimizr/sdk-core` flushes when the batch reaches `batchSize` (default `20`) or
   after `flushIntervalMs` (default `5000`). The batch-size trigger starts at most one flush a
   second, so a busy scene sends about one request per 60 KB of data and stays under the ingest
   budget.
-- **Beacon first.** Sends use `navigator.sendBeacon` so events survive page unload, falling back to
-  `fetch({ keepalive: true })`. When the browser refuses a beacon (its quota is used up, or one event
-  is bigger than the quota), a steady-state batch goes out with a plain `fetch` instead and is
-  settled by the response status. The page-exit flush stays beacon-only.
+- **Settled by the answer.** While the page is open, a batch goes out with `fetch`. A network error, a
+  `5xx`, `408` or `429`, or no answer within 45 seconds means it is sent again, so a short outage loses
+  nothing that fits in the queue while the page stays open.
+- **Beacon on page exit.** When the page is hidden or closed, what is queued goes out with
+  `navigator.sendBeacon`, once. The browser finishes a `fetch` that is in flight, because it is sent
+  with `keepalive`.
 - **Bounded batches.** A flush is split into batches of at most 1,000 events and about 60 KB of
-  JSON, sent one at a time and in order, so each one fits under the browser's beacon quota (64 KiB
-  in Chromium) and the collector's batch limit. With `offload: "worker"` the worker posts with
-  `fetch`, which has no beacon quota, so it sends up to about 900 KB per request, under the
+  JSON, sent one at a time and in order, so each one fits under the browser's quota for beacons and
+  `keepalive` requests (64 KiB in Chromium) and the collector's batch limit. With
+  `offload: "worker"` the worker sends up to about 900 KB per request, under the
   collector's default 1 MiB body limit. If you lower `COLLECTOR_BODY_LIMIT` below that, a large
   worker batch is answered `413` and dropped.
 - **Retries back off.** A failed batch stays queued in order and is retried after 1 s, doubling up
-  to 60 s, not on every new event. The page-exit flush ignores the backoff.
+  to 60 s, not on every new event. Each wait is shortened by a random part of up to half, so that
+  browsers that failed together don't all come back together. The page-exit flush ignores the backoff.
+- **Repeats are possible.** If a batch was stored but its answer was lost or came too late, the SDK
+  sends it again with the same `meta.batchId`.
 - **Samples are dropped first.** If the queue passes `maxQueueSize` (default `1000`) during an
   outage, the oldest samples (`camera_sample`, `pointer_move`, `frame_perf`, `node_transform`,
   `resource_sample`) are dropped first, and other events only once no sample is left.

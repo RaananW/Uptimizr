@@ -28,6 +28,8 @@ import {
 
 import {
   API_KEY,
+  DELIVERY_API_KEY,
+  DELIVERY_PROJECT_ID,
   DUCKDB_PATH,
   PROJECT_ID,
   QUERY_ONLY_API_KEY,
@@ -71,23 +73,30 @@ async function main(): Promise<void> {
       },
     );
 
-    // The isolated project the 3D-renderer spec seeds and reads (see constants).
-    // Its key reads raw sessions too, for the session replay test, and annotates,
-    // to register the scene proxy the empty-heatmap test needs.
-    await db.run(`INSERT INTO projects (id, name) VALUES ($id, $name)`, {
-      id: RENDERER_PROJECT_ID,
-      name: "E2E renderer",
-    });
-    await db.run(
-      `INSERT INTO api_keys (id, project_id, key_hash, key_prefix, capability, capabilities)
-       VALUES ($id, $projectId, $keyHash, $keyPrefix, 'query', 'query,query:raw,annotate')`,
-      {
-        id: randomUUID(),
-        projectId: RENDERER_PROJECT_ID,
-        keyHash: hashApiKey(RENDERER_API_KEY),
-        keyPrefix: apiKeyPrefix(RENDERER_API_KEY),
-      },
-    );
+    // The isolated projects of the 3D-renderer and the delivery spec (see constants).
+    // Their keys read raw sessions too: the first for the session replay test, the
+    // second to count what was stored. The renderer spec also annotates, to register
+    // the scene proxy the empty-heatmap test needs.
+    for (const [projectId, name, apiKey, capabilities] of [
+      [RENDERER_PROJECT_ID, "E2E renderer", RENDERER_API_KEY, "query,query:raw,annotate"],
+      [DELIVERY_PROJECT_ID, "E2E delivery", DELIVERY_API_KEY, "query,query:raw"],
+    ] as const) {
+      await db.run(`INSERT INTO projects (id, name) VALUES ($id, $name)`, {
+        id: projectId,
+        name,
+      });
+      await db.run(
+        `INSERT INTO api_keys (id, project_id, key_hash, key_prefix, capability, capabilities)
+         VALUES ($id, $projectId, $keyHash, $keyPrefix, 'query', $capabilities)`,
+        {
+          id: randomUUID(),
+          projectId,
+          keyHash: hashApiKey(apiKey),
+          keyPrefix: apiKeyPrefix(apiKey),
+          capabilities,
+        },
+      );
+    }
 
     // Agent-scoped keys for the capability suite (#309, ADR 0051 §7). Minted
     // through the store's own `createApiKey` so the spec exercises the same

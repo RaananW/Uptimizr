@@ -301,11 +301,15 @@ export interface CollectorStore extends SubscriptionStore {
    * Aggregate desire lines (#73, ADR 0037): every session's `camera_sample`
    * path binned onto the X/Z ground grid and returned as ordered points keyed by
    * session, so the consumer can overlay many low-opacity poly-lines into a
-   * crowd-level picture of the routes visitors actually walk.
+   * crowd-level picture of the routes visitors actually walk. `region` clips
+   * every path to the samples inside the box (ADR 0040 §4).
    */
   aggregateTrajectories(
     projectId: string,
-    opts?: RangeOptions & SceneOptions & CameraModeOptions & { cellSize?: number; limit?: number },
+    opts?: RangeOptions &
+      SceneOptions &
+      CameraModeOptions &
+      RegionOptions & { cellSize?: number; limit?: number },
   ): Promise<AggregateTrajectoryPointRow[]>;
   /**
    * View-gated click rays (design §7.2/§7.3): each `pointer_click` correlated to

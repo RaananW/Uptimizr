@@ -130,7 +130,7 @@ These go straight to `trackScene`.
 | Option            | Default        | Effect                                                                                                                                                           |
 | ----------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `flushIntervalMs` | `5000`         | Max time between network flushes. `0` disables the timer.                                                                                                        |
-| `transport`       | beacon → fetch | Custom transport object, `{ send(batch) }`, e.g. to observe sends. Resolve `false` to re-queue a batch.                                                          |
+| `transport`       | fetch / beacon | Custom transport object, `{ send(batch) }`, e.g. to observe sends. Resolve `false` to re-queue a batch.                                                          |
 | `disabled`        | `false`        | Collect nothing — e.g. to honor Do-Not-Track.                                                                                                                    |
 | `debug`           | `false`        | Console debug logs.                                                                                                                                              |
 | `jankFrameMs`     | `50`           | A rendered frame slower than this counts toward `frame_perf.longFrames`. Babylon and web exports only; three, PlayCanvas and Babylon Lite report no long frames. |
