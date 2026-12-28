@@ -1133,6 +1133,14 @@ opt-in instead: it has no scene-global XR handle, so you pass the experience.
 - **`@uptimizr/r3f`** — same `xr` option through `useUptimizr` / `<Uptimizr>`.
 - **`@uptimizr/aframe`** — **on by default**: the component builds the probe over the live scene graph; `<a-scene uptimizr="…; xrRaycast: false">` opts out (rays + clicks only).
 
+### Raycasts and predicates that throw
+
+Your own code can run inside a pick: `raycast` on `threeCollector` / `playcanvasCollector`, `gaze.probe`,
+`xr.raycast`, a `predicate`, Babylon's `scene.pointerDownPredicate`, or `picker` on Babylon Lite. If it
+throws, the event is still sent with its position but without `hitPoint` / `hitMesh`, and the exception does
+not reach your page. A `hover_dwell` whose length or outcome that makes uncertain is left out. The first
+failure after each start is logged with `console.warn`, whether `debug` is on or not.
+
 ### Frame performance (`frame_perf`) fields
 
 Beyond `fps`/`frameTimeMs`/`drawCalls`, a `frame_perf` sample can report percentiles

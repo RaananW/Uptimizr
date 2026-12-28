@@ -1,7 +1,7 @@
 ---
 title: three.js analytics
 description: Add heatmaps, object click tracking, real-user FPS and session replay to a three.js scene with the @uptimizr/three connector.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 The three.js connector. `three` is a peer dependency — the connector reads your existing three.js
@@ -140,6 +140,16 @@ replace the pointer probe (for example, to limit picking to a layer). `trackScen
 
 `trackScene` also takes `connector: { name?, version? }` to override the session's provenance, which
 is how `@uptimizr/r3f` attributes sessions to itself.
+
+### If a raycast throws
+
+A raycast can run your own code: the `raycast` option, `gaze.probe`, `xr.raycast`, a `predicate`, or an
+object's own `raycast` method. If that code throws, the event it belongs to is still sent with its position,
+but without an object or a hit point, and the exception does not reach your page.
+Such a click counts as a dead click, which also lowers the scene health score. A hover is left out when a
+failed raycast makes its length uncertain, or when a press or click during it could not be resolved. The first
+failure after each start is logged as a console warning, with the error, so check the console if clicks arrive
+without an object.
 
 ## Replay and heatmaps in your own scene
 

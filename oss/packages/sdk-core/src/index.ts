@@ -63,6 +63,10 @@ export type {
 export { xrSource, xrHandedness } from "./xrInput.js";
 export { createClickGuard, CLICK_DRAG_THRESHOLD_PX } from "./clickGuard.js";
 export type { ClickGuard, ClickGuardEventLike } from "./clickGuard.js";
+export { createPickGuard, PICK_FAILED } from "./pickGuard.js";
+export type { PickGuard } from "./pickGuard.js";
+export { createHoverTracker } from "./hoverTracker.js";
+export type { HoverEpisode, HoverPick, HoverTracker, HoverTrackerOptions } from "./hoverTracker.js";
 export {
   wireGpuDeviceLost,
   wireGpuUncapturedError,

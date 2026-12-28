@@ -2628,3 +2628,172 @@ describe("babylonCollector across client.pause() and resume()", () => {
     expect(xs("node_transform")).toEqual([0, 2]);
   });
 });
+
+// The connector's picks run app code: `scene.pointerDownPredicate` and `gaze.predicate`.
+// Babylon notifies observers in a plain loop, so an exception here would also keep the
+// app's own observers from running.
+describe("babylonCollector when a pick throws", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    warn.mockRestore();
+  });
+
+  const thrown = new Error("predicate failed");
+  const warned = [expect.stringMatching(/^\[uptimizr\] a pick failed/), thrown];
+
+  function start(options: Partial<Parameters<typeof babylonCollector>[0]>) {
+    const { scene, onPointerObservable, onBeforeRenderObservable } = makeScene();
+    const now = { value: 1000 };
+    const { ctx, events } = makeCtx(now);
+    /** Whether the host's predicate throws, and the mesh under the pointer otherwise. */
+    const under: { throws: boolean; name?: string } = { throws: true };
+    const hostPredicate = vi.fn(() => {
+      if (under.throws) throw thrown;
+      return true;
+    });
+    const run = () =>
+      hostPredicate() && under.name
+        ? { hit: true, pickedMesh: { name: under.name } }
+        : { hit: false };
+    // Like Babylon: `pick` runs the given predicate, or the host's own by default.
+    const pick = vi.fn((_x: number, _y: number, predicate?: (mesh: unknown) => boolean) => {
+      predicate?.({});
+      return run();
+    });
+    Object.assign(scene, {
+      pick,
+      pointerDownPredicate: hostPredicate,
+      pickWithRay: (_ray: unknown, predicate?: (mesh: unknown) => boolean) => {
+        predicate?.({ name: "Cube" });
+        return { hit: false };
+      },
+    });
+    const handle = babylonCollector({ scene, ...options }).start(ctx)!;
+    const appObserver = vi.fn();
+    onPointerObservable.add(appObserver);
+    return {
+      now,
+      scene,
+      under,
+      pick,
+      handle,
+      appObserver,
+      frame: () => onBeforeRenderObservable.trigger({}),
+      act: (type: number) =>
+        onPointerObservable.trigger({
+          type,
+          event: { pointerType: "mouse", button: 0 },
+          // Babylon's `PointerInfo.pickInfo` is lazy too: reading it can run the pick.
+          get pickInfo() {
+            return run();
+          },
+        }),
+      ofType: (type: string) => events.filter((e) => e.type === type),
+    };
+  }
+
+  it.each([
+    ["move", POINTER_MOVE, "pointer_move"],
+    ["press", POINTER_DOWN, "pointer_down"],
+    ["release", POINTER_UP, "pointer_up"],
+    ["tap", POINTER_TAP, "pointer_click"],
+  ])("sends the event of a %s without a hit, and the app's observers run", (_name, act, type) => {
+    const h = start({ capture: { camera: false, perf: false, buttons: true } });
+    h.act(act);
+    h.act(act === POINTER_MOVE ? POINTER_PICK : POINTER_MOVE);
+    expect(h.ofType(type)).toHaveLength(1);
+    expect(h.ofType(type)[0]).toMatchObject({ screen: [0.5, 0.5], source: "mouse" });
+    expect(h.ofType(type)[0]).not.toHaveProperty("hitMesh");
+    expect(h.ofType("mesh_interaction")).toEqual([]);
+    expect(h.appObserver).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls).toEqual([warned]);
+    h.handle.stop();
+  });
+
+  it("sends the click aimed with the crosshair under Pointer Lock", () => {
+    const canvas = {};
+    const h = start({ capture: { camera: false, perf: false } });
+    Object.assign(h.scene.getEngine(), { getRenderingCanvas: () => canvas });
+    withPointerLock(canvas, () => h.act(POINTER_TAP));
+    expect(h.ofType("pointer_click")).toHaveLength(1);
+    h.handle.stop();
+  });
+
+  describe("with hover_dwell", () => {
+    const hoverOnly = {
+      capture: { camera: false, perf: false, pointerMove: false, hoverDwell: true },
+      hoverDwell: { minDwellMs: 500, pickIntervalMs: 100 },
+    };
+
+    it("tries the move the pointer rests on once, not on every frame", () => {
+      const h = start(hoverOnly);
+      Object.assign(h.under, { throws: false, name: "Cube" });
+      h.act(POINTER_MOVE); // 1000: on Cube
+      h.under.throws = true;
+      h.now.value = 1050;
+      h.act(POINTER_MOVE); // waits
+      for (let i = 0; i < 10; i++) {
+        h.now.value += 100;
+        h.frame();
+      }
+      expect(h.pick).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      h.handle.stop();
+      expect(h.ofType("hover_dwell")).toEqual([]); // nobody knows how long it lasted
+    });
+
+    it("counts only the time after the gap when the pointer is on the same mesh again", () => {
+      const h = start(hoverOnly);
+      Object.assign(h.under, { throws: false, name: "Cube" });
+      h.act(POINTER_MOVE); // 1000: on Cube
+      h.under.throws = true;
+      h.now.value = 2000;
+      h.act(POINTER_MOVE);
+      h.under.throws = false;
+      h.now.value = 32_000;
+      h.act(POINTER_MOVE); // on Cube again
+      h.now.value = 33_000;
+      h.handle.stop();
+      expect(h.ofType("hover_dwell")).toMatchObject([{ mesh: "Cube", dwellMs: 1000 }]);
+    });
+
+    it.each([
+      ["press", POINTER_DOWN],
+      ["tap", POINTER_TAP],
+    ])("takes a failed %s for an action on the mesh", (_name, act) => {
+      const h = start(hoverOnly);
+      Object.assign(h.under, { throws: false, name: "Cube" });
+      h.act(POINTER_MOVE); // 1000: on Cube
+      h.under.throws = true;
+      h.now.value = 1500;
+      h.act(act);
+      h.now.value = 3000;
+      h.handle.stop();
+      expect(h.ofType("hover_dwell")).toEqual([]);
+    });
+  });
+
+  it("starts, and sends camera_sample without a gaze hit, when gaze.predicate throws", () => {
+    const predicate = vi.fn(() => {
+      throw thrown;
+    });
+    const h = start({
+      capture: { perf: false, gaze: true },
+      sampling: { camera: "frame" },
+      suppressIdleSamples: false,
+      gaze: { predicate },
+    });
+    h.frame();
+    h.frame();
+    expect(predicate).toHaveBeenCalledTimes(3);
+    expect(h.ofType("camera_sample")).toHaveLength(3);
+    expect(h.ofType("camera_sample")[0]).not.toHaveProperty("hitPoint");
+    expect(warn.mock.calls).toEqual([warned]);
+    h.handle.stop();
+  });
+});

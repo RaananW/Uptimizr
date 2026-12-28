@@ -1780,3 +1780,182 @@ describe("playcanvasCollector across client.pause() and resume()", () => {
     expect(ofType("mesh_visibility")).toMatchObject([{ mesh: "hero", visibleMs: 16 }]);
   });
 });
+
+// A custom `raycast` or `gaze.probe` is app code, so it can throw. The event keeps its
+// position, and the exception never reaches the page (#535 did the same on Babylon Lite).
+describe("playcanvasCollector when a custom raycast throws", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    warn.mockRestore();
+  });
+
+  const thrown = new Error("raycast failed");
+  const warned = [expect.stringMatching(/^\[uptimizr\] a pick failed/), thrown];
+  const at = { clientX: 400, clientY: 300, pointerType: "mouse", button: 0 };
+
+  function start(options: Partial<Parameters<typeof playcanvasCollector>[0]>) {
+    const canvas = makeCanvas();
+    const app = makeApp(canvas);
+    const camera = makeCamera();
+    const turn = () =>
+      Object.assign(camera, { forward: { x: Math.SQRT1_2, y: 0, z: -Math.SQRT1_2 } });
+    const frame = () => app.frame();
+    const now = { value: 1000 };
+    const { ctx, events } = makeCtx(now);
+    /** What the raycast does: throw, or find the object with this name (or nothing). */
+    const under: { throws: boolean; name?: string } = { throws: true };
+    const raycast = vi.fn<RaycastProbe>(() => {
+      if (under.throws) throw thrown;
+      return under.name ? { point: [0, 0, 0], name: under.name } : undefined;
+    });
+    const collector = playcanvasCollector({
+      app,
+      camera,
+      raycast,
+      ...options,
+    });
+    const handle = collector.start(ctx)!;
+    const ofType = (type: string) => events.filter((e) => e.type === type);
+    return { canvas, now, ctx, under, raycast, collector, handle, frame, turn, ofType };
+  }
+
+  it.each([
+    ["pointermove", "pointer_move"],
+    ["pointerdown", "pointer_down"],
+    ["pointerup", "pointer_up"],
+    ["click", "pointer_click"],
+  ])("sends the event of a %s with its screen position and no hit", (dom, type) => {
+    const h = start({ capture: { camera: false, perf: false, buttons: true } });
+    h.canvas.dispatch(dom, at);
+    expect(h.ofType(type)).toHaveLength(1);
+    expect(h.ofType(type)[0]).toMatchObject({ screen: [0.5, 0.5], source: "mouse" });
+    expect(h.ofType(type)[0]).not.toHaveProperty("hitPoint");
+    expect(h.ofType(type)[0]).not.toHaveProperty("hitMesh");
+    expect(h.ofType("mesh_interaction")).toEqual([]);
+    h.handle.stop();
+  });
+
+  it("treats a hit it cannot read like a raycast that throws", () => {
+    const raycast = (() => ({ name: "Cube" })) as unknown as RaycastProbe;
+    const h = start({ capture: { camera: false, perf: false }, raycast });
+    h.canvas.dispatch("click", at);
+    expect(h.ofType("pointer_click")).toHaveLength(1);
+    expect(h.ofType("pointer_click")[0]).not.toHaveProperty("hitMesh");
+    expect(warn).toHaveBeenCalledTimes(1);
+    h.handle.stop();
+  });
+
+  it("picks again on the next event", () => {
+    const h = start({ capture: { camera: false, perf: false } });
+    h.canvas.dispatch("click", at);
+    Object.assign(h.under, { throws: false, name: "Cube" });
+    h.canvas.dispatch("click", at);
+    expect(h.ofType("pointer_click")[1]).toMatchObject({ hitMesh: "Cube" });
+    expect(h.ofType("mesh_interaction")).toHaveLength(1);
+    h.handle.stop();
+  });
+
+  it("still classifies the camera gesture around it", () => {
+    const h = start({ capture: { camera: false, perf: false, buttons: true, hoverDwell: true } });
+    h.canvas.dispatch("pointerdown", at);
+    h.turn();
+    h.now.value += 200;
+    h.canvas.dispatch("pointerup", at);
+    expect(h.ofType("camera_gesture")).toHaveLength(1);
+    h.handle.stop();
+  });
+
+  it("warns once per start, with the error, and not once per move", () => {
+    const h = start({ capture: { camera: false, perf: false } });
+    for (let i = 0; i < 5; i++) {
+      h.canvas.dispatch("pointermove", at);
+      h.canvas.dispatch("click", at);
+      h.now.value += 1000;
+    }
+    expect(h.ofType("pointer_move")).toHaveLength(5);
+    expect(h.ofType("pointer_click")).toHaveLength(5);
+    expect(warn.mock.calls).toEqual([warned]);
+    h.handle.stop();
+
+    const again = h.collector.start(h.ctx)!;
+    h.canvas.dispatch("click", at);
+    expect(warn).toHaveBeenCalledTimes(2);
+    again.stop();
+  });
+
+  describe("with hover_dwell", () => {
+    const hoverOnly = {
+      capture: { camera: false, perf: false, pointerMove: false, hoverDwell: true },
+      hoverDwell: { minDwellMs: 500, pickIntervalMs: 100 },
+    };
+
+    it("tries the move the pointer rests on once, not on every frame", () => {
+      const h = start(hoverOnly);
+      Object.assign(h.under, { throws: false, name: "Cube" });
+      h.canvas.dispatch("pointermove", at); // 1000: on Cube
+      h.under.throws = true;
+      h.now.value = 1050;
+      h.canvas.dispatch("pointermove", at); // waits
+      for (let i = 0; i < 10; i++) {
+        h.now.value += 100;
+        h.frame();
+      }
+      expect(h.raycast).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(1);
+      h.handle.stop();
+      expect(h.ofType("hover_dwell")).toEqual([]); // nobody knows how long it lasted
+    });
+
+    it("counts only the time after the gap when the pointer is on the same object again", () => {
+      const h = start(hoverOnly);
+      Object.assign(h.under, { throws: false, name: "Cube" });
+      h.canvas.dispatch("pointermove", at); // 1000: on Cube
+      h.under.throws = true;
+      h.now.value = 2000;
+      h.canvas.dispatch("pointermove", at);
+      h.under.throws = false;
+      h.now.value = 32_000;
+      h.canvas.dispatch("pointermove", at); // on Cube again
+      h.now.value = 33_000;
+      h.handle.stop();
+      expect(h.ofType("hover_dwell")).toMatchObject([{ mesh: "Cube", dwellMs: 1000 }]);
+    });
+
+    it.each(["pointerdown", "click"])("takes a failed %s for an action on the object", (dom) => {
+      const h = start(hoverOnly);
+      Object.assign(h.under, { throws: false, name: "Cube" });
+      h.canvas.dispatch("pointermove", at); // 1000: on Cube
+      h.under.throws = true;
+      h.now.value = 1500;
+      h.canvas.dispatch(dom, at);
+      h.now.value = 3000;
+      h.handle.stop();
+      expect(h.ofType("hover_dwell")).toEqual([]);
+    });
+  });
+
+  it("starts, and sends camera_sample without a gaze hit, when gaze.probe throws", () => {
+    const probe = vi.fn(() => {
+      throw thrown;
+    });
+    const h = start({
+      capture: { perf: false, gaze: true },
+      sampling: { camera: "frame" },
+      suppressIdleSamples: false,
+      gaze: { probe },
+    });
+    h.frame();
+    h.frame();
+    expect(probe).toHaveBeenCalledTimes(3);
+    expect(h.ofType("camera_sample")).toHaveLength(3);
+    expect(h.ofType("camera_sample")[0]).not.toHaveProperty("hitPoint");
+    expect(warn.mock.calls).toEqual([warned]);
+    h.handle.stop();
+  });
+});

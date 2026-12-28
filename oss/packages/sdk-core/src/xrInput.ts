@@ -73,5 +73,8 @@ export interface XrRayHit {
   name: string;
 }
 
-/** Resolve a world-space controller ray to the nearest scene hit, or `undefined`. */
+/**
+ * Resolve a world-space controller ray to the nearest scene hit, or `undefined`. If it
+ * throws, the event is sent without a hit and the first error is logged.
+ */
 export type XrRayProbe = (origin: Vec3, direction: Vec3) => XrRayHit | undefined;
