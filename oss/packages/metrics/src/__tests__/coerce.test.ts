@@ -36,6 +36,14 @@ describe("coerceRows", () => {
     },
   );
 
+  it("rejects a long run of digits in no time", () => {
+    // Backtracking over every split of the digits would take more than ten seconds.
+    const cells = ["1", "1.", ".1", "1e1"].map((start) => start + "1".repeat(100_000) + "x");
+    const start = performance.now();
+    for (const cell of cells) expect(count(cell)).toBe(cell);
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+
   it.each([null, undefined])("leaves %s: no data is not 0", (value) => {
     expect(count(value)).toBe(value);
   });
@@ -180,6 +188,16 @@ describe("coerceAnswer", () => {
   it.each(Object.entries(answers))("repairs %s and returns a good one as it is", (_, answer) => {
     expect(coerceAnswer("top_meshes", quoted(answer))).toEqual(answer);
     expect(coerceAnswer("top_meshes", answer)).toBe(answer);
+  });
+
+  it("repairs a significance block around a field it can't read", () => {
+    const row = (diff: unknown, z: unknown) => ({
+      ...compared,
+      significance: { test: "two-proportion-z", diff, z },
+    });
+    expect(coerceAnswer("top_meshes", [row("many", "2")])).toEqual([row("many", 2)]);
+    const unknownTest = [{ ...compared, significance: { test: "other", z: "2" } }];
+    expect(coerceAnswer("top_meshes", unknownTest)).toBe(unknownTest);
   });
 
   it("repairs a record digest by the metric's own columns", () => {
