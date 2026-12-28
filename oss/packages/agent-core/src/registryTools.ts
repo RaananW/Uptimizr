@@ -16,6 +16,7 @@
  * | `title`        | `title`                                                     |
  * | `description`  | `description` + `interpretation` + `caveats`                |
  * | `inputSchema`  | `filters` + `endpoint.pathParams`, via {@link FILTER_FIELDS} |
+ * |                | (`limit` is bounded by `maxLimit(metric)`)                   |
  * | `buildRequest` | `endpoint.path` (with `:param` substitution) + `filters`    |
  * | `outputSchema` | `row`, in the `format` result envelope (ADR 0051 §2)        |
  *
@@ -37,6 +38,7 @@ import {
   NARRATIVE_LIMITS,
   REQUIRED_FILTERS,
   allMetrics,
+  maxLimit,
   resultFormatSchema,
   structuredEnvelopeSchema,
   type FilterId,
@@ -54,7 +56,7 @@ import type { ReadTool, ReadToolRequest } from "./tools.js";
 // rule the capabilities resource already assumes.
 //
 // The fields for the parameters the hand-written catalog shipped (`since`,
-// `until`, `bins`, `limit`, `scene`, `session`, `cellSize`, `interval`, `type`,
+// `until`, `bins`, `scene`, `session`, `cellSize`, `interval`, `type`,
 // `source`, `cameraMode`, `rapidTurn`, `steps`) are carried over **verbatim**,
 // so the 20 shipped tools' JSON Schemas are byte-identical after the migration
 // (`src/__tests__/shippedToolCompat.test.ts` pins that against a frozen
@@ -80,7 +82,6 @@ export const DEFAULT_TOOL_FORMAT = "table" as const;
 const since = z.number().int().optional().describe("Start of the time range, epoch milliseconds.");
 const until = z.number().int().optional().describe("End of the time range, epoch milliseconds.");
 const bins = z.number().int().positive().max(500).optional().describe("Grid resolution per axis.");
-const limit = z.number().int().positive().max(1000).optional().describe("Maximum rows to return.");
 const scene = z.string().optional().describe("Restrict to one developer-assigned scene id.");
 const session = z.string().optional().describe("Scope the aggregate to a single session id.");
 const cellSize = z.number().positive().max(1000).optional().describe("Voxel size in world units.");
@@ -125,8 +126,11 @@ const steps = z
  * Every entry is **optional** except the two the collector declares required
  * (see {@link REQUIRED_FILTERS}); `filterField()` re-derives requiredness per
  * metric so one shared definition serves both cases.
+ *
+ * `limit` is missing on purpose. Its maximum differs per route, so
+ * `limitField()` builds it from the registry.
  */
-const FILTER_FIELDS: Readonly<Record<FilterId, z.ZodType>> = {
+const FILTER_FIELDS: Readonly<Record<Exclude<FilterId, "limit">, z.ZodType>> = {
   since,
   until,
   scene,
@@ -142,7 +146,6 @@ const FILTER_FIELDS: Readonly<Record<FilterId, z.ZodType>> = {
     ),
   cameraMode,
   bins,
-  limit,
   cellSize,
   interval,
   type: eventType,
@@ -447,6 +450,17 @@ const PATH_PARAM_FIELDS: Readonly<Partial<Record<FilterId, z.ZodType>>> = {
 // Generation
 // ---------------------------------------------------------------------------
 
+/**
+ * The `limit` argument, up to the largest value the metric's own route accepts.
+ * A shared maximum would let a model ask for more than some routes answer, and
+ * hide what the larger ones can return.
+ */
+function limitField(metric: MetricDefinition): z.ZodType {
+  const max = maxLimit(metric);
+  if (max == null) throw new Error(`metric ${metric.id}: takes no 'limit'`);
+  return z.number().int().positive().max(max).optional().describe("Maximum rows to return.");
+}
+
 /** The field a metric contributes for one filter: required where the route says so. */
 function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
   if (REQUIRED_FILTERS[metric.id]?.includes(filter)) {
@@ -454,6 +468,7 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
     if (!required) throw new Error(`no required field defined for filter '${filter}'`);
     return required;
   }
+  if (filter === "limit") return limitField(metric);
   return METRIC_FILTER_FIELDS[metric.id]?.[filter] ?? FILTER_FIELDS[filter];
 }
 

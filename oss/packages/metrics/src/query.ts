@@ -299,6 +299,16 @@ export function queryableFilters(metric: MetricDefinition): readonly FilterId[] 
 }
 
 /**
+ * The largest `limit` a metric's endpoint accepts, or `undefined` when it takes
+ * none. This is the one place a client should size a `limit` from: a larger one
+ * is a 400, and the collector's `registryRoutes.test.ts` holds every route to it.
+ */
+export function maxLimit(metric: MetricDefinition): number | undefined {
+  if (!metric.filters.includes("limit")) return undefined;
+  return metric.limits.maxLimit ?? metric.limits.maxRows;
+}
+
+/**
  * Filters a DSL query for this metric must carry: everything the canned endpoint
  * puts in its path (always required — a trajectory without a session is not a
  * query) plus the metric's {@link REQUIRED_FILTERS}.

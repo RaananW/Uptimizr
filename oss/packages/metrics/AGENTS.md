@@ -80,7 +80,8 @@ genericDimensions(metric!); // what it can *also* be grouped by, or [] if it can
 - **Ids are a public contract.** A `MetricId` is the MCP tool name an existing client already
   calls. Rename nothing; add instead.
 - **Respect `limits`.** `maxRows` is the registry's promise that no answer is unbounded;
-  `maxSummaryRows` is what a model should be shown.
+  `maxSummaryRows` is what a model should be shown. Bound a `limit` argument with
+  `maxLimit(metric)`, the most the endpoint accepts: a larger one is a `400`.
 - **Describe a result with the envelope schemas, never a hand-written copy.** `tableEnvelopeSchema`,
   `summaryEnvelopeSchema`, `resultEnvelopeSchema` and `structuredEnvelopeSchema` are the one
   definition; `@uptimizr/db/summary` re-exports them under its established names, and the summariser
