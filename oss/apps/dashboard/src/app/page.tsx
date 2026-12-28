@@ -218,6 +218,13 @@ export default function Page() {
     };
   }, []);
 
+  // Go back to the overview, also when a session is still opening.
+  const leaveSession = useCallback(() => {
+    openingRef.current += 1;
+    setDetail(null);
+    setDetailStatus("idle");
+  }, []);
+
   // Read the page's own data again: the scene list and the first-person signal.
   const load = useCallback(async () => {
     const target = connectionRef.current;
@@ -225,9 +232,6 @@ export default function Page() {
     if (target === NO_CONNECTION) return;
     setStatus("loading");
     setError(null);
-    openingRef.current += 1;
-    setDetail(null);
-    setDetailStatus("idle");
     const active = filtersRef.current;
     const params = toQueryParams(active);
     const range = resolveRange(active);
@@ -292,11 +296,12 @@ export default function Page() {
         setLiveSceneId(undefined);
         liveSceneIdRef.current = undefined;
       }
+      leaveSession();
       // Bring the panels' time window up to now, too.
       setLiveRevision((r) => r + 1);
       void load();
     },
-    [load],
+    [load, leaveSession],
   );
 
   // Open a scene/project's analytics from the landing scene-selector: select it,
@@ -315,6 +320,8 @@ export default function Page() {
   // Debounced auto-refetch when filters change (only once connected).
   useEffect(() => {
     if (status === "idle") return;
+    // Now, and not with the delayed load: a session opened in between stays open.
+    leaveSession();
     const t = setTimeout(() => void load(), 300);
     return () => clearTimeout(t);
     // `load` reads filters via ref, so re-running only on `filters` is sufficient.

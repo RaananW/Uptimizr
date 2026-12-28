@@ -332,12 +332,69 @@ test("the last event of a burst is refetched, also when a session was opened fir
   expect(windows[0]).toBeGreaterThanOrEqual(missed);
 });
 
+test("a session opened right after a filter change stays open", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.clock.install();
+  // The table shows the first 12 characters of an id, so make those unique.
+  const sessionId = `${randomUUID().slice(0, 8)}-filter`;
+  await sendVisitors([sessionId], { start: true });
+  const requests = recordRequests(page);
+  await openOverview(page);
+  const row = cell(page, "sessions").getByText(sessionId.slice(0, 12), { exact: true });
+  await cell(page, "sessions").scrollIntoViewIfNeeded();
+  await expect(row).toBeVisible();
+  await settled(page, requests);
+
+  // The filter's reload is debounced. With the page's clock stopped, the click always
+  // comes before it, as it did by chance on a fast machine.
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await page.getByRole("combobox", { name: "Scene" }).selectOption("visible-panels-0");
+  await row.click();
+  const back = page.getByRole("button", { name: /all sessions/i });
+  await expect(back).toBeVisible();
+  const reload = page.waitForRequest(/\/api\/v1\/scenes\?/);
+  await page.clock.runFor(1_000);
+  await reload;
+  await settled(page, requests);
+  await expect(back).toBeVisible();
+
+  // A filter change after that closes the session, as before.
+  await page.getByRole("combobox", { name: "Scene" }).selectOption("");
+  await expect(back).toHaveCount(0);
+});
+
 test("two viewers of a live session stay under the default rate limit", async ({ page }) => {
   test.setTimeout(120_000);
+  // Count what the page's live stream has received. This listener is added before the
+  // page's own, and both run in the same task, so a counted event has been handled.
+  await page.addInitScript(() => {
+    const stream = { open: false, received: {} as Record<string, number> };
+    Object.assign(window, { liveStream: stream });
+    const Native = window.EventSource;
+    window.EventSource = class extends Native {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (!String(url).includes("/live/stream")) return;
+        this.addEventListener("open", () => (stream.open = true));
+        this.addEventListener("error", () => (stream.open = false));
+        this.addEventListener("event", (message) => {
+          const { sessionId } = JSON.parse(message.data) as { sessionId: string };
+          stream.received[sessionId] = (stream.received[sessionId] ?? 0) + 1;
+        });
+      }
+    };
+  });
+  const liveStream = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { liveStream: { open: boolean; received: Record<string, number> } })
+          .liveStream,
+    );
   await page.setViewportSize({ width: 1920, height: 1080 });
   // The page's timers follow this clock, so the result doesn't depend on the runner's speed.
   await page.clock.install();
-  const sessionId = `e2e-visible-${randomUUID()}`;
+  // The table shows the first 12 characters of an id, so make those unique.
+  const sessionId = `${randomUUID().slice(0, 8)}-viewers`;
   await sendVisitors([sessionId], { start: true });
 
   const requests: string[] = [];
@@ -355,23 +412,29 @@ test("two viewers of a live session stay under the default rate limit", async ({
   // One scene, so that the result doesn't depend on how many scenes other specs left behind.
   await page.getByRole("combobox", { name: "Scene" }).selectOption("visible-panels-0");
   await cell(page, "sessions").scrollIntoViewIfNeeded();
-  const row = cell(page, "sessions").getByText(sessionId.slice(0, 12), { exact: true }).first();
-  await row.click();
-  await expect(page.getByRole("button", { name: /all sessions/i })).toBeVisible();
+  await cell(page, "sessions").getByText(sessionId.slice(0, 12), { exact: true }).click();
+  const back = page.getByRole("button", { name: /all sessions/i });
+  await expect(back).toBeVisible();
   // The part of the session view that asks for the most.
   await cell(page, "perf-churn").scrollIntoViewIfNeeded();
   await settled(page, requests);
+  // From here on the page's clock stands still, and with it the stream's reconnect timer.
+  await expect.poll(async () => (await liveStream()).open, { timeout: 30_000 }).toBe(true);
 
   await page.clock.pauseAt(Date.now() + 60_000);
   await settled(page, requests);
   requests.length = 0;
+  const before = (await liveStream()).received[sessionId] ?? 0;
   const seconds = 20;
   for (let i = 0; i < seconds; i++) {
     await sendVisitors([sessionId]);
-    await page.waitForTimeout(100); // for the event to reach the page
+    await expect
+      .poll(async () => (await liveStream()).received[sessionId] ?? 0, { timeout: 20_000 })
+      .toBe(before + i + 1);
     await page.clock.runFor(1_000);
     await expect.poll(() => running.size, { timeout: 20_000 }).toBe(0);
   }
+  await expect(back).toBeVisible();
 
   // Every refresh reads the session's events once. Live means more than one of them,
   // but no more than one every 5 s.

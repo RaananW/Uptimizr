@@ -7,4 +7,6 @@ An open live session refetches its panels at most every 5 seconds instead of eve
 
 The Part-popularity leaderboard no longer shows a sparkline or an arrow in an open session: they compared the halves of the chosen time range, so they only told when the visit took place. This also saves the trend requests there. In scenes with hundreds of active meshes, the arrow now also appears for ranges of about 8 to 21 days, which used one-week buckets that left nothing to compare. `MeshLeaderboardView` hides both when you leave out `trend`.
 
+A session opened right after changing a filter stays open. The delayed reload for that filter used to close it again.
+
 The Variant leaderboard keeps the success event you chose, and its rates, while live data refreshes. Changing a filter still clears it. `VariantLeaderboardView` takes an optional `scope`, a string that names the filters its query is for, to tell a filter change from a live refresh.
