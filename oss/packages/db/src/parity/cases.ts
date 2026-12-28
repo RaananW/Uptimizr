@@ -1059,8 +1059,8 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     // custom events. `add_to_cart` is viewed at T0+19s (s1) and T0+20s / +21s
     // (s2); only s1 reaches `level_complete` (T0+22s), 3 s after its view, which
     // is also the only view with a later boundary. `level_complete` *is* the
-    // conversion, so it is not tested and is left out of `add_to_cart`'s rest,
-    // which leaves nobody to compare with. Hand-verified.
+    // conversion, so it is not tested and nobody starts with it, which leaves
+    // `add_to_cart` nobody to be compared with. Hand-verified.
     name: "variantLeaderboard",
     build: (d) =>
       buildVariantLeaderboard(
@@ -1076,7 +1076,8 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         sessions: 2,
         conversions: 1,
         avg_dwell_ms: 3000,
-        tested_conversions: 1,
+        started_sessions: 2,
+        started_conversions: 1,
         rest_sessions: 0,
         rest_conversions: 0,
       },
@@ -1086,19 +1087,19 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         sessions: 1,
         conversions: 1,
         avg_dwell_ms: 0,
-        tested_conversions: null,
+        started_sessions: null,
+        started_conversions: null,
         rest_sessions: null,
         rest_conversions: null,
       },
     ],
   },
   {
-    // The rest itself (#365), on sessions that viewed several variants. It is
-    // the sessions that never viewed the row's variant: for green that is v1, v2,
-    // v5 and v6, of which v1 and v2 converted. v3 ordered before it saw green, so
-    // it is no conversion in green's row but is one in green's test, and it must
-    // not turn up in green's rest. v6 ordered before its first variant and counts
-    // nowhere. `limit` drops red's row and nobody's sessions. Hand-verified.
+    // The rest itself (#365), on sessions that viewed several variants. Each
+    // belongs to the variant it saw first: v1 and v2 to red, v3 and v5 to blue, v4
+    // to green. v6 ordered before it saw anything and v7 saw two at once, so they
+    // belong to none. Of the others, v1, v2 and v3 ordered. `limit` drops red's row
+    // and nobody's sessions. Hand-verified.
     name: "variantLeaderboardRest",
     build: (d) =>
       buildVariantLeaderboard(
@@ -1110,13 +1111,14 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     golden: [
       {
         variant: "blue",
-        views: 3,
-        sessions: 3,
-        conversions: 2,
+        views: 4,
+        sessions: 4,
+        conversions: 3,
         avg_dwell_ms: 1000,
-        tested_conversions: 2,
+        started_sessions: 2,
+        started_conversions: 1,
         rest_sessions: 3,
-        rest_conversions: 1,
+        rest_conversions: 2,
       },
       {
         variant: "green",
@@ -1124,17 +1126,19 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         sessions: 2,
         conversions: 0,
         avg_dwell_ms: 0,
-        tested_conversions: 1,
+        started_sessions: 1,
+        started_conversions: 0,
         rest_sessions: 4,
-        rest_conversions: 2,
+        rest_conversions: 3,
       },
       {
         variant: "order",
-        views: 4,
-        sessions: 4,
-        conversions: 4,
+        views: 5,
+        sessions: 5,
+        conversions: 5,
         avg_dwell_ms: 1000,
-        tested_conversions: null,
+        started_sessions: null,
+        started_conversions: null,
         rest_sessions: null,
         rest_conversions: null,
       },

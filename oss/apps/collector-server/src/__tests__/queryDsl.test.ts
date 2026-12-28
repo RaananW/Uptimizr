@@ -172,9 +172,9 @@ describe("POST /api/v1/query", () => {
     );
   });
 
-  it("judges variant rows like the canned endpoint, and hides the pooled counts (#365)", async () => {
+  it("judges variant rows like the canned endpoint, counts included (#365)", async () => {
     // `runMetric` runs the builder without the route, so the fold has to happen
-    // behind it or the DSL would answer with `rest_sessions` and no `p`.
+    // behind it or the DSL would answer with the counts and no `p`.
     const conversion = { type: "custom", name: "level_complete" };
     const res = await post(
       query("variant_leaderboard", { format: "full", filters: { conversion } }),
@@ -189,12 +189,12 @@ describe("POST /api/v1/query", () => {
     });
     expect(canned.statusCode).toBe(200);
     expect(res.json()).toEqual(canned.json());
-    // Agent tools accept rows without `p` and `ci95`, for older collectors. This
-    // one has to send both, so the registry row must refuse a row without them.
+    // Agent tools accept rows without the test's columns, for older collectors. This
+    // one has to send them, so the registry row must refuse a row without them.
     const { row } = getMetric("variant_leaderboard")!;
     for (const served of canned.json() as Record<string, unknown>[]) {
       expect(row.safeParse(served).success).toBe(true);
-      for (const column of ["p", "ci95"]) {
+      for (const column of ["started_sessions", "rest_conversions", "p", "ci95"]) {
         expect(row.safeParse({ ...served, [column]: undefined }).success, column).toBe(false);
       }
     }
@@ -204,6 +204,10 @@ describe("POST /api/v1/query", () => {
       sessions: 2,
       conversions: 1,
       avg_dwell_ms: 3000,
+      started_sessions: 2,
+      started_conversions: 1,
+      rest_sessions: 0,
+      rest_conversions: 0,
       p: null,
       ci95: [null, null],
     });

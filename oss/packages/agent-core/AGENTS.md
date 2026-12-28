@@ -245,7 +245,7 @@ role and the output format legitimately differ.
   measure is. Read `ci95` before `p` — an interval straddling 0 means you cannot tell yet — and
   read `powerNote`, which distinguishes "no effect" from "not enough data". It compares two
   _windows_, not two segments; for a variant's conversion, read `p` and `ci95` on
-  `variant_leaderboard`, which test it against the sessions that only viewed other variants.
+  `variant_leaderboard`, which test the sessions that start with it against those that start with another.
 - Tool definitions are pure (`buildRequest`) and must stay unit-testable without a live collector.
 - The 20 tool names (and argument schemas) that shipped before the registry are a public contract:
   `src/__tests__/shippedToolCompat.test.ts` pins them against a frozen fixture. Widening a tool with

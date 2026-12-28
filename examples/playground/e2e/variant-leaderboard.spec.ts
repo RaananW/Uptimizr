@@ -141,6 +141,8 @@ test("the query API says whether a variant converts differently from the rest (#
       variant: string;
       sessions: number;
       conversions: number;
+      started_sessions: number | null;
+      rest_sessions: number | null;
       p: number | null;
       ci95: [number | null, number | null];
     }[];
@@ -151,6 +153,8 @@ test("the query API says whether a variant converts differently from the rest (#
     conversion: JSON.stringify({ type: "custom", name: "order" }),
   });
   expect(judged.oak).toMatchObject({ sessions: 40, conversions: 24 });
+  // One variant per session here, so those are also the sessions that started with it.
+  expect(judged.oak).toMatchObject({ started_sessions: 40, rest_sessions: 42 });
   expect(judged.oak!.p).toBeLessThan(0.05);
   expect(judged.oak!.ci95[0]).toBeGreaterThan(0);
   expect(judged.walnut!.p).toBeLessThan(0.05);

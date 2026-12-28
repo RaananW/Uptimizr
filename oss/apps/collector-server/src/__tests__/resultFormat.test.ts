@@ -80,8 +80,8 @@ const OFF_REQUEST_PATH = new Set(["recordAudit", "pruneAudit", "pruneEvents"]);
  * and not the response layer is what moved them. The vocabulary endpoint itself
  * is new in the same change, so its entry is recorded at introduction.
  *
- * Re-recorded for `variant_leaderboard` on #365, which added `p` and `ci95` to
- * its rows.
+ * Re-recorded for `variant_leaderboard` on #365, which added the test
+ * against the rest and its counts to its rows.
  */
 const PRE_CHANGE_BODY_HASHES: Readonly<Record<string, string>> = {
   // The derived insight metrics (ADR 0051 §4) are recorded at their
@@ -178,7 +178,7 @@ const PRE_CHANGE_BODY_HASHES: Readonly<Record<string, string>> = {
   "/api/v1/funnel": "18a8f8d9fe53647be921f7e1a331ce86e3cea0ea6f8037245a484005c323d8bf",
   "/api/v1/scene-retention": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "/api/v1/load-bounce": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-  "/api/v1/variant-leaderboard": "1889b69c7d440cd8a1054076055f67153f2da3e32a77615cce5935d27a2f4eb6",
+  "/api/v1/variant-leaderboard": "95f8885466b7ea07e2eb1b94e16a0f69455e831127e10a8c83b28c31fb625021",
 };
 
 /** Recursively sort object keys, so two equal bodies render identically. */

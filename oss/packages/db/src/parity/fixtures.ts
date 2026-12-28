@@ -59,6 +59,21 @@ function ev(type: string, ts: number, extra: Record<string, unknown> = {}): AnyE
 }
 
 /**
+ * What each session of {@link PARITY_VARIANT_PROJECT_ID} did, one step a second
+ * from T0. `order` is the conversion. `v3` orders *before* it looks at green,
+ * `v6` before it looks at anything, and `v7` sees two variants at once.
+ */
+const VARIANT_SESSIONS: Readonly<Record<string, readonly (string | readonly string[])[]>> = {
+  v1: ["red", "order"],
+  v2: ["red", "blue", "order"],
+  v3: ["blue", "order", "green"],
+  v4: ["green", "green", "green", "green"],
+  v5: ["blue"],
+  v6: ["order", "red"],
+  v7: [["blue", "red"], "order"],
+};
+
+/**
  * Two sessions across two scenes.
  *
  * Session `s1` (scene `lobby`): two camera samples and two clicks that ASOF-join
@@ -66,20 +81,6 @@ function ev(type: string, ts: number, extra: Record<string, unknown> = {}): AnyE
  * Session `s2` (scene `arena`): one camera sample, a move + click on the same
  * mesh, and one perf sample.
  */
-/**
- * What each session of {@link PARITY_VARIANT_PROJECT_ID} did, one event a second
- * from T0. `order` is the conversion. The sessions overlap on purpose: `v3`
- * orders *before* it looks at green, and `v6` before it looks at anything.
- */
-const VARIANT_SESSIONS: Readonly<Record<string, readonly string[]>> = {
-  v1: ["red", "order"],
-  v2: ["red", "blue", "order"],
-  v3: ["blue", "order", "green"],
-  v4: ["green", "green", "green", "green"],
-  v5: ["blue"],
-  v6: ["order", "red"],
-};
-
 export const PARITY_EVENTS: AnyEvent[] = [
   // --- session s1 / scene lobby ---
   ev("session_start", PARITY_T0, {
@@ -267,13 +268,15 @@ export const PARITY_EVENTS: AnyEvent[] = [
     name: "level_complete",
     props: { level: 3 },
   }),
-  ...Object.entries(VARIANT_SESSIONS).flatMap(([sessionId, names]) =>
-    names.map((name, second) =>
-      ev("custom", PARITY_T0 + second * 1_000, {
-        projectId: PARITY_VARIANT_PROJECT_ID,
-        sessionId,
-        name,
-      }),
+  ...Object.entries(VARIANT_SESSIONS).flatMap(([sessionId, steps]) =>
+    steps.flatMap((step, second) =>
+      [step].flat().map((name) =>
+        ev("custom", PARITY_T0 + second * 1_000, {
+          projectId: PARITY_VARIANT_PROJECT_ID,
+          sessionId,
+          name,
+        }),
+      ),
     ),
   ),
 ];

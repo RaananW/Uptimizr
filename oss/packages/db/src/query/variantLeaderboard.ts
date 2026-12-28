@@ -13,31 +13,24 @@
  *
  * ## What is compared
  *
- * The sessions that viewed the variant, against the sessions that viewed another
- * variant and never this one. Every session is on one side only, which is what a
- * two-proportion test assumes. On both sides a session converted if it did so at
- * or after its first variant.
+ * The sessions that **started** with the variant, against the sessions that
+ * started with another one. A session that converted before its first variant is
+ * on neither side, so the starting variant is always settled first. Which variants it views after that depends on whether it
+ * converted, so "viewed it or not" is no basis for a test. The four counts are in
+ * the row, because `conversions / sessions` is about everybody who viewed it.
  *
  * ## When there is no number
  *
  * `p` is `null` and `ci95` is `[null, null]`, always together, when
  *
- * - no `conversion` predicate was given;
- * - the row is the conversion event itself;
- * - nobody is left to compare with: there is no other variant, or every session
- *   viewed this one;
- * - an expected count is below {@link VARIANT_TEST_MIN_EXPECTED};
- * - the test finds a difference that the row's own rate doesn't show.
+ * - no `conversion` predicate was given, or the row is the conversion event itself;
+ * - one side is empty: nobody started with this variant, or everybody did;
+ * - an expected count is below {@link VARIANT_TEST_MIN_EXPECTED}.
  *
  * The expected count covers the interval as well as the p-value on purpose. One
  * session converting out of one, against none out of three, has a 95% interval
  * of [0.03, 1]: it excludes 0, so printing it would announce a winner from four
  * sessions.
- *
- * The last one is about order. `conversions` counts from the first view of the
- * variant, the test from the session's first variant. An event that follows the
- * conversion, such as `purchase_confirmed`, has 0 conversions in its row and
- * nearly all of them in the test, which would call it the best variant of all.
  */
 
 import type { MetricId } from "@uptimizr/metrics";
@@ -68,47 +61,31 @@ function isTestable(
   return smallestCell >= VARIANT_TEST_MIN_EXPECTED * total;
 }
 
-/** Does the interval name a direction that the row's own difference doesn't share? */
-function contradictsRow(
-  [low, high]: readonly [number | null, number | null],
-  rowDifference: number,
-): boolean {
-  if (low == null || high == null) return false;
-  return (low > 0 && rowDifference <= 0) || (high < 0 && rowDifference >= 0);
-}
-
-/**
- * Turn the counted rows into leaderboard rows: replace `tested_conversions`,
- * `rest_sessions` and `rest_conversions` with `p` and `ci95`, in the order the
- * query ranked them.
- *
- * The counts are read with `Number()` because these three columns are not in the
- * registry row, so the numeric coercion at the store edge leaves them alone and
- * some drivers hand a 64-bit sum over as a string.
- */
+/** Add `p` and `ci95` to the counted rows, in the order the query ranked them. */
 export function foldVariantLeaderboard(
   rows: readonly VariantLeaderboardCountsRow[],
 ): VariantLeaderboardRow[] {
-  return rows.map(({ tested_conversions, rest_sessions, rest_conversions, ...row }) => {
-    const untested: VariantLeaderboardRow = { ...row, p: null, ci95: [null, null] };
-    if (tested_conversions == null || rest_sessions == null || rest_conversions == null) {
-      return untested;
+  return rows.map((row) => {
+    const { started_sessions, started_conversions, rest_sessions, rest_conversions } = row;
+    if (
+      started_sessions == null ||
+      started_conversions == null ||
+      rest_sessions == null ||
+      rest_conversions == null ||
+      !isTestable(started_conversions, started_sessions, rest_conversions, rest_sessions)
+    ) {
+      return { ...row, p: null, ci95: [null, null] };
     }
-    const sessions = Number(row.sessions);
-    const conversions = Number(tested_conversions);
-    const restSessions = Number(rest_sessions);
-    const restConversions = Number(rest_conversions);
-    if (!isTestable(conversions, sessions, restConversions, restSessions)) return untested;
-    const test = twoProportionTest(conversions, sessions, restConversions, restSessions);
-    const rowDifference = Number(row.conversions) / sessions - restConversions / restSessions;
-    if (contradictsRow(test.ci95, rowDifference)) return untested;
+    const { p, ci95 } = twoProportionTest(
+      started_conversions,
+      started_sessions,
+      rest_conversions,
+      rest_sessions,
+    );
     return {
       ...row,
-      p: round(test.p, SIGNIFICANCE_PRECISION),
-      ci95: [
-        round(test.ci95[0], SIGNIFICANCE_PRECISION),
-        round(test.ci95[1], SIGNIFICANCE_PRECISION),
-      ],
+      p: round(p, SIGNIFICANCE_PRECISION),
+      ci95: [round(ci95[0], SIGNIFICANCE_PRECISION), round(ci95[1], SIGNIFICANCE_PRECISION)],
     };
   });
 }

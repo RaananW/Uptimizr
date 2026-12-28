@@ -204,7 +204,8 @@ describe("buildVariantLeaderboard", () => {
       expect(raw.blue).toMatchObject({ rest_sessions: 160, rest_conversions: 52 });
       expect(raw.green).toMatchObject({ rest_sessions: 180, rest_conversions: 56 });
       expect(raw.purchase).toMatchObject({
-        tested_conversions: null,
+        started_sessions: null,
+        started_conversions: null,
         rest_sessions: null,
         rest_conversions: null,
       });
@@ -216,12 +217,12 @@ describe("buildVariantLeaderboard", () => {
       expect(v.red.ci95[0]).toBeLessThan(0.2);
       expect(v.red.ci95[1]).toBeGreaterThan(0.2);
       expect(v.purchase).toMatchObject(UNTESTED);
-      expect(v.red).not.toHaveProperty("tested_conversions");
-      expect(v.red).not.toHaveProperty("rest_sessions");
-      expect(v.red).not.toHaveProperty("rest_conversions");
+      // The counts behind the test stay in the row.
+      expect(v.red).toMatchObject({ started_sessions: 100, started_conversions: 40 });
+      expect(v.red).toMatchObject({ rest_sessions: 140, rest_conversions: 28 });
     });
 
-    it("puts every session on one side only, however many variants it viewed", async () => {
+    it("assigns a session to the first variant it viewed, and to no other", async () => {
       // 40 sessions go through all three variants and convert at the end.
       const wanderers = Array.from({ length: 40 }, (_, i) => [
         ev(`all-${i}`, "red", T0),
@@ -236,48 +237,110 @@ describe("buildVariantLeaderboard", () => {
         ...wanderers,
       ]);
       const raw = Object.fromEntries((await counts(db, OPTS)).map((r) => [r.variant, r]));
-      // The 40 are in every variant's sessions, so they are in nobody's rest.
-      expect(raw.red).toMatchObject({ sessions: 140, tested_conversions: 70 });
+      // They are in every variant's own columns, but started with red only.
+      expect(raw.red).toMatchObject({ sessions: 140, conversions: 70 });
+      expect(raw.red).toMatchObject({ started_sessions: 140, started_conversions: 70 });
       expect(raw.red).toMatchObject({ rest_sessions: 140, rest_conversions: 42 });
-      expect(raw.green).toMatchObject({ sessions: 100, tested_conversions: 58 });
-      expect(raw.green).toMatchObject({ rest_sessions: 180, rest_conversions: 54 });
+      expect(raw.green).toMatchObject({ sessions: 100, conversions: 58 });
+      expect(raw.green).toMatchObject({ started_sessions: 60, started_conversions: 18 });
+      expect(raw.green).toMatchObject({ rest_sessions: 220, rest_conversions: 94 });
     });
 
-    it("reports nothing for a variant that every session viewed", async () => {
+    it("sees no difference when buyers simply leave", async () => {
+      // 100 sessions start with each variant. 30 of them buy at once and leave;
+      // the other 70 go on to the other variant and never buy.
+      const journeys = (first: string, second: string): AnyEvent[] =>
+        Array.from({ length: 100 }, (_, i) => [
+          ev(`${first}-${i}`, first, T0),
+          ev(`${first}-${i}`, i < 30 ? "purchase" : second, T0 + 1_000),
+        ]).flat();
+      await insertEvents(db, [...journeys("red", "blue"), ...journeys("blue", "red")]);
+      const v = byVariant(await run(db, OPTS));
+      // Everyone who never viewed red had bought blue: by "viewed it or not", red
+      // converts at 30 of 170 against 30 of 30, and so does blue.
+      expect(twoProportionTest(30, 170, 30, 30).p).toBeLessThan(1e-9);
+      for (const row of [v.red, v.blue]) {
+        expect(row).toMatchObject({ sessions: 170, conversions: 30, p: 1 });
+        expect(row).toMatchObject({ started_sessions: 100, started_conversions: 30 });
+      }
+    });
+
+    it("reports nothing when every session starts with the same variant", async () => {
       const defaults = Array.from({ length: 100 }, (_, i) => ev(`blue-${i}`, "red", T0 - 1_000));
       await insertEvents(db, [...cohort("blue", 100, 40), ...defaults, ...cohort("red", 100, 20)]);
       const v = byVariant(await run(db, OPTS));
-      expect(v.red).toMatchObject({ sessions: 200, conversions: 60, ...UNTESTED });
-      // The other variant still has the 100 sessions that never viewed it.
-      expect(v.blue.p).not.toBeNull();
+      expect(v.red).toMatchObject({ started_sessions: 200, rest_sessions: 0, ...UNTESTED });
+      expect(v.blue).toMatchObject({ sessions: 100, started_sessions: 0, ...UNTESTED });
     });
 
-    it("does not hold it against a variant that people viewed it after converting", async () => {
-      // Every session converts at 30%; half of all sessions view blue last,
-      // purchase or not. Blue's own column misses those purchases.
-      await insertEvents(
-        db,
-        Array.from({ length: 400 }, (_, i) => [
-          ev(`s${i}`, "red", T0),
-          ...(i % 10 < 3 ? [ev(`s${i}`, "purchase", T0 + 1_000)] : []),
-          ...(Math.floor(i / 10) % 2 === 0
-            ? [ev(`s${i}`, "blue", T0 + 2_000)]
-            : [ev(`s${i}`, "green", T0 + 2_000)]),
-        ]).flat(),
-      );
+    it("leaves out a session that saw two variants first, whatever their names", async () => {
+      // Two events in one millisecond have no order; the later green has one.
+      const both = Array.from({ length: 50 }, (_, i) => [
+        ev(`both-${i}`, "red", T0),
+        ev(`both-${i}`, "blue", T0),
+        ev(`both-${i}`, "green", T0 + 1_000),
+        ev(`both-${i}`, "purchase", T0 + 2_000),
+      ]).flat();
+      await insertEvents(db, [...both, ...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
       const v = byVariant(await run(db, OPTS));
-      expect(v.blue).toMatchObject({ sessions: 200, conversions: 0, p: 1 });
-      expect(v.blue.ci95[0]).toBeLessThan(0);
-      expect(v.blue.ci95[1]).toBeGreaterThan(0);
+      expect(v.red).toMatchObject({ sessions: 150, started_sessions: 100, rest_sessions: 80 });
+      expect(v.blue).toMatchObject({ sessions: 130, started_sessions: 80, rest_sessions: 100 });
+      expect(v.green).toMatchObject({ sessions: 50, started_sessions: 0, rest_sessions: 180 });
     });
 
-    it("does not call an event that follows the conversion the best variant", async () => {
-      const receipts = Array.from({ length: 30 }, (_, i) => ev(`red-${i}`, "receipt", T0 + 2_000));
-      await insertEvents(db, [...cohort("red", 100, 30), ...receipts]);
-      const raw = (await counts(db, OPTS)).find((r) => r.variant === "receipt")!;
-      // All 30 purchased, none of them after the receipt; the other 70 did not.
-      expect(raw).toMatchObject({ conversions: 0, tested_conversions: 30, rest_conversions: 0 });
-      expect(byVariant(await run(db, OPTS)).receipt).toMatchObject(UNTESTED);
+    it("leaves out a session that converted before its first variant", async () => {
+      const early = Array.from({ length: 50 }, (_, i) => [
+        ev(`early-${i}`, "purchase", T0 - 1),
+        ev(`early-${i}`, "red", T0),
+        // A second purchase doesn't bring the session back.
+        ...(i < 20 ? [ev(`early-${i}`, "purchase", T0 + 1_000)] : []),
+      ]).flat();
+      // A purchase in the same millisecond as the first variant counts as after it.
+      const same = Array.from({ length: 10 }, (_, i) => [
+        ev(`same-${i}`, "red", T0),
+        ev(`same-${i}`, "purchase", T0),
+      ]).flat();
+      await insertEvents(db, [
+        ...early,
+        ...same,
+        ...cohort("red", 100, 40),
+        ...cohort("blue", 80, 16),
+      ]);
+      const v = byVariant(await run(db, OPTS));
+      expect(v.red).toMatchObject({ sessions: 160, conversions: 70 });
+      expect(v.red).toMatchObject({ started_sessions: 110, started_conversions: 50 });
+      expect(v.blue).toMatchObject({ rest_sessions: 110, rest_conversions: 50 });
+    });
+
+    it("doesn't judge a receipt by the people who bought without viewing a variant", async () => {
+      // 60 sessions buy first, so the receipt is the first "variant" they see.
+      const direct = Array.from({ length: 60 }, (_, i) => [
+        ev(`direct-${i}`, "purchase", T0),
+        ev(`direct-${i}`, "receipt", T0 + 1_000),
+        ev(`direct-${i}`, "red", T0 + 2_000),
+      ]).flat();
+      await insertEvents(db, [...cohort("red", 100, 30), ...cohort("blue", 100, 30), ...direct]);
+      const v = byVariant(await run(db, OPTS));
+      expect(v.receipt).toMatchObject({ sessions: 60, started_sessions: 0, ...UNTESTED });
+      expect(v.blue).toMatchObject({ rest_sessions: 100, rest_conversions: 30, p: 1 });
+    });
+
+    it("says nothing about an event that only follows the conversion", async () => {
+      const receipts = [...Array(30).keys()].flatMap((i) => [
+        ev(`red-${i}`, "receipt", T0 + 2_000),
+        ev(`blue-${i}`, "receipt", T0 + 2_000),
+      ]);
+      // Two people open their receipt from a mail, in a session of its own.
+      const mailed = [ev("mail-1", "receipt", T0), ev("mail-2", "receipt", T0)];
+      await insertEvents(db, [
+        ...cohort("red", 100, 30),
+        ...cohort("blue", 100, 30),
+        ...receipts,
+        ...mailed,
+      ]);
+      const v = byVariant(await run(db, OPTS));
+      expect(v.receipt).toMatchObject({ sessions: 62, started_sessions: 2, ...UNTESTED });
+      expect(v.red.p).toBeGreaterThan(0.5);
     });
 
     it("agrees with a session-by-session count on random journeys", async () => {
@@ -288,28 +351,36 @@ describe("buildVariantLeaderboard", () => {
         return Math.floor((state / 2_147_483_648) * n);
       };
       const names = ["red", "blue", "green", "black", "purchase"];
-      const journeys = Array.from({ length: 300 }, () =>
-        Array.from({ length: 1 + random(5) }, () => names[random(names.length)]!),
-      );
+      // Every third step or so shares its timestamp with the one before.
+      const journeys = Array.from({ length: 300 }, () => {
+        let ts = T0;
+        return Array.from({ length: 1 + random(5) }, () => ({
+          name: names[random(names.length)]!,
+          ts: (ts += random(3) === 0 ? 0 : 1_000),
+        }));
+      });
       await insertEvents(
         db,
-        journeys.flatMap((journey, i) =>
-          journey.map((name, step) => ev(`j${i}`, name, T0 + step * 1_000)),
-        ),
+        journeys.flatMap((journey, i) => journey.map(({ name, ts }) => ev(`j${i}`, name, ts))),
       );
-      const outcomes = journeys
-        .map((journey) => {
-          const start = journey.findIndex((name) => name !== "purchase");
-          return { journey, start, converted: journey.lastIndexOf("purchase") > start };
-        })
-        .filter(({ start }) => start >= 0);
-      for (const row of await counts(db, OPTS)) {
-        if (row.variant === "purchase") continue;
-        const viewed = outcomes.filter(({ journey }) => journey.includes(row.variant));
-        const rest = outcomes.filter(({ journey }) => !journey.includes(row.variant));
+      const outcomes = journeys.flatMap((journey) => {
+        const variants = journey.filter(({ name }) => name !== "purchase");
+        const first = variants.filter(({ ts }) => ts === variants[0]!.ts);
+        if (first.length === 0 || first.some(({ name }) => name !== first[0]!.name)) return [];
+        const [{ name: start, ts: since }] = first as [{ name: string; ts: number }];
+        const purchases = journey.filter(({ name }) => name === "purchase");
+        if (purchases.some(({ ts }) => ts < since)) return [];
+        return [{ start, converted: purchases.length > 0 }];
+      });
+      expect(outcomes.length).toBeLessThan(journeys.length);
+      const rows = (await counts(db, OPTS)).filter(({ variant }) => variant !== "purchase");
+      expect(rows).toHaveLength(4);
+      for (const row of rows) {
+        const own = outcomes.filter(({ start }) => start === row.variant);
+        const rest = outcomes.filter(({ start }) => start !== row.variant);
         expect(row, row.variant).toMatchObject({
-          sessions: viewed.length,
-          tested_conversions: viewed.filter(({ converted }) => converted).length,
+          started_sessions: own.length,
+          started_conversions: own.filter(({ converted }) => converted).length,
           rest_sessions: rest.length,
           rest_conversions: rest.filter(({ converted }) => converted).length,
         });
@@ -320,7 +391,7 @@ describe("buildVariantLeaderboard", () => {
     it("recognises the conversion event by its mesh as well as its name", () => {
       const untestable = (variant: FunnelStepInput, conversion: FunnelStepInput): boolean => {
         const spec = buildVariantLeaderboard(PID, { ...RANGE, variant, conversion }, duckdbDialect);
-        return /NULL AS tested_conversions/.test(spec.query);
+        return /NULL AS started_sessions/.test(spec.query);
       };
       const type = "mesh_interaction";
       // Each door tap is a conversion when any door tap, or any tap, converts…
@@ -354,7 +425,15 @@ describe("buildVariantLeaderboard", () => {
 
     it("reports nothing for a single variant, or without a conversion", async () => {
       await insertEvents(db, cohort("red", 100, 40));
-      expect(byVariant(await run(db, OPTS)).red).toMatchObject({ sessions: 100, ...UNTESTED });
+      expect(byVariant(await run(db, OPTS)).red).toMatchObject({
+        ...{
+          started_sessions: 100,
+          started_conversions: 40,
+          rest_sessions: 0,
+          rest_conversions: 0,
+        },
+        ...UNTESTED,
+      });
       expect(await run(db, { ...OPTS, variant: { type: "custom", name: "red" } })).toMatchObject([
         { variant: "red", ...UNTESTED },
       ]);
@@ -391,30 +470,17 @@ describe("buildVariantLeaderboard", () => {
 
 describe("foldVariantLeaderboard", () => {
   const row = { variant: "red", views: 1, sessions: 100, conversions: 40, avg_dwell_ms: 0 };
-
-  it("reads counts a driver returned as strings", () => {
-    const numbers = foldVariantLeaderboard([
-      { ...row, tested_conversions: 40, rest_sessions: 140, rest_conversions: 28 },
-    ]);
-    const strings = foldVariantLeaderboard([
-      { ...row, tested_conversions: "40", rest_sessions: "140", rest_conversions: "28" },
-    ] as unknown as VariantLeaderboardCountsRow[]);
-    expect(strings).toEqual(numbers);
-    expect(numbers[0]!.p).not.toBeNull();
+  const counted = (own: [number, number], rest: [number, number]): VariantLeaderboardCountsRow => ({
+    ...row,
+    started_conversions: own[0],
+    started_sessions: own[1],
+    rest_conversions: rest[0],
+    rest_sessions: rest[1],
   });
+  const p = (...sides: Parameters<typeof counted>): number | null =>
+    foldVariantLeaderboard([counted(...sides)])[0]!.p;
 
   it("starts reporting at an expected count of exactly five", () => {
-    const p = (own: number[], rest: number[]): number | null =>
-      foldVariantLeaderboard([
-        {
-          ...row,
-          conversions: own[0]!,
-          sessions: own[1]!,
-          tested_conversions: own[0]!,
-          rest_conversions: rest[0]!,
-          rest_sessions: rest[1]!,
-        },
-      ])[0]!.p;
     // 9 of 200 on 100 sessions expects 4.5 conversions, 10 of 200 expects 5.
     expect(p([5, 100], [4, 100])).toBeNull();
     expect(p([6, 100], [4, 100])).not.toBeNull();
@@ -423,12 +489,26 @@ describe("foldVariantLeaderboard", () => {
     expect(p([9, 14], [9, 14])).toBe(1);
   });
 
+  it("goes by the counts of the starting variant, not by the row's own rate", () => {
+    // The row converts at 40%, as well as anyone; those who started with it don't.
+    const [judged] = foldVariantLeaderboard([counted([10, 100], [40, 100])]);
+    expect(judged!.p).toBeLessThan(0.001);
+    expect(judged!.ci95[1]).toBeLessThan(0);
+    expect(judged).toMatchObject(counted([10, 100], [40, 100]));
+  });
+
   it("applies to variant_leaderboard only when run by metric id", () => {
     const rows = [
-      { ...row, tested_conversions: null, rest_sessions: null, rest_conversions: null },
+      {
+        ...row,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+      },
     ];
     expect(foldMetricRows("variant_leaderboard", rows)).toEqual([
-      { ...row, p: null, ci95: [null, null] },
+      { ...rows[0], p: null, ci95: [null, null] },
     ]);
     expect(foldMetricRows("top_meshes", rows)).toBe(rows);
   });

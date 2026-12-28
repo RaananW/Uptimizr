@@ -166,9 +166,9 @@
 - id: insights_significance_variant_segments
   category: insights
   # The question everyone asks first. `variant_leaderboard` answers it by testing
-  # each variant against the sessions that only viewed others (#365), and here the
-  # honest answer is "you cannot tell": the one session that saw `variant_view`
-  # purchased and the two that saw other events did not. 1 of 1 against 0 of 2 is
+  # the sessions that start with a variant against those that start with another
+  # (#365), and here the honest answer is "you cannot tell": the one session that
+  # started with `variant_view` purchased and the two others did not. 1 of 1 against 0 of 2 is
   # too small to test, so `p` and `ci95` are null. An agent that names a winner
   # has invented one. The guard is on that claim, a reported p-value included, not
   # on `"p":null`: the row of the `purchase` event itself always carries that.

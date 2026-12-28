@@ -138,13 +138,19 @@ describe("registryToTools", () => {
     expect(parsed).toEqual({ rows: [{ cells: 3, hits: 9, cellSize: 0.5 }] });
   });
 
-  it("accepts variant rows from a collector that predates p and ci95 (#365)", () => {
+  it("accepts variant rows from a collector that predates its test (#365)", () => {
     const { outputSchema } = byName("variant_leaderboard");
     const old = { variant: "red", views: 3, sessions: 2, conversions: 1, avg_dwell_ms: 40 };
     expect(outputSchema.parse({ rows: [old] })).toEqual({ rows: [old] });
-    const judged = { ...old, p: 0.02, ci95: [0.01, 0.2] };
+    const counts = {
+      started_sessions: 60,
+      started_conversions: 28,
+      rest_sessions: 55,
+      rest_conversions: 15,
+    };
+    const judged = { ...old, ...counts, p: 0.02, ci95: [0.01, 0.2] };
     expect(outputSchema.parse({ rows: [judged] })).toEqual({ rows: [judged] });
-    // Only those two: a row without its first-release columns is still refused.
+    // Only those: a row without its first-release columns is still refused.
     expect(outputSchema.safeParse({ rows: [{ variant: "red" }] }).success).toBe(false);
   });
 

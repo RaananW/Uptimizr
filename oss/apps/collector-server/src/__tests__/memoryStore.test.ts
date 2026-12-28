@@ -195,12 +195,13 @@ describe("memory store", () => {
   it("variantLeaderboard: judges overlapping sessions exactly like DuckDB (#365)", async () => {
     const names = ["red", "blue", "green", "add_to_cart"];
     // Deterministic journeys of one to four steps, repeats and conversions included.
+    // Every seventh happens within one millisecond.
     const events = Array.from({ length: 400 }, (_, i) =>
       Array.from({ length: 1 + (i % 4) }, (_, step) =>
         evt({
           type: "custom",
           sessionId: `s${i}`,
-          ts: 1_000 + step * 1_000,
+          ts: 1_000 + (i % 7 === 0 ? 0 : step * 1_000),
           name: names[(i * 7 + step * (1 + (i % 5)) + Math.floor(i / 11)) % names.length],
         } as Partial<AnyEvent> & { type: string }),
       ),

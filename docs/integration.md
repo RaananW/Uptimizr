@@ -2331,7 +2331,7 @@ The table below is **generated** from the metric registry (`pnpm gen:docs`); CI 
 | `GET`  | `/api/v1/funnel`                         | `funnel`                     | An ordered, per-session conversion funnel over caller-supplied step predicates (ADR 0038): how many sessions reached each step in order. One row per step, 0-based. The OSS collector has no authoring surface, so the steps come from the caller.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `GET`  | `/api/v1/scene-retention`                | `scene_retention`            | Directed scene→scene links weighted by how many distinct sessions made each consecutive transition (#147), derived purely from the observed order of `scene_change` markers. One row per link, busiest first. The zero-config level funnel.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `GET`  | `/api/v1/load-bounce`                    | `load_bounce_funnel`         | Sessions bucketed by their initial load time, with how many bounced in each band (#152) — a bounce being a session that produced no interaction at or after its first asset load. One row per band. Turns 'slow loads cost you customers' into a number.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GET`  | `/api/v1/variant-leaderboard`            | `variant_leaderboard`        | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, whether that rate differs from that of the sessions that only viewed others (`p` and `ci95`), and the mean dwell before the visitor switched or converted. One row per variant, ranked by views.                                                                                                                                                                                                                                                                                                  |
+| `GET`  | `/api/v1/variant-leaderboard`            | `variant_leaderboard`        | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, whether sessions that start with it convert differently from the others (`p` and `ci95`), and the mean dwell before the visitor switched or converted. One row per variant, ranked by views.                                                                                                                                                                                                                                                                                                      |
 | `GET`  | `/api/v1/insights/baseline`              | `insight_baseline`           | What is normal for one metric in one scene. Buckets a comparable metric's headline column into days or hours over a trailing window and reduces the series to its centre (mean, median), its ordinary spread (MAD, p10, p90) and its drift (least-squares slope per bucket). One row per request: the reference distribution a single later observation should be judged against, so 'is 42 FPS bad here?' has an answer that does not depend on the reader's memory.                                                                                                                                                                                                 |
 | `GET`  | `/api/v1/insights/movers`                | `insight_movers`             | What moved, ranked. For every comparable metric in scope, compares the current range with a reference range (the previous equal window by default) and ranks the differences by a robust z-score — the change divided by how much that metric normally swings, so a metric that is always volatile has to move much further than a steady one before it is called a mover. One row per metric: the top risers, the top fallers, and the ones that did not move.                                                                                                                                                                                                       |
 | `GET`  | `/api/v1/insights/anomalies`             | `insight_anomalies`          | When one metric stopped behaving, and what inside it accounts for that. Walks a comparable metric's day or hour bucket series and returns only the buckets that do not belong in it: a `spike` or a `drop` when a single bucket sits more than `sensitivity` median absolute deviations from the buckets just before it, and a `shift` at the bucket where a CUSUM change-point says the level moved and stayed moved. Where the metric declares a dimension it can be split by, the row also names the dimension value holding the largest share of the excess — the difference between 'errors tripled on the 14th' and 'graphics diagnostics tripled on the 14th'. |
@@ -3640,15 +3640,19 @@ computes the aggregation — it authors nothing.
 
 Per variant the endpoint returns:
 
-| Column         | Meaning                                                                                                                                                                                                |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `variant`      | the custom-event `name` (the variant identifier)                                                                                                                                                       |
-| `views`        | total matching events                                                                                                                                                                                  |
-| `sessions`     | distinct sessions that viewed it                                                                                                                                                                       |
-| `conversions`  | distinct sessions that fired the success event at/after first viewing it (0 without one)                                                                                                               |
-| `avg_dwell_ms` | mean dwell from each view to the next boundary — a later _different_ variant view **or** (when configured) a conversion; views with no later boundary are excluded, so `0` means "no measurable dwell" |
-| `p`            | two-sided p-value for "sessions that viewed this variant convert like the rest", or `null` (see below)                                                                                                 |
-| `ci95`         | 95% interval of that conversion rate minus the rest's, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`                                                                             |
+| Column                | Meaning                                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `variant`             | the custom-event `name` (the variant identifier)                                                                                                                                                       |
+| `views`               | total matching events                                                                                                                                                                                  |
+| `sessions`            | distinct sessions that viewed it                                                                                                                                                                       |
+| `conversions`         | distinct sessions that fired the success event at/after first viewing it (0 without one)                                                                                                               |
+| `avg_dwell_ms`        | mean dwell from each view to the next boundary — a later _different_ variant view **or** (when configured) a conversion; views with no later boundary are excluded, so `0` means "no measurable dwell" |
+| `started_sessions`    | sessions whose first variant was this one, without those that had converted before it; `null` for a row that isn't tested                                                                              |
+| `started_conversions` | how many of those converted at or after it                                                                                                                                                             |
+| `rest_sessions`       | the same for sessions whose first variant was another one                                                                                                                                              |
+| `rest_conversions`    | how many of those converted                                                                                                                                                                            |
+| `p`                   | two-sided p-value for "sessions that start with this variant convert like the rest", or `null` (see below)                                                                                             |
+| `ci95`                | 95% interval of `started_conversions / started_sessions` minus `rest_conversions / rest_sessions`, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`                                 |
 
 Two optional single-predicate params reuse the funnel-step shape (`type` /`name` /
 `mesh` equality):
@@ -3669,36 +3673,43 @@ curl -H "x-api-key: $KEY" \
   --get "https://collect.example.com/api/v1/variant-leaderboard" \
   --data-urlencode "conversion=$CONV" --data-urlencode "scene=shop"
 # → [{ "variant": "red", "views": 128, "sessions": 96, "conversions": 41, "avg_dwell_ms": 5200,
-#      "p": 0.020453, "ci95": [0.025597, 0.294478] }, …]
+#      "started_sessions": 70, "started_conversions": 34, "rest_sessions": 62, "rest_conversions": 17,
+#      "p": 0.012742, "ci95": [0.045252, 0.360731] }, …]
 ```
 
-**Is the difference real?** With a `conversion` event, `p` and `ci95` test each
-variant against **the rest**: the sessions that viewed another variant and never
-this one, so no session is on both sides. In the response above, `red` converts
-between 3 and 29 percentage points better than the rest. Read `ci95` before `p`: an interval
-that contains 0 means the data doesn't separate the variant from the others.
+**Is the difference real?** With a `conversion` event, `p` and `ci95` test sessions
+that **start** with a variant against **the rest**: the sessions that start with
+another one. In the response above, 34 of the 70 sessions that started with `red`
+converted, and 17 of the 62 others: `red` converts between 5 and 36 percentage points
+better. Read `ci95` before `p`: an interval that contains 0 means the data doesn't
+separate the variant from the others.
 
+- **The start, not every view.** `conversions / sessions` is about everyone who
+  viewed the variant, the test only about who started with it, so the two can differ,
+  even in direction. Comparing viewers with non-viewers would mislead: whoever buys
+  early never sees the other variants, which makes each of those look worse than it is.
+- **Randomise the starting variant.** If every session starts on the same default,
+  every `p` is `null`: such data can't say which variant converts better. Without a
+  random start, a small `p` is no proof of a cause either. People who arrive on one
+  variant, through an ad for instance, may differ from the others.
+- **Narrow `variant`** to real variants. The default matches all `custom` events, and
+  whichever comes first in a session is its starting variant. The conversion event
+  itself is never tested and never starts a session.
+- **Who is left out.** Sessions that had already converted before their first variant
+  are on neither side, so repeat buyers from earlier in the same session don't count.
+  Neither are sessions whose first two variants came in the same millisecond. A
+  conversion in the same millisecond as the first variant counts as after it. The test
+  only knows the range you ask for: if a session began before `since`, an earlier
+  conversion or an earlier variant stays hidden.
 - **The rest, not a rival.** Two variants that both beat the rest aren't shown to
-  differ from each other. With exactly two variants, the rest is the sessions that
-  viewed only the other one.
-- **Narrow `variant`.** The rest is every variant the predicate matches, including
-  those past `limit`, and the default matches all `custom` events. The conversion
-  event itself is never tested and never part of the rest.
-- **When both are `null`.** There is no `conversion`, nobody is left to compare with
-  (no other variant, or every session viewed this one), or there is too little data:
-  any expected count below 5 (converted or not, on either side). A `null` means
-  "can't tell", never "no difference".
-- **Converting first, viewing later.** The test counts a conversion from the
-  session's first variant, on both sides. `conversions` counts from the first view
-  of _this_ variant, so it misses people who had already converted, and the interval
-  need not centre on `conversions / sessions`. If the test finds a difference that
-  the row's own rate doesn't show, both are `null`. That is what happens to an event
-  that only follows the conversion, such as `purchase_confirmed`.
-- **Not an experiment.** Visitors pick what they view, and people who view more
-  variants may simply be more engaged. Treat a small `p` as a reason to run a test,
-  not as proof of a cause.
-- **Many variants, many tests.** Each row is judged alone. Among twenty variants,
-  about one shows `p` < 0.05 by chance.
+  differ from each other. The rest includes variants past `limit`. With exactly two
+  variants, it is the sessions that started with the other one.
+- **When both are `null`.** There is no `conversion`, one side is empty, or there is too
+  little data: any expected count below 5 (converted or not, on either side). A `null`
+  means "can't tell", never "no difference". Without a `conversion`, and for the
+  conversion event itself, the four counts are `null` too.
+- **Many variants, many tests.** Each row is judged alone. Where no variant matters,
+  about 5% of the tested rows still show `p` < 0.05. That is one in twenty variants.
 
 The test is a pooled two-proportion z with a Newcombe interval, the same pair
 `insight_significance` uses for a rate.

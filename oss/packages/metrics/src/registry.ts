@@ -4623,8 +4623,8 @@ export const METRIC_REGISTRY = {
     title: "Variant → conversion leaderboard",
     description:
       "For a product configurator (#150): per variant — a custom event grouped by its name — how " +
-      "often it was viewed, over how many sessions, how many of those converted, whether that rate " +
-      "differs from that of the sessions that only viewed others (`p` and `ci95`), and the mean " +
+      "often it was viewed, over how many sessions, how many of those converted, whether sessions " +
+      "that start with it convert differently from the others (`p` and `ci95`), and the mean " +
       "dwell before the visitor switched or converted. One row per variant, ranked by views.",
     builder: "buildVariantLeaderboard",
     endpoint: { method: "GET", path: "/api/v1/variant-leaderboard" },
@@ -4638,6 +4638,10 @@ export const METRIC_REGISTRY = {
       sessions: int,
       conversions: int,
       avg_dwell_ms: num,
+      started_sessions: intOrNull,
+      started_conversions: intOrNull,
+      rest_sessions: intOrNull,
+      rest_conversions: intOrNull,
       p: numOrNull,
       ci95: z.tuple([numOrNull, numOrNull]),
     }),
@@ -4660,29 +4664,51 @@ export const METRIC_REGISTRY = {
           "Mean time from a view to the next boundary (a switch to a different variant, or the conversion).",
         unit: "ms",
       },
+      started_sessions: {
+        description:
+          "Sessions whose first variant was this one, without those that had converted before it. `null` for a row that is not tested.",
+        unit: "sessions",
+      },
+      started_conversions: {
+        description: "How many of those converted at or after that first view.",
+        unit: "sessions",
+        rateOf: "started_sessions",
+      },
+      rest_sessions: {
+        description: "The same for the rest: sessions whose first variant was another one.",
+        unit: "sessions",
+      },
+      rest_conversions: {
+        description: "How many sessions of the rest converted at or after their first variant.",
+        unit: "sessions",
+        rateOf: "rest_sessions",
+      },
       p: {
         description:
-          "Two-sided p-value (pooled two-proportion z) for the sessions that viewed this variant converting at the same rate as the sessions that viewed others and never this one. `null` when that can't be told.",
+          "Two-sided p-value (pooled two-proportion z) for sessions that start with this variant converting at the same rate as sessions that start with another. `null` when that can't be told.",
         unit: "ratio",
       },
       ci95: {
         description:
-          "95% interval (Newcombe) for the conversion rate of the sessions that viewed this variant minus that of the rest, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`.",
+          "95% interval (Newcombe) for `started_conversions / started_sessions` minus `rest_conversions / rest_sessions`, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`.",
       },
     },
     limits: { maxRows: 500, maxSummaryRows: 10 },
     interpretation:
-      "The conversion rate is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
-      "with high dwell and low conversion is attractive but not convincing. To judge a rate, read " +
-      "`ci95` before `p`: an interval that contains 0 means the data doesn't separate the variant " +
-      "from the rest, and its width says how much the data could have missed.",
+      "The conversion rate of everyone who viewed a variant is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
+      "with high dwell and low conversion is attractive but not convincing. To judge a variant, " +
+      "compare `started_conversions / started_sessions` with `rest_conversions / rest_sessions`, and " +
+      "read `ci95` before `p`: an interval that contains 0 means the data doesn't separate the two, " +
+      "and its width says how much the data could have missed.",
     caveats: [
-      "`p` and `ci95` compare the sessions that viewed this variant with **the rest**: the sessions that viewed another variant and never this one. No session is on both sides. That is not a comparison with one named rival, so two variants that both beat the rest are not shown to differ from each other. With exactly two variants, the rest is the sessions that viewed only the other one.",
-      "The rest covers every variant the `variant` predicate matches, including those past `limit`. By default that is every `custom` event, so narrow `variant` or the rest is not a set of rivals. The conversion event itself is never tested and never part of the rest.",
-      "`p` and `ci95` are both `null` without a `conversion` predicate, when nobody is left to compare with (no other variant, or every session viewed this one), and when any expected count is below 5, where neither can be trusted. A `null` means 'cannot tell', not 'no difference'.",
-      "The test counts a conversion from the session's first variant, on both sides; `conversions` counts from the first view of *this* variant. They differ when people convert and then view more variants, so the interval need not centre on `conversions / sessions`. A difference that the row's own rate does not show is reported as `null`, which is what happens to an event that only follows the conversion.",
-      "Views are not a randomised assignment. People who view more variants may simply be more engaged, so a variant that mostly they reach can look better than it is. Read a small `p` as a reason to run an experiment, not as proof that the variant caused the difference.",
-      "Every row is its own test. Among twenty variants, about one will show `p` < 0.05 by chance alone; the values are not corrected for that.",
+      "`p` and `ci95` are about the **starting** variant: sessions whose first variant was this one, against **the rest**, whose first variant was another. The four counts beside them are those two sides. `conversions / sessions` is about everyone who viewed the variant, so the two can differ, even in direction. Comparing viewers with non-viewers would mislead: whoever buys early never sees the other variants.",
+      "Sessions are left out of the test, on both sides, when they had already converted before their first variant, so repeat buyers from earlier in the same session don't count, or when they saw two variants first in the same millisecond. A conversion in the same millisecond as the first variant counts as after it.",
+      "If every session starts on the same default, every `p` is `null`: such data cannot say which variant converts better. Randomise the starting variant to find out.",
+      "By default every `custom` event counts as a variant, so whichever comes first in a session is its starting variant. Narrow `variant` to real variants when the project sends other custom events. The conversion event itself is never tested and never starts a session.",
+      "The rest is not one named rival: two variants that both beat the rest are not shown to differ from each other. It includes variants past `limit`. With exactly two variants, it is the sessions that started with the other one.",
+      "`p` and `ci95` are both `null` without a `conversion` predicate, when one side is empty, and when any expected count is below 5, where neither can be trusted. A `null` means 'cannot tell', not 'no difference'.",
+      "Unless the starting variant is assigned at random, a small `p` is no proof that the variant caused the difference: people who arrive on one variant, through an ad for instance, may differ from the others.",
+      "Every row is its own test, and the values are not corrected for that: where no variant matters, about 5% of the tested rows still show `p` < 0.05, which is one in twenty variants.",
       "Variants are discriminated by the custom event's promoted `name` — payload `props` are not portably queryable (ADR 0038), so configurators must encode the variant in the name.",
       "`conversions` is 0 unless a `conversion` predicate is supplied; do not read that as a zero conversion rate.",
       "A re-view of the same variant is not a dwell boundary, and views with no later boundary are excluded from the average.",

@@ -498,7 +498,14 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
  * released metric; the collector's own contract still demands it.
  */
 const COLUMNS_ADDED_LATER: Readonly<Partial<Record<MetricId, readonly string[]>>> = {
-  variant_leaderboard: ["p", "ci95"],
+  variant_leaderboard: [
+    "started_sessions",
+    "started_conversions",
+    "rest_sessions",
+    "rest_conversions",
+    "p",
+    "ci95",
+  ],
 };
 
 /**

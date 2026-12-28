@@ -63,13 +63,18 @@ Work through the method below with the read-only tools it names, then answer.
 
 6. **Compare variants honestly.** `variant_leaderboard` ranks variants by views. Pass the
    `conversion` event, and a `variant` predicate when the project emits custom events that are not
-   variants, and each row tests the sessions that viewed it against **the rest**: the sessions that
-   viewed another variant and never this one. Read `ci95` before `p`: an interval that contains 0
-   means the data does not separate the variant from the rest. `p: null` means it cannot be told,
-   never "no difference". A real difference is still no proof of a cause: people who view more
-   variants may simply be more engaged, so say "converts better", not "makes people convert".
-   The test does not compare two named variants with each other unless there are only two, and with
-   many variants one of them will look significant by chance. `insight_significance` answers a
+   variants, and each row tests the sessions that **started** with it against **the rest**: the
+   sessions that started with another one. The counts are in the row: compare
+   `started_conversions / started_sessions` with `rest_conversions / rest_sessions`, and never quote
+   `p` beside `conversions / sessions`, which is about everyone who viewed the variant. Sessions that
+   had already converted before their first variant are left out, so repeat buyers don't count. Read
+   `ci95` before `p`: an interval that contains 0 means the data does not separate the variant from
+   the rest. `p: null` means it cannot be told, never "no difference". When every row is `null` and
+   one variant holds all the `started_sessions`, everyone starts on the same default: say that this
+   data cannot answer the question, and advise randomising the starting variant. Without a random
+   start, a difference is no proof of a cause, so say "converts better", not "makes people convert".
+   The test does not compare two named variants with each other unless there are only two, and about
+   one in twenty variants looks significant by chance. `insight_significance` answers a
    different question: one metric across two **windows**.
 
 7. **See whether this is new.** `insight_movers`{{#scene}} (`scene="{{scene}}"`){{/scene}} ranks

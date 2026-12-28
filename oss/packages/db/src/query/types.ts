@@ -969,31 +969,31 @@ export interface VariantLeaderboardRow {
   conversions: number;
   avg_dwell_ms: number;
   /**
-   * Two-sided p-value for "sessions that viewed this variant convert like those
-   * that viewed only others", or `null` when that can't be told (#365).
+   * Sessions whose first variant was this one, without those that had converted
+   * before it. `null` for a row that is not tested (#365).
+   */
+  started_sessions: number | null;
+  /** How many of those converted after it. */
+  started_conversions: number | null;
+  /** The same for sessions that started with another variant, returned or not. */
+  rest_sessions: number | null;
+  /** How many of those converted after it. */
+  rest_conversions: number | null;
+  /**
+   * Two-sided p-value for "sessions that start with this variant convert like
+   * those that start with another", or `null` when that can't be told.
    */
   p: number | null;
   /**
-   * 95% interval of this variant's conversion rate minus the rest's, as
-   * `[lo, hi]`; `[null, null]` whenever `p` is `null`.
+   * 95% interval of `started_conversions / started_sessions` minus
+   * `rest_conversions / rest_sessions`, as `[lo, hi]`; `[null, null]` whenever
+   * `p` is `null`.
    */
   ci95: [number | null, number | null];
 }
 
-/**
- * One row as `buildVariantLeaderboard` returns it, before
- * `foldVariantLeaderboard` turns the last three counts into `p` and `ci95`.
- *
- * The rest is the sessions that viewed another variant, whether or not `limit`
- * returned it, and never this one. `tested_conversions` and `rest_conversions`
- * count sessions that converted at or after their first variant, whichever that
- * was. All three are `null` for a row that is not tested.
- */
-export interface VariantLeaderboardCountsRow extends Omit<VariantLeaderboardRow, "p" | "ci95"> {
-  tested_conversions: number | null;
-  rest_sessions: number | null;
-  rest_conversions: number | null;
-}
+/** One row as `buildVariantLeaderboard` returns it, before `foldVariantLeaderboard`. */
+export type VariantLeaderboardCountsRow = Omit<VariantLeaderboardRow, "p" | "ci95">;
 
 /**
  * One sampled `custom` event row behind the custom-event vocabulary
