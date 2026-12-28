@@ -2015,8 +2015,8 @@ The world and gaze heatmaps additionally support **large-scene resolution** (ADR
 registered world bounds (or, when a `region` is given, from that box) so big
 scenes stay legible instead of collapsing into a few coarse voxels; pass an
 explicit `cellSize` to override. A `region=minX,minY,minZ,maxX,maxY,maxZ` filter
-restricts a world/gaze/position heatmap to an axis-aligned box for drill-down,
-and the companion `/stats` endpoints report the **true** occupied-cell and hit
+restricts a world/gaze/position heatmap or the aggregate paths to an axis-aligned
+box for drill-down, and the companion `/stats` endpoints report the **true** occupied-cell and hit
 totals behind the truncated top-N voxel list (so cold spots and coverage read
 correctly).
 
@@ -2028,6 +2028,23 @@ boxes behave identically. A region is defined within a scene, so the request mus
 also pass `scene=`; an id the project has never registered returns `400` (never a
 silently empty result). The dashboard's 3D world heatmap also normalizes color/size to the
 95th-percentile cell, so a few hotspots no longer wash out the rest of the scene.
+
+On `/api/v1/paths`, `region` **clips** each path to the box. A camera sample is
+returned when its position is inside on all three axes (edges included), so a
+visitor who never enters the box returns no rows, and height counts: a box one
+storey high leaves out the floor above. A visitor who leaves and comes back keeps
+both visits under one `session_id`, with a jump in `ts` between them. Break the
+line at that jump when you draw it, or it joins the exit to the re-entry straight
+through places the visitor may not have walked. `DesireLinesView` in
+`@uptimizr/react` doesn't break it: it joins all of a session's points. A jump
+can also mean that the visitor stood still, because the SDK skips samples while
+the camera doesn't move. A path that crosses the box between two samples returns
+nothing, because no sample was taken inside.
+
+`cellSize` keeps its default of 1 on `/api/v1/paths`, as on the position heatmap,
+while a [DSL query](#query-dsl-post-apiv1query) derives it from the box or
+the scene's bounds. Pass it explicitly when you compare the two, or to look into
+a small box.
 
 #### Result formats (`format=full | table | summary`)
 

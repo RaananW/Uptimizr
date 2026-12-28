@@ -383,7 +383,7 @@ export const FILTER_TARGETS: Readonly<Record<FilterId, FilterTarget>> = {
     option: "RegionOptions",
     field: "region",
     description:
-      "World-space drill-down box `minX,minY,minZ,maxX,maxY,maxZ` (ADR 0040 §4). Omit for the whole scene.",
+      "World-space drill-down box `minX,minY,minZ,maxX,maxY,maxZ` (ADR 0040 §4), or the id of a registered scene region, which also needs `scene`. Omit for the whole scene.",
   },
   cameraMode: {
     option: "CameraModeOptions",
@@ -1969,7 +1969,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["session", "scene", "cameraMode"],
     grainDimensions: ["session"],
-    filters: ["since", "until", "cellSize", "limit", "scene", "cameraMode", "format"],
+    filters: ["since", "until", "cellSize", "limit", "scene", "cameraMode", "region", "format"],
     row: z.object({ session_id: text, ts: int, gx: int, gz: int }),
     columns: {
       session_id: { description: "Session the point belongs to.", unit: "id", label: true },
@@ -1986,9 +1986,10 @@ export const METRIC_REGISTRY = {
       "binning already removes sub-cell jitter, so repeated cells mean standing still.",
     caveats: [
       CAMERA_SAMPLED,
-      CELL_SIZE_SENSITIVE,
+      "The result shape depends on `cellSize`, so pass it explicitly. When it is omitted, this metric's own endpoint and tool use 1 world unit, while the `query` tool derives it from the `region` box or the scene's registered bounds. The same request then returns different `gx`/`gz` indices.",
       "No single-session filter by design — this is the crowd view; use `session_trajectory` for one visitor.",
       "The row cap truncates *points*, not sessions, so a busy range can return partial paths.",
+      "`region` clips paths to the box: samples outside it are dropped, on height as well as X/Z. A visitor who leaves and comes back keeps both visits under one `session_id`, so a jump in `ts` can mean time spent outside the box, not a straight walk between the two cells. It can also mean the visitor stood still: an unmoving camera sends no samples.",
     ],
     sourceChannels: ["camera_sample"],
     related: ["session_trajectory", "position_heatmap", "backtrack_ratio"],

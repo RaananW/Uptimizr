@@ -24,6 +24,7 @@ import {
  * 3. A spatial endpoint filtered with `region=<id>` returns a **subset** of the
  *    unfiltered result — the registry id really is resolved to the stored box and
  *    applied — while an unknown region id is a `400`, never a silently empty map.
+ *    The aggregate paths (`/api/v1/paths`) take the same filter and clip to it.
  * 4. The write is gated on the `annotate` capability: a `query`-only key is
  *    refused with `403` against the live collector (ADR 0051 §5/§7).
  */
@@ -34,6 +35,13 @@ interface StoredRegion {
   label: string;
   description: string | null;
   bounds: [number, number, number, number, number, number];
+}
+
+interface PathPoint {
+  session_id: string;
+  ts: number;
+  gx: number;
+  gz: number;
 }
 
 interface WorldBin {
@@ -158,6 +166,39 @@ test("playground registers scene regions and filters a spatial query by region i
   });
   expect(unknown.status()).toBe(400);
   expect(await unknown.text()).toContain("unknown region");
+
+  // 5) The aggregate paths clip to the same region (#325).
+  await waitForEventTypes(request, sessionId, ["camera_sample"]);
+  const live = `${COLLECTOR_URL}/api/v1/paths?scene=${scene}&cellSize=${CELL}`;
+  // The page keeps sampling its camera while the test reads, so stop the range at
+  // the newest sample already stored (`until` is exclusive).
+  const newest = Math.max(...(await getJson<PathPoint[]>(request, live)).map((p) => p.ts));
+  const paths = `${live}&until=${newest + 1}`;
+  const key = (p: PathPoint) => `${p.session_id}:${p.ts}:${p.gx}:${p.gz}`;
+  const allPoints = await getJson<PathPoint[]>(request, paths);
+  expect(allPoints.length, "the camera should have left a path").toBeGreaterThan(0);
+
+  // A box around everything changes nothing, and a box far away is empty.
+  const everywhere = await getJson<PathPoint[]>(
+    request,
+    `${paths}&region=-100000,-100000,-100000,100000,100000,100000`,
+  );
+  expect(everywhere.map(key).sort()).toEqual(allPoints.map(key).sort());
+  expect(
+    await getJson<PathPoint[]>(request, `${paths}&region=90000,90000,90000,90001,90001,90001`),
+  ).toEqual([]);
+
+  // By id: only points the unfiltered read also has, all inside the box on X.
+  const known = new Set(allPoints.map(key));
+  for (const point of await getJson<PathPoint[]>(request, `${paths}&region=near-half`)) {
+    expect(known.has(key(point))).toBe(true);
+    expect(point.gx * CELL).toBeGreaterThanOrEqual(near[0] - CELL);
+    expect(point.gx * CELL).toBeLessThanOrEqual(near[3]);
+  }
+  const unknownPath = await request.get(`${paths}&region=not-a-region`, {
+    headers: { "x-api-key": API_KEY },
+  });
+  expect(unknownPath.status()).toBe(400);
 });
 
 /**
