@@ -1,0 +1,342 @@
+/**
+ * Live store tests for `@uptimizr/db-clickhouse` (ADR 0020, #328): migrations,
+ * the metadata that only a real server can prove (projects, API keys, the scene
+ * registry and the agent audit log with its timestamps) and the replay-complete
+ * session read. The counterpart of the Postgres and SQL Server store suites.
+ * Aggregations, scene regions, project metadata, event retention and paged
+ * session reads have suites of their own beside this one.
+ *
+ * **Skipped gracefully** when no ClickHouse server is reachable (unless
+ * `CLICKHOUSE_PARITY_REQUIRED` is set, like the parity suite). Uses a throwaway
+ * database that it drops on teardown.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { AnyEvent, SceneProxy } from "@uptimizr/schema";
+import {
+  PARITY_EVENTS,
+  PARITY_PROJECT_ID,
+  PARITY_T0,
+  hashApiKey,
+  readDbSettings,
+} from "@uptimizr/db";
+import type { ClickhouseClient } from "../client.js";
+import { listAudit, pruneAudit, recordAudit } from "../audit.js";
+import { getSessionEvents, getSessionMeta, insertEvents, streamSessionEvents } from "../events.js";
+import { migrateClickhouse } from "../migrations.js";
+import {
+  createApiKey,
+  createProject,
+  getProject,
+  listApiKeys,
+  resolveApiKey,
+  revokeApiKey,
+} from "../projects.js";
+import {
+  getSceneRepresentation,
+  listSceneRepresentations,
+  upsertSceneProxy,
+} from "../sceneRegistry.js";
+import {
+  clickhouseReachable,
+  discardTestDatabase,
+  openTestDatabase,
+  testDatabaseName,
+} from "./probe.js";
+
+const DATABASE = testDatabaseName("store");
+const SETTINGS = { ...readDbSettings().clickhouse, database: DATABASE };
+
+const PID = PARITY_PROJECT_ID;
+/** A second project, so per-project isolation can be asserted. */
+const OTHER_PID = "other-project";
+/** With milliseconds, which a wrong timestamp scale would lose. */
+const CAPTURED_AT = PARITY_T0 + 123;
+
+const SCENE_PROXY: SceneProxy = {
+  version: 1,
+  sceneId: "lobby",
+  kind: "aabb",
+  bounds: [-1, -1, -1, 1, 1, 1],
+  upAxis: "y",
+  unitScale: 1,
+  meshes: [{ name: "box", aabb: [-1, -1, -1, 1, 1, 1] }],
+  meshCount: 1,
+  contentHash: "hash-1",
+  capturedAt: CAPTURED_AT,
+  sdkVersion: "0.1.0",
+};
+
+/** Asserts that the server stamped `date` just now, on the same clock scale as ours. */
+function expectRecent(date: Date | null | undefined): void {
+  expect(Math.abs((date?.getTime() ?? 0) - Date.now())).toBeLessThan(60_000);
+}
+
+const available = await clickhouseReachable();
+
+describe.skipIf(!available)("clickhouse store", () => {
+  let ch: ClickhouseClient;
+
+  beforeAll(async () => {
+    ch = await openTestDatabase(DATABASE);
+  });
+
+  beforeEach(async () => {
+    for (const table of [
+      "events",
+      "node_samples",
+      "projects",
+      "api_keys",
+      "scene_representations",
+      "agent_audit",
+    ]) {
+      await ch.command(`TRUNCATE TABLE ${table}`);
+    }
+  });
+
+  afterAll(() => discardTestDatabase(ch, DATABASE));
+
+  it("re-runs migrations idempotently, also from concurrent boots", async () => {
+    await Promise.all([migrateClickhouse(ch, SETTINGS), migrateClickhouse(ch, SETTINGS)]);
+    await migrateClickhouse(ch, SETTINGS);
+    const tables = await ch.query<{ name: string }>(
+      `SELECT name FROM system.tables WHERE database = {database:String} ORDER BY name`,
+      { database: DATABASE },
+    );
+    expect(tables.map((t) => t.name)).toEqual([
+      "agent_audit",
+      "annotations",
+      "api_keys",
+      "events",
+      "events_daily",
+      "glossary",
+      "node_samples",
+      "panel_specs",
+      "perf_daily",
+      "projects",
+      "saved_analyses",
+      "scene_regions",
+      "scene_representations",
+      "subscription_events",
+      "subscriptions",
+    ]);
+  });
+
+  it("issues and resolves API keys (hashed, never plaintext)", async () => {
+    const project = await createProject(ch, "Demo");
+    expect(project.orgId).toBeNull();
+    expectRecent(project.createdAt);
+    expect(await getProject(ch, project.id)).toEqual(project);
+    expect(await getProject(ch, "nope")).toBeNull();
+
+    const { key, record } = await createApiKey(ch, project.id);
+    expect(key.startsWith("utk_")).toBe(true);
+    expect(record).toMatchObject({
+      projectId: project.id,
+      capabilities: ["query"],
+      label: null,
+      rateLimit: null,
+      revokedAt: null,
+    });
+    expect(record.keyPrefix).toBe(key.slice(0, record.keyPrefix.length));
+
+    const stored = await ch.query<{ key_hash: string }>("SELECT * FROM api_keys");
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.key_hash).toBe(hashApiKey(key));
+    expect(JSON.stringify(stored)).not.toContain(key);
+
+    expect(await resolveApiKey(ch, key)).toEqual({
+      projectId: project.id,
+      keyId: record.id,
+      capabilities: ["query"],
+      label: null,
+      rateLimit: null,
+    });
+    expect(await resolveApiKey(ch, "utk_unknown")).toBeNull();
+
+    const ingest = await createApiKey(ch, project.id, { capabilities: ["ingest"] });
+    expect(await resolveApiKey(ch, ingest.key)).toMatchObject({ capabilities: ["ingest"] });
+  });
+
+  it("issues an agent key with a capability set, label and per-key rate limit (#309)", async () => {
+    const project = await createProject(ch, "Demo");
+    const { key, record } = await createApiKey(ch, project.id, {
+      // Deliberately out of canonical order — normalized on the way in.
+      capabilities: ["annotate", "query:raw", "query"],
+      label: "weekly-report-agent",
+      rateLimit: { max: 60, windowMs: 60_000 },
+    });
+    expect(record.capabilities).toEqual(["query", "annotate", "query:raw"]);
+    expect(await resolveApiKey(ch, key)).toEqual({
+      projectId: project.id,
+      keyId: record.id,
+      capabilities: ["query", "annotate", "query:raw"],
+      label: "weekly-report-agent",
+      rateLimit: { max: 60, windowMs: 60_000 },
+    });
+  });
+
+  it("lists keys without the key or its hash, and revokes one by id (#329)", async () => {
+    const project = await createProject(ch, "Demo");
+    const other = await createProject(ch, "Other");
+    const agent = await createApiKey(ch, project.id, {
+      capabilities: ["query", "annotate"],
+      label: "weekly-report-agent",
+      rateLimit: { max: 60, windowMs: 60_000 },
+    });
+    const elsewhere = await createApiKey(ch, other.id);
+
+    const listed = await listApiKeys(ch, project.id);
+    expect(listed).toEqual([agent.record]);
+    expect(Object.keys(listed[0]!).sort()).toEqual([
+      "capabilities",
+      "createdAt",
+      "id",
+      "keyPrefix",
+      "label",
+      "projectId",
+      "rateLimit",
+      "revokedAt",
+    ]);
+    expectRecent(listed[0]!.createdAt);
+    const ids = (await listApiKeys(ch)).map((key) => key.id);
+    expect(ids).toContain(agent.record.id);
+    expect(ids).toContain(elsewhere.record.id);
+
+    // Revoking writes a newer `ReplacingMergeTree` version of the row.
+    const revoked = await revokeApiKey(ch, agent.record.id);
+    expect(revoked).toEqual({ ...agent.record, revokedAt: expect.any(Date) });
+    expectRecent(revoked!.revokedAt);
+    expect(await resolveApiKey(ch, agent.key)).toBeNull();
+    expect(await resolveApiKey(ch, elsewhere.key)).toMatchObject({ projectId: other.id });
+
+    // A second revocation keeps the first time, and the key stays listed.
+    expect(await revokeApiKey(ch, agent.record.id)).toEqual(revoked);
+    expect(await listApiKeys(ch, project.id)).toEqual([revoked]);
+    expect(await revokeApiKey(ch, "nope")).toBeNull();
+  });
+
+  it("grandfathers a legacy key that predates the capability set (#309)", async () => {
+    const project = await createProject(ch, "Demo");
+    // A row exactly as the pre-#309 code wrote it: singular `capability` only. The
+    // column's `DEFAULT capability` is what reads it as a set.
+    await ch.insert("api_keys", [
+      {
+        id: "legacy-1",
+        project_id: project.id,
+        key_hash: hashApiKey("utk_legacy_plaintext"),
+        key_prefix: "utk_legacy__",
+        capability: "ingest",
+        version: 1,
+      },
+    ]);
+    expect(await resolveApiKey(ch, "utk_legacy_plaintext")).toEqual({
+      projectId: project.id,
+      keyId: "legacy-1",
+      capabilities: ["ingest"],
+      label: null,
+      rateLimit: null,
+    });
+  });
+
+  it("records, reads and expires agent audit rows (#309)", async () => {
+    const project = await createProject(ch, "Demo");
+    const { record } = await createApiKey(ch, project.id);
+    const base = Date.UTC(2026, 0, 1, 12, 0, 0, 123);
+    for (let i = 0; i < 3; i += 1) {
+      await recordAudit(ch, {
+        projectId: project.id,
+        keyId: record.id,
+        surface: "http",
+        toolOrPath: "/api/v1/meshes/top",
+        params: `{"limit":${i}}`,
+        rowCount: i,
+        durationMs: 5 + i,
+        status: 200,
+        at: new Date(base + i * 60_000),
+      });
+    }
+
+    const all = await listAudit(ch, project.id);
+    expect(all.map((row) => row.params)).toEqual(['{"limit":2}', '{"limit":1}', '{"limit":0}']);
+    expect(all[0]).toMatchObject({ keyId: record.id, surface: "http", rowCount: 2, status: 200 });
+    expect(all.map((row) => row.at.getTime())).toEqual([base + 120_000, base + 60_000, base]);
+    // What the server itself makes of the time, not only our own way back.
+    const [stored] = await ch.query<{ at: string }>(
+      "SELECT formatDateTime(max(at), '%F %T', 'UTC') AS at FROM agent_audit",
+    );
+    expect(stored?.at).toBe("2026-01-01 12:02:00");
+
+    expect(await listAudit(ch, project.id, { limit: 1 })).toHaveLength(1);
+    expect(
+      (await listAudit(ch, project.id, { since: base + 60_000, until: base + 120_000 })).map(
+        (row) => row.params,
+      ),
+    ).toEqual(['{"limit":1}']);
+    expect(await listAudit(ch, OTHER_PID)).toEqual([]);
+
+    await pruneAudit(ch, base + 120_000);
+    expect(await listAudit(ch, project.id)).toHaveLength(1);
+    // Idempotent: a second sweep over the same cutoff changes nothing.
+    await pruneAudit(ch, base + 120_000);
+    expect(await listAudit(ch, project.id)).toHaveLength(1);
+  });
+
+  it("stamps an audit row without a time with the current one", async () => {
+    await recordAudit(ch, {
+      projectId: PID,
+      keyId: "key_1",
+      surface: "mcp-http",
+      toolOrPath: "top_meshes",
+      params: "{}",
+      durationMs: 1.9,
+      status: 200,
+    });
+    const [row] = await listAudit(ch, PID);
+    expectRecent(row?.at);
+    expect(row).toMatchObject({ surface: "mcp-http", rowCount: null, durationMs: 1 });
+  });
+
+  it("returns a replay-complete session timeline (read + stream) with exact payloads", async () => {
+    await insertEvents(ch, PARITY_EVENTS);
+    const timeline = await getSessionEvents(ch, PID, "s1");
+    const expected = PARITY_EVENTS.filter((e) => e.sessionId === "s1").sort((a, b) => a.ts - b.ts);
+    expect(timeline).toEqual(expected);
+
+    const streamed: AnyEvent[] = [];
+    for await (const event of streamSessionEvents(ch, PID, "s1")) streamed.push(event);
+    expect(streamed).toEqual(timeline);
+
+    const meta = await getSessionMeta(ch, PID, "s1");
+    expect(meta).toMatchObject({
+      sessionId: "s1",
+      scene: { cameraType: "arc-rotate" },
+      user: { id: "anon-1" },
+      device: { engine: "webgpu" },
+    });
+    expect(meta?.startedAt).toMatch(/^2024-06-16 10:00:00/);
+    expect(await getSessionMeta(ch, PID, "missing")).toBeNull();
+  });
+
+  it("stores and reads back a scene proxy, keeping the label on relabel-less upserts", async () => {
+    const saved = await upsertSceneProxy(ch, PID, SCENE_PROXY, "Lobby");
+    expect(saved).toMatchObject({ sceneId: "lobby", kind: "proxy", label: "Lobby", upAxis: "y" });
+    expect(saved.bounds).toEqual([-1, -1, -1, 1, 1, 1]);
+    expect(saved.capturedAt?.getTime()).toBe(CAPTURED_AT);
+    expectRecent(saved.updatedAt);
+
+    const again = await upsertSceneProxy(ch, PID, { ...SCENE_PROXY, contentHash: "hash-2" });
+    expect(again).toMatchObject({ label: "Lobby", contentHash: "hash-2" });
+
+    const fetched = await getSceneRepresentation(ch, PID, "lobby");
+    expect(fetched?.proxy?.meshes[0]?.name).toBe("box");
+    expect(await getSceneRepresentation(ch, PID, "nope")).toBeNull();
+    expect(await getSceneRepresentation(ch, OTHER_PID, "lobby")).toBeNull();
+
+    const list = await listSceneRepresentations(ch, PID);
+    expect(list).toEqual([
+      expect.objectContaining({ sceneId: "lobby", label: "Lobby", contentHash: "hash-2" }),
+    ]);
+    expect(list[0]?.capturedAt?.getTime()).toBe(CAPTURED_AT);
+  });
+});

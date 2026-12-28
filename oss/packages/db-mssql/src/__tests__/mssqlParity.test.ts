@@ -35,10 +35,15 @@ import type { MssqlClient } from "../client.js";
 import { migrateMssql } from "../migrations.js";
 import { insertEvents } from "../events.js";
 import { runMssqlQuery } from "../queries.js";
-import { discardTestDatabase, mssqlReachable, openTestDatabase } from "./probe.js";
+import {
+  discardTestDatabase,
+  mssqlReachable,
+  openTestDatabase,
+  testDatabaseName,
+} from "./probe.js";
 
 const SETTINGS: MssqlSettings = readDbSettings().mssql;
-const DATABASE = "uptimizr_mssql_parity_test";
+const DATABASE = testDatabaseName("parity");
 
 const available = await mssqlReachable(SETTINGS);
 

@@ -223,8 +223,8 @@ jobs:
     # Cap every job well above its normal run time (the slowest, E2E, takes ~9 min)
     # so a hung process fails the job in minutes instead of GitHub's 6 h default.
     timeout-minutes: 20
-    # Opt-in cross-engine parity for the optional ClickHouse store. The suite in
-    # @uptimizr/db-clickhouse skips when no server is reachable, which keeps the
+    # Opt-in cross-engine parity for the optional ClickHouse store. The suites in
+    # @uptimizr/db-clickhouse skip when no server is reachable, which keeps the
     # default `build` job Docker-free; here a ClickHouse service container (the
     # same image as infra/docker) is provided and CLICKHOUSE_PARITY_REQUIRED turns
     # a missing server into a failure so an outage can never masquerade as a
@@ -274,7 +274,7 @@ jobs:
       - name: Build the store and its dependencies
         run: pnpm --filter @uptimizr/db-clickhouse... build
 
-      - name: Parity suite against ClickHouse
+      - name: Parity + store suites against ClickHouse
         run: pnpm --filter @uptimizr/db-clickhouse test
 
   e2e-shard:

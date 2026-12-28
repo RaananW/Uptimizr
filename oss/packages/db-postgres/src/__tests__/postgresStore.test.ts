@@ -83,11 +83,11 @@ import {
   updatePanelSpec,
 } from "../panelSpecs.js";
 import { runPostgresQuery } from "../queries.js";
-import { postgresReachable } from "./probe.js";
+import { dropTestSchema, postgresReachable, testSchemaName } from "./probe.js";
 
 const SETTINGS: PostgresSettings = {
   ...readDbSettings().postgres,
-  schema: "uptimizr_pg_store_test",
+  schema: testSchemaName("store"),
 };
 
 const available = await postgresReachable(SETTINGS.url);
@@ -177,6 +177,7 @@ describe.skipIf(!available)("postgres store", () => {
 
   beforeAll(async () => {
     pg = createPostgresClient(SETTINGS);
+    await dropTestSchema(pg, SETTINGS.schema);
     await migratePostgres(pg, SETTINGS);
     duck = await createDuckdbClient(":memory:");
     await migrateDuckdb(duck);
@@ -190,7 +191,7 @@ describe.skipIf(!available)("postgres store", () => {
 
   afterAll(async () => {
     if (pg) {
-      await pg.command(`DROP SCHEMA IF EXISTS ${SETTINGS.schema} CASCADE`);
+      await dropTestSchema(pg, SETTINGS.schema);
       await pg.close();
     }
     if (duck) await duck.close();
