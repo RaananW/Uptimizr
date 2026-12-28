@@ -43,10 +43,20 @@ order of [ADR 0054](./0054-paced-batch-flush-and-drop-order.md).
    - Without `keepalive`, on `pagehide` and on `visibilitychange: hidden`, the batch is handed to a
      beacon and the request is aborted. If the beacon is refused, the request goes on. `hidden` counts
      because it can be the last event a page on a phone gets.
+   - Between the two tries of point 2, a request refused for its quota cannot be told from one that Chromium
+     rejected but delivers. If `pagehide` comes in that one task, the batch counts as handled although nothing
+     was sent. We accept that rare loss, because the other answer stores a batch twice on many page exits.
    - A request that fails after `stop()` gets one last attempt by beacon. `stop()` does not wait for it.
 5. **An attempt is aborted after 45 seconds** and counts as failed. Batches go one at a time, so one that
    hangs holds up the rest. The limit is far above a slow but working collector, because giving up early
    causes duplicates, and low enough that the queue (1,000 events) can bridge it in most scenes.
+   After that, attempts go out without `keepalive` until one is answered, whatever the answer. Chromium
+   keeps the connection of a `keepalive` request that the page aborts, and opens only six to a host over
+   HTTP/1.1. Six attempts that hang would use them all, and nothing would reach a collector that answers
+   again. The connection of a request without `keepalive` is closed, so at most the first one stays open.
+   Point 4 covers these requests when the page goes away: they are handed to a beacon. The worker follows the
+   same rule, although Chromium closes the connections of its aborted requests either way. A browser without
+   `AbortController` has no time limit.
 6. **Retries are spread by jitter:** each wait is between half of its backoff step and all of it.
 7. **Every request carries a batch ID in `meta.batchId`.** The rule is that the same ID always means the
    same events:
@@ -55,7 +65,8 @@ order of [ADR 0054](./0054-paced-batch-flush-and-drop-order.md).
    - A re-queued run is not mixed with other events, so the next attempt is the same batch with the same ID.
    - A run that has to be cut differently (a worker batch that leaves by beacon, or the parts of an
      oversized one) gives each piece its own ID by the same formula. A piece that is sent again keeps it.
-   - If the queue dropped events from the run, what is left gets a new token.
+   - If the queue dropped events from the front or the end of the run, what is left keeps the token, and the
+     position and count tell it apart. If events are missing from the middle, it gets a new token.
    - Under pressure the queue drops samples that were never sent before samples of a re-queued run.
      Otherwise a long outage would change the one batch the collector may already have.
 
@@ -92,6 +103,11 @@ The collector does not use the ID yet. Recognising repeats is a decision of its 
   is too large for `keepalive`. That was so before, and this record does not change it.
 - An attempt that fails on the network costs two requests, because a used-up quota cannot be told from
   an unreachable collector.
+- **An answer the page may not read counts as a network error.** If a proxy leaves the CORS headers out of its
+  answer to the POST, the batch is retried without end: it is stored again and again if the proxy passed it on,
+  and later events wait behind it. A beacon ignored the answer. The SDK does not drop a batch after a number of
+  network errors, because that would lose events in a real outage. With `debug` it names CORS as a possible
+  cause after three such attempts in a row.
 - A cross-origin `fetch` sends no cookies, while a beacon always does. The collector needs none. A proxy in
   front of it that asks for a cookie now refuses steady-state batches.
 - `await client.flush()` now waits for the collector's answer, up to the time limit.

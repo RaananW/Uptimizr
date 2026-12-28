@@ -24,6 +24,9 @@ export const REQUEST_TIME_LIMIT_MS = 45_000;
  */
 const KEEPALIVE_MAX_BYTES = 64_000;
 
+/** After this many attempts in a row without a readable answer, `debug` names the likely causes. */
+const UNREADABLE_BEFORE_HINT = 3;
+
 export interface CollectPost {
   /** `true` when the batch needs no further attempt, `false` when it must be retried. */
   readonly handled: Promise<boolean>;
@@ -39,55 +42,90 @@ export interface CollectPost {
   abort(): void;
 }
 
-/** Start one attempt to POST `body` to the collector, with the `fetch` of this thread. */
-export function postCollect(url: string, body: string, fetchFn: typeof fetch): CollectPost {
-  const controller = new AbortController();
-  let outlivesPage = false;
-  let left = false;
+/**
+ * Make the function that starts one attempt to POST a body to the collector, with the
+ * `fetch` of this thread. Make one per sender: how an attempt is made depends on how the
+ * ones before it ended.
+ */
+export function createCollectPost(
+  url: string,
+  fetchFn: typeof fetch,
+  debug = false,
+): (body: string) => CollectPost {
+  /**
+   * An attempt hit the time limit, and no answer came since. Chromium keeps the connection
+   * of a `keepalive` request that the page aborts, and opens only six to a host over
+   * HTTP/1.1, so a few of them would block even a collector that answers again. It closes
+   * the connection of an aborted request without `keepalive`.
+   */
+  let hanging = false;
+  /** Attempts in a row that ended without an answer the page may read. */
+  let unreadable = 0;
 
-  const request = async (keepalive: boolean): Promise<boolean> => {
-    // A browser without `keepalive` ignores the option, and drops the request with the page.
-    outlivesPage = keepalive && typeof Request === "function" && "keepalive" in Request.prototype;
-    const res = await fetchFn(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body,
-      keepalive,
-      signal: controller.signal,
-    });
-    return isCollectResponseHandled(res);
-  };
+  const start = (body: string): CollectPost => {
+    // Where there is no `AbortController`, there is no time limit.
+    const controller = typeof AbortController === "function" ? new AbortController() : undefined;
+    let outlivesPage = false;
+    let left = false;
 
-  const attempt = async (): Promise<boolean> => {
-    const timer = setTimeout(() => controller.abort(), REQUEST_TIME_LIMIT_MS);
-    try {
-      if (utf8Length(body) < KEEPALIVE_MAX_BYTES) {
-        try {
-          return await request(true);
-        } catch {
-          // Other requests may have used up the `keepalive` quota (#418). The browser
-          // reports that like any network error, so try at once without it. One task
-          // later, because it also looks like this when the page is closing: that task
-          // never runs then, or `pagehide` has been handled by the time it does.
-          await new Promise((resolve) => setTimeout(resolve, 0));
-          if (left) return true;
-          if (controller.signal.aborted) return false;
+    const request = async (keepalive: boolean): Promise<boolean> => {
+      // A browser without `keepalive` ignores the option, and drops the request with the page.
+      outlivesPage = keepalive && typeof Request === "function" && "keepalive" in Request.prototype;
+      const res = await fetchFn(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        keepalive,
+        signal: controller?.signal ?? null,
+      });
+      hanging = false;
+      unreadable = 0;
+      return isCollectResponseHandled(res);
+    };
+
+    const attempt = async (): Promise<boolean> => {
+      const timer =
+        controller &&
+        setTimeout(() => {
+          hanging = true;
+          controller.abort();
+        }, REQUEST_TIME_LIMIT_MS);
+      try {
+        if (!hanging && utf8Length(body) < KEEPALIVE_MAX_BYTES) {
+          try {
+            return await request(true);
+          } catch {
+            // Other requests may have used up the `keepalive` quota (#418). The browser
+            // reports that like any network error, so try at once without it. One task
+            // later, because it also looks like this when the page is closing: that task
+            // never runs then, or `pagehide` has been handled by the time it does.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            if (left) return true;
+            if (controller?.signal.aborted) return false;
+          }
         }
+        return await request(false);
+      } catch {
+        if (!controller?.signal.aborted && ++unreadable === UNREADABLE_BEFORE_HINT && debug) {
+          console.debug(
+            `[uptimizr] ${unreadable} attempts in a row got no readable answer from ${url}. The collector`,
+            "is unreachable, or its answer to the POST has no CORS headers (check any proxy in front of it).",
+          );
+        }
+        return false;
+      } finally {
+        clearTimeout(timer);
       }
-      return await request(false);
-    } catch {
-      return false;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+    };
 
-  return {
-    handled: attempt(),
-    outlivesPage: () => outlivesPage,
-    leaveToBrowser: () => {
-      left = true;
-    },
-    abort: () => controller.abort(),
+    return {
+      handled: attempt(),
+      outlivesPage: () => outlivesPage,
+      leaveToBrowser: () => {
+        left = true;
+      },
+      abort: () => controller?.abort(),
+    };
   };
+  return start;
 }

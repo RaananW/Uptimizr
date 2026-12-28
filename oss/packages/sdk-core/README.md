@@ -116,6 +116,11 @@ collector doesn't filter repeats. Every request carries `meta.batchId`, a random
 each attempt of the same events and different for any other set of events, so a server of your own can
 recognise them. It is not a visitor or device ID: each batch gets a new one, kept in memory only.
 
+**Behind a proxy**, every answer to the `POST` needs the CORS headers, errors included. The page can't read
+one without them, so the batch is sent again and again and later events wait behind it. A cross-origin
+`fetch` also sends no cookies, so the proxy must not ask for one. `debug: true` logs a hint after three
+attempts in a row without a readable answer.
+
 You can provide your own delivery with the `transport` option. `send(batch, options)` receives
 `options.unload === true` on the page-exit flush, and `batch.meta.batchId` to pass on. It resolves `true`
 when the batch needs no further attempt — delivered **or definitively rejected** (a 4xx other than

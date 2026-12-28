@@ -1,6 +1,6 @@
 import type { CollectRequest } from "@uptimizr/schema";
 import type { Transport, TransportSendOptions } from "./types.js";
-import { postCollect } from "./collectPost.js";
+import { createCollectPost, type CollectPost } from "./collectPost.js";
 
 /**
  * Default browser transport (ADR 0064).
@@ -18,9 +18,15 @@ import { postCollect } from "./collectPost.js";
  *
  * Where there is no `sendBeacon` (Node, some embedded web views) `fetch` does both, and
  * where there is no `fetch`, `sendBeacon` does.
+ *
+ * With `debug`, repeated attempts without a readable answer are logged to the console.
  */
-export function createBeaconTransport(endpoint: string): Transport {
+export function createBeaconTransport(
+  endpoint: string,
+  { debug = false }: { debug?: boolean } = {},
+): Transport {
   const url = endpoint.replace(/\/$/, "") + "/api/v1/collect";
+  const post = createCollectPost(url, (...args) => fetch(...args), debug);
 
   return {
     async send(batch: CollectRequest, options?: TransportSendOptions): Promise<boolean> {
@@ -29,7 +35,7 @@ export function createBeaconTransport(endpoint: string): Transport {
       if (hasBeacon() ? options?.unload || !canFetch : !canFetch) {
         return sendBeacon(url, payload);
       }
-      return postWhilePageLives(url, payload);
+      return whilePageLives(post(payload), url, payload);
     },
   };
 }
@@ -47,14 +53,13 @@ function sendBeacon(url: string, payload: string): boolean {
 }
 
 /**
- * POST a batch. If the page goes away before the answer, leave the request to the browser,
- * or give the batch to a beacon when the request would go with the page: in a browser
- * without `keepalive`, or when its quota was used up. The collector may have the batch
+ * Wait for the answer to a batch. If the page goes away before it, leave the request to the
+ * browser, or give the batch to a beacon when the request would go with the page: in a
+ * browser without `keepalive`, when its quota was used up, or after a time limit. The collector may have the batch
  * already and then stores it twice; both carry the same batch ID. A body no beacon can
  * carry stays with the request.
  */
-async function postWhilePageLives(url: string, payload: string): Promise<boolean> {
-  const post = postCollect(url, payload, fetch);
+async function whilePageLives(post: CollectPost, url: string, payload: string): Promise<boolean> {
   let handedOver = false;
   const onExit = (event: Event): void => {
     if (event.type === "visibilitychange" && document.visibilityState !== "hidden") return;

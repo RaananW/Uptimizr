@@ -2323,7 +2323,7 @@ describe("scene registry routes", () => {
   });
 
   it("allows credentials in the ingestion CORS preflight (sendBeacon sends credentialed)", async () => {
-    // The SDK ingests via `navigator.sendBeacon`, which always runs in
+    // When a page closes, the SDK sends with `navigator.sendBeacon`, always in
     // credentials mode `include`. The `application/json` body forces a preflight,
     // and the browser drops the beacon unless the response echoes
     // `Access-Control-Allow-Credentials: true` — which would break cross-origin
@@ -2345,6 +2345,41 @@ describe("scene registry routes", () => {
     expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:5173");
     expect(res.headers["access-control-allow-credentials"]).toBe("true");
     await app.close();
+  });
+
+  it("sends the CORS headers with error answers to ingestion too (the SDK reads them)", async () => {
+    // Without them the page cannot read the answer, and the SDK sends the batch again (ADR 0064).
+    const origin = "http://localhost:5173";
+    const statuses: number[] = [];
+    const collect = async (
+      payload: object,
+      overrides: Partial<CollectorConfig> = {},
+      storeOverrides: Partial<CollectorStore> = {},
+      times = 1,
+    ) => {
+      const app = await buildApp({
+        store: makeStore(storeOverrides),
+        config: { ...config, corsOrigins: [origin], ...overrides },
+      });
+      for (let i = 0; i < times; i++) {
+        const res = await app.inject({
+          method: "POST",
+          url: "/api/v1/collect",
+          headers: { origin },
+          payload,
+        });
+        expect(res.headers["access-control-allow-origin"]).toBe(origin);
+        statuses.push(res.statusCode);
+      }
+      await app.close();
+    };
+    const batch = { events: [sessionStart()] };
+    await collect({ events: [] });
+    await collect(batch, {}, { projectExists: async () => false });
+    await collect(batch, { bodyLimit: 10 });
+    await collect(batch, { ingestRateLimitMax: 1 }, {}, 2);
+    await collect(batch, {}, { insertEvents: () => Promise.reject(new Error("store down")) });
+    expect(statuses).toEqual([400, 401, 413, 200, 429, 500]);
   });
 
   it("rejects a PUT whose path scene id mismatches the proxy", async () => {

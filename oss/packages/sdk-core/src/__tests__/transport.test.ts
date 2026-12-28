@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createBeaconTransport } from "../transport.js";
+import type { Transport } from "../types.js";
 import type { CollectRequest } from "@uptimizr/schema";
 
 // The default transport's contract: `true` when the batch needs no further
@@ -62,7 +63,7 @@ describe("createBeaconTransport", () => {
     const fetchFn = vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
-          init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error));
+          init.signal?.addEventListener("abort", () => reject(init.signal!.reason as Error));
           requests.push({
             init,
             answer: (status) => resolve({ ok: status < 300, status } as Response),
@@ -91,7 +92,10 @@ describe("createBeaconTransport", () => {
     return { sendBeacon, beacons, fetchFn, requests, leave };
   }
 
-  const transport = createBeaconTransport("https://c.test");
+  let transport: Transport;
+  beforeEach(() => {
+    transport = createBeaconTransport("https://c.test"); // how it sends depends on earlier attempts
+  });
 
   it("uses fetch with keepalive, not a beacon, while the page is open (#531)", async () => {
     const { sendBeacon, requests } = stubPage();
@@ -159,6 +163,77 @@ describe("createBeaconTransport", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("after an attempt hit the time limit", () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    async function timeOutOnce() {
+      const page = stubPage();
+      const sent = transport.send(batch);
+      await vi.advanceTimersByTimeAsync(45_001);
+      await expect(sent).resolves.toBe(false);
+      return page;
+    }
+
+    it("asks for no keepalive until something is answered, whatever the answer", async () => {
+      const { requests } = await timeOutOnce();
+      const failing = transport.send(batch);
+      requests[1]!.fail();
+      await expect(failing).resolves.toBe(false);
+      const answered = transport.send(batch);
+      requests[2]!.answer(503);
+      await expect(answered).resolves.toBe(false);
+      void transport.send(batch);
+      expect(requests.map(({ init }) => init.keepalive)).toEqual([true, false, false, true]);
+    });
+
+    it.each(["pagehide", "hidden"] as const)(
+      "hands the next request to a beacon on %s",
+      async (exit) => {
+        const { requests, leave, beacons } = await timeOutOnce();
+        const sent = transport.send(batch);
+        leave[exit]();
+        expect(beacons).toHaveLength(1);
+        expect(requests[1]!.init.signal!.aborted).toBe(true);
+        await expect(sent).resolves.toBe(true);
+      },
+    );
+  });
+
+  it("only goes without a time limit where there is no AbortController", async () => {
+    vi.useFakeTimers();
+    try {
+      const { requests } = stubPage();
+      vi.stubGlobal("AbortController", undefined);
+      const sent = createBeaconTransport("https://c.test").send(batch);
+      await vi.advanceTimersByTimeAsync(60_000);
+      requests[0]!.answer(200);
+      await expect(sent).resolves.toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names CORS in the debug log after three attempts without a readable answer", async () => {
+    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
+    stubFetch(new TypeError("Failed to fetch"));
+    const quiet = createBeaconTransport("https://c.test");
+    const logging = createBeaconTransport("https://c.test", { debug: true });
+    for (let i = 0; i < 4; i++) await quiet.send(batch);
+    for (let i = 0; i < 2; i++) await logging.send(batch);
+    expect(debug).not.toHaveBeenCalled();
+    for (let i = 0; i < 4; i++) await expect(logging.send(batch)).resolves.toBe(false); // kept
+    expect(debug).toHaveBeenCalledTimes(1);
+    expect(debug.mock.calls[0]!.join(" ")).toContain("CORS");
+
+    stubFetch(503); // readable, so the count starts again
+    await logging.send(batch);
+    stubFetch(new TypeError("Failed to fetch"));
+    for (let i = 0; i < 2; i++) await logging.send(batch);
+    expect(debug).toHaveBeenCalledTimes(1);
+    debug.mockRestore();
   });
 
   describe("when the page goes away while a request is in flight", () => {

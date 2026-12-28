@@ -2,7 +2,7 @@ import type { AnyEvent, CollectRequest } from "@uptimizr/schema";
 
 import { createAggregator, type Aggregator } from "./aggregation/aggregator.js";
 import { partBatchId } from "./batchId.js";
-import { postCollect } from "./collectPost.js";
+import { createCollectPost } from "./collectPost.js";
 import type { EventInput } from "./types.js";
 import { utf8Length } from "./utf8.js";
 import type {
@@ -56,8 +56,8 @@ const MAX_BODY_BYTES = 900_000;
  */
 const PART_ENVELOPE_BYTES = 1000;
 
-/** Resolved collector URL, set by the `init` message before any batch arrives. */
-let collectUrl = "";
+/** Sends one body, set by the `init` message before any batch arrives. */
+let postCollect: ReturnType<typeof createCollectPost> | undefined;
 
 /** Worker-resident aggregator, created on `aggInit`. Buffers events per ingest. */
 let aggregator: Aggregator | undefined;
@@ -70,7 +70,7 @@ scope.addEventListener("message", (event) => {
   }
   switch (message.type) {
     case "init":
-      collectUrl = message.url;
+      postCollect = createCollectPost(message.url, scope.fetch, message.debug);
       return;
     case "batch":
       void dispatch(message.id, message.batch);
@@ -131,17 +131,17 @@ async function dispatch(id: number, batch: CollectRequest): Promise<void> {
     scope.postMessage(progress);
   };
   try {
-    if (collectUrl) {
+    if (postCollect) {
       const body = JSON.stringify(batch);
       const bytes = utf8Length(body);
       if (bytes <= MAX_BODY_BYTES) {
         announce(batch.events.length);
-        if (await postCollect(collectUrl, body, scope.fetch).handled) handled = batch.events.length;
+        if (await postCollect(body).handled) handled = batch.events.length;
       } else {
         for (const events of splitEvents(batch)) {
           const part = JSON.stringify({ ...batch, events, ...partMeta(batch, handled, events) });
           announce(events.length);
-          if (!(await postCollect(collectUrl, part, scope.fetch).handled)) break;
+          if (!(await postCollect(part).handled)) break;
           handled += events.length;
         }
       }

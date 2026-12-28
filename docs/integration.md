@@ -1959,6 +1959,21 @@ capped by `COLLECTOR_BODY_LIMIT` (default `1048576` bytes, `413` above it), and 
 client by `COLLECTOR_INGEST_RATE_LIMIT_MAX` (default `300`) per
 `COLLECTOR_INGEST_RATE_LIMIT_WINDOW_MS` (default `60000`, `429` above it).
 
+#### Ingestion behind a proxy
+
+While the page is open, the SDK waits for the answer to each batch, so whatever stands in front of the
+collector has to answer the browser properly:
+
+- **Every answer to the `POST` needs the CORS headers, errors included**, not only the answer to the
+  `OPTIONS` preflight. The collector sends them itself. A proxy that strips them, or answers with an error page
+  of its own, must add `Access-Control-Allow-Origin`. The browser hides an answer without it from the page, so it
+  looks like a network error: the SDK sends the same batch again and again, it can be stored each time,
+  and later events wait behind it.
+- **Don't ask for a cookie.** A cross-origin `fetch` sends none, unlike `sendBeacon`, so a proxy that checks one
+  refuses every batch sent while the page is open.
+
+With `debug: true`, the SDK logs a hint after three attempts in a row without a readable answer.
+
 ### Query (read)
 
 > Querying this API as a contributor or agent? See the

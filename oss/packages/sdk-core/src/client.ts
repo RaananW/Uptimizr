@@ -231,7 +231,7 @@ export class UptimizrClient {
     this.config = resolveConfig(config);
     this.sessionId = randomId();
     this.queue = new EventQueue(this.config.maxQueueSize);
-    this.transport = config.transport ?? createBeaconTransport(this.config.endpoint);
+    this.transport = config.transport ?? createBeaconTransport(this.config.endpoint, this.config);
     this.customTransport = config.transport;
     this.createWorkerFn = config.createWorker;
     this.processor = this.createProcessor();
@@ -843,6 +843,7 @@ export class UptimizrClient {
       } else {
         const worker: Processor | null = createWorkerProcessor({
           endpoint: this.config.endpoint,
+          debug: this.config.debug,
           unloadTransport: this.transport,
           onFailure: () => {
             this.workerFailed = true;

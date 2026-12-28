@@ -24,11 +24,13 @@ import type { EventInput } from "./types.js";
  *   (ADR 0031 §5) and `beforeSend` (a main-thread closure) are preserved.
  */
 
-/** Sets the collector URL the worker dispatches to. Sent once at construction. */
+/** Sets where and how the worker dispatches. Sent once at construction. */
 export interface WorkerInitMessage {
   type: "init";
   /** Fully-resolved collect endpoint (e.g. `https://host/api/v1/collect`). */
   url: string;
+  /** Log delivery problems to the console, as the client does. */
+  debug?: boolean;
 }
 
 /** A batch to serialize and dispatch off the main thread. */

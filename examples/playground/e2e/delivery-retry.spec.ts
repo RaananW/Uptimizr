@@ -49,6 +49,7 @@ async function startClient(
         offload,
         flushIntervalMs,
         captureLifecycle: false,
+        debug: true,
       });
       (window as unknown as TestWindow).client = client;
       client.start();
@@ -160,10 +161,54 @@ test("a 30-second outage loses no click and no custom event", async ({
   }
 });
 
-for (const exit of ["closing the tab", "leaving the page"] as const) {
+/**
+ * Have `times` attempts reach a collector that never answers, and let the time limit end
+ * each. The page's clock is faked, because the limit is 45 seconds. Every attempt has one
+ * more custom event queued (`hung 0`, …).
+ */
+async function timeOut(page: Page, collector: Collector, times: number): Promise<void> {
+  collector.hang();
+  for (let n = 0; n < times; n++) {
+    const flushed = page.evaluate((n) => {
+      const { client } = window as unknown as TestWindow;
+      client.track(`hung ${n}`);
+      return client.flush();
+    }, n);
+    await expect.poll(() => collector.unanswered(), { intervals: [20] }).toBeGreaterThan(n);
+    await page.clock.fastForward(45_000);
+    await flushed;
+  }
+  collector.recover();
+}
+
+test("requests that never settle do not use up the browser's connections", async ({
+  page,
+  request,
+}) => {
+  await page.clock.install();
+  const collector = await newCollector();
+  const sessionId = await startClient(page, collector);
+  // As many as the connections Chromium opens to one host.
+  await timeOut(page, collector, 6);
+  await page.evaluate(() => void (window as unknown as TestWindow).client.flush());
+  await expect
+    .poll(async () => Object.fromEntries(await storedCounts(request, sessionId)))
+    .toMatchObject({ "hung 0": 1, "hung 5": 1 });
+  // Chromium keeps the connection of an aborted `keepalive` request. Only the first had it.
+  await expect.poll(() => collector.hangingConnections()).toBeLessThanOrEqual(1);
+});
+
+for (const exit of [
+  "closing the tab",
+  "leaving the page",
+  "closing the tab after a time limit",
+] as const) {
   test(`a batch in flight survives ${exit}`, async ({ page, request }) => {
     const collector = await newCollector();
+    const timedOut = exit === "closing the tab after a time limit";
+    if (timedOut) await page.clock.install();
     const sessionId = await startClient(page, collector);
+    if (timedOut) await timeOut(page, collector, 1); // the next request has no `keepalive`
     const inFlight = collector.holdPreflights();
     await page.evaluate(() => {
       const { client } = window as unknown as TestWindow;
@@ -172,33 +217,39 @@ for (const exit of ["closing the tab", "leaving the page"] as const) {
     });
     await inFlight; // the browser has asked for permission; the batch itself is not sent
     expect(collector.batches).toHaveLength(1);
-    if (exit === "closing the tab") await page.close();
-    else await page.goto("about:blank");
+    if (exit === "leaving the page") await page.goto("about:blank");
+    else await page.close();
     collector.releasePreflights();
 
     await expect
       .poll(async () => Object.fromEntries(await storedCounts(request, sessionId)))
-      .toEqual({ session_start: 1, "in flight": 1, session_end: 1 }); // each once
+      .toEqual({
+        session_start: 1,
+        ...(timedOut ? { "hung 0": 1 } : {}),
+        "in flight": 1,
+        session_end: 1,
+      }); // each once
   });
 }
 
 test("a used-up keepalive quota does not delay a batch (#418)", async ({ page }) => {
   const collector = await newCollector();
+  const logged: string[] = [];
+  page.on("console", (message) => logged.push(message.text()));
   await startClient(page, collector);
-  const [refused, took] = await page.evaluate(async (url) => {
+  const refused = await page.evaluate(async (url) => {
     // The page's own traffic counts too, for as long as it is unanswered.
     const post = (body: string) => fetch(`${url}/never`, { method: "POST", keepalive: true, body });
     void post("x".repeat(65_000));
     await new Promise((resolve) => setTimeout(resolve, 200));
     const { client } = window as unknown as TestWindow;
     client.track("batch", { pad: "x".repeat(1000) });
-    const from = performance.now();
     await client.flush();
-    const took = performance.now() - from;
     // The quota really was used up: the same size is refused now.
-    return [await post("x".repeat(1000)).then(String, String), took] as const;
+    return post("x".repeat(1000)).then(String, String);
   }, collector.url);
   expect(refused).toContain("TypeError");
   expect(collector.batches).toHaveLength(2);
-  expect(took).toBeLessThan(500); // the first retry is never sooner than that
+  // It was the first attempt that got through, not a retry after the backoff.
+  expect(logged.filter((text) => text.includes("flush failed"))).toEqual([]);
 });

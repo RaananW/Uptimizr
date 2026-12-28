@@ -1,7 +1,7 @@
 ---
 title: Privacy & configuration
 description: Uptimizr's privacy model and the configuration that controls raw session access, event retention, CORS, and opt-in capture.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 Uptimizr is privacy-first by architecture: the responsible default is the easy default.
@@ -202,7 +202,8 @@ COLLECTOR_CORS_ORIGINS=https://app.example.com,https://www.example.com
 ```
 
 An empty dashboard or rejected ingestion is most often a CORS mismatch or a collector URL pointing
-at the wrong host.
+at the wrong host. If a proxy stands in front of the collector, every answer it gives to an ingestion request
+needs the CORS headers too, errors included. See [Behind a proxy](/docs/api/ingestion/#behind-a-proxy).
 
 ## Tenant isolation
 

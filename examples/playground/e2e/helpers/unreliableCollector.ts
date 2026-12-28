@@ -4,7 +4,7 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 
 import { COLLECTOR_PORT } from "../constants.js";
 
@@ -23,7 +23,9 @@ export interface SeenBatch {
  */
 export async function startUnreliableCollector() {
   const batches: SeenBatch[] = [];
-  let respond: "normally" | "with 503" = "normally";
+  let respond: "normally" | "with 503" | "never" = "normally";
+  let unanswered = 0;
+  const hanging = new Set<Socket>();
   let loseNextAnswer = false;
   let heldPreflights: Array<() => void> | undefined;
   let onHeld = (): void => {};
@@ -36,6 +38,14 @@ export async function startUnreliableCollector() {
   });
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    if (respond === "never") {
+      const { socket } = req;
+      hanging.add(socket);
+      socket.once("close", () => hanging.delete(socket));
+      req.resume();
+      unanswered += 1;
+      return;
+    }
     if (req.method === "OPTIONS") {
       if (heldPreflights) {
         await new Promise<void>((release) => {
@@ -108,6 +118,15 @@ export async function startUnreliableCollector() {
       respond = "with 503";
       await listen(port);
     },
+    /** Accept connections and requests, preflights too, and never answer. */
+    hang() {
+      respond = "never";
+    },
+    /** Requests that got no answer since {@link hang}. */
+    unanswered: () => unanswered,
+    /** Connections still open with an unanswered request on them. */
+    hangingConnections: () => hanging.size,
+    /** Answer new requests normally again. */
     recover() {
       respond = "normally";
     },

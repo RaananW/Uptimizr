@@ -445,10 +445,11 @@ describe("offload: worker body size bound (#417)", () => {
 // worker is gone". One bad snapshot must not do that, nor cost the open window.
 // The worker sends by the same rules as the main thread (ADR 0064).
 describe("offload: worker delivery attempts (#531)", () => {
-  async function boot(responses: Array<number | Error>) {
+  async function boot(responses: Array<number | Error>, debug = false) {
     const real = await bootRealWorker(responses);
     const client = new UptimizrClient({
       ...baseConfig,
+      debug,
       batchSize: 5000,
       offload: "worker",
       createWorker: () => real.worker as unknown as Worker,
@@ -515,6 +516,19 @@ describe("offload: worker delivery attempts (#531)", () => {
     expect(real.fetch.mock.calls[0]![1].signal!.aborted).toBe(true);
     expect(real.posted.map((b) => b.events.length)).toEqual([1, 1, 1]);
     expect(ids()[1]).toBe(ids()[0]);
+    // Without `keepalive` until something is answered: see `createCollectPost`.
+    expect(real.fetch.mock.calls.map(([, init]) => init.keepalive)).toEqual([true, false, true]);
+  });
+
+  it("names CORS in the debug log, if the client has `debug` on", async () => {
+    for (const debug of [false, true]) {
+      const log = vi.spyOn(console, "debug").mockImplementation(() => {});
+      const { client } = await boot([new TypeError("Failed to fetch")], debug);
+      for (let i = 0; i < 3; i++) await client.flush();
+      const hints = log.mock.calls.filter((args) => args.join(" ").includes("CORS"));
+      expect(hints).toHaveLength(debug ? 1 : 0);
+      log.mockRestore();
+    }
   });
 });
 
