@@ -20,6 +20,10 @@ export default async function globalSetup(): Promise<void> {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+    // Opening the assistant reads the project context, which the collector then caches
+    // for 30 s. The project is still empty here, so a spec that starts within that time
+    // would be told so. Keep the read away from the collector: the assistant works without.
+    await page.route(/\/api\/v1\/context(\?|$)/, (route) => route.fulfill({ status: 404 }));
     await page.goto(DASHBOARD_URL, { timeout: 120_000 });
     await page.getByPlaceholder("http://localhost:4318").fill(COLLECTOR_URL);
     await page.getByPlaceholder("utk_…").fill(API_KEY);
