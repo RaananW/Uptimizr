@@ -68,6 +68,17 @@ describe("runAgent", () => {
     expect(JSON.stringify(messages)).toContain("too old");
   });
 
+  it("shows the model numbers when the collector sent strings (#338)", async () => {
+    const { provider } = scriptedProvider([
+      { kind: "tool_calls", toolCalls: [{ id: "c1", name: "top_meshes", arguments: {} }] },
+      { kind: "final", content: "42 leads." },
+    ]);
+    const { client } = fakeClient(() => [{ mesh: "42", count: "12" }]);
+    const { messages } = await runAgent({ provider, client, messages: [user("top mesh?")] });
+    const result = messages.find((message) => message.role === "tool");
+    expect(result?.content).toBe('[{"mesh":"42","count":12}]');
+  });
+
   it("returns immediately when the provider gives a final answer", async () => {
     const { provider, requests } = scriptedProvider([{ kind: "final", content: "42 sessions." }]);
     const { client, calls } = fakeClient();

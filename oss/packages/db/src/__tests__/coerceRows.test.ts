@@ -63,6 +63,11 @@ describe("coerceRows", () => {
     for (const value of Object.values(rows[0]!)) expect(typeof value).toBe("number");
   });
 
+  it("rounds an integer beyond the safe range, as the drivers do", () => {
+    const rows = coerceRows("top_meshes", [{ mesh: "box", count: "9007199254740993" }]);
+    expect(rows).toEqual([{ mesh: "box", count: 9007199254740992 }]);
+  });
+
   it("leaves null and undefined alone — absence is not zero", () => {
     const rows = coerceRows("perf_summary", [
       { samples: 0, avg_fps: null, min_fps: undefined, p50_fps: "30" },

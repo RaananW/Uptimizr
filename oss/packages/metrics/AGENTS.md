@@ -86,6 +86,8 @@ genericDimensions(metric!); // what it can *also* be grouped by, or [] if it can
   `summaryEnvelopeSchema`, `resultEnvelopeSchema` and `structuredEnvelopeSchema` are the one
   definition; `@uptimizr/db/summary` re-exports them under its established names, and the summariser
   that _builds_ an envelope still lives there.
+- **Repair string-encoded numbers with `coerceRows` or `coerceAnswer`, never with `Number()` over a
+  row.** The registry knows a count from a mesh called `"42"`. A current collector needs neither.
 - **Read `caveats` before you conclude anything.** They record small-sample, sampling-rate and
   capture-gating conditions — a metric with no enabled source channel returns an honest empty
   result, not a zero.

@@ -278,9 +278,11 @@ async function executeToolCall(
   }
 
   try {
-    const { path, params } = tool.buildRequest(parsed.data as Record<string, unknown>);
-    const data = await client.get(path, params);
-    tool.checkAnswer?.(parsed.data as Record<string, unknown>, data);
+    const args = parsed.data as Record<string, unknown>;
+    const { path, params } = tool.buildRequest(args);
+    const answer = await client.get(path, params);
+    const data = tool.repairAnswer?.(args, answer) ?? answer;
+    tool.checkAnswer?.(args, data);
     return result(truncateToolResult(JSON.stringify(data), maxToolResultChars));
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
