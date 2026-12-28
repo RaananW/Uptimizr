@@ -36,6 +36,8 @@ import {
 
 const DATABASE = testDatabaseName("parity");
 
+const UNREADABLE_DATABASE = testDatabaseName("unreadable");
+
 const available = await clickhouseReachable();
 
 describe.skipIf(!available)("clickhouse parity (vs golden)", () => {
@@ -161,6 +163,7 @@ describe.skipIf(!available)("clickhouse parity (vs golden)", () => {
       "dsl:genericMeshesByScene",
       "dsl:genericEventCountsByScene",
       "dsl:genericEventCountsByEngine",
+      "dsl:genericEventCountsByOs",
       "dsl:genericMeshSourcesByScene",
       "dsl:genericInteractionsByCameraMode",
       // The one query behind both insight primitives (ADR 0051 §4), one case per
@@ -208,4 +211,47 @@ describe.skipIf(!available)("clickhouse parity (vs golden)", () => {
       expect(errors, errors.join("\n")).toEqual([]);
     });
   }
+});
+
+/**
+ * ClickHouse can't parse a payload that has an integer of 2^64 or more in it, so every
+ * field read from it is NULL. The schema allows such a number, for example in a
+ * `position`. One event like that must not make an endpoint fail, which it does when a
+ * NULL ends up in a column the registry declares non-nullable.
+ */
+describe.skipIf(!available)("clickhouse with unreadable payloads", () => {
+  let ch: ClickhouseClient;
+
+  beforeAll(async () => {
+    ch = await openTestDatabase(UNREADABLE_DATABASE);
+    // An extra field does the same to every event type, and leaves the columns as they are.
+    await insertEvents(
+      ch,
+      PARITY_EVENTS.map((event) => ({ ...event, tooLarge: 1e20 })),
+    );
+  });
+
+  afterAll(() => discardTestDatabase(ch, UNREADABLE_DATABASE));
+
+  it("has payloads that can't be read", async () => {
+    const rows = await ch.query<{ readable: number }>(
+      "SELECT countIf(isValidJSON(payload)) AS readable FROM events",
+    );
+    expect(rows.map((row) => Number(row.readable))).toEqual([0]);
+  });
+
+  for (const parityCase of PARITY_CASES) {
+    it(`fits the row schema: ${parityCase.name}`, async () => {
+      const spec = parityCase.build(clickhouseDialect);
+      const rows = await runClickhouseQuery<Record<string, unknown>>(ch, spec);
+      const errors = diffRowSchema(parityCase, spec, rows);
+      expect(errors, errors.join("\n")).toEqual([]);
+    });
+  }
+
+  it("still counts a graphics diagnostic", async () => {
+    const parityCase = PARITY_CASES.find((c) => c.name === "graphicsDiagnosticCounts")!;
+    const rows = await runClickhouseQuery(ch, parityCase.build(clickhouseDialect));
+    expect(rows).toEqual([{ severity: "", category: "", backend: "", incidents: 1 }]);
+  });
 });

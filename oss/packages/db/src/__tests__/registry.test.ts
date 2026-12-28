@@ -283,6 +283,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   "dsl:genericMeshesByScene": "top_meshes",
   "dsl:genericEventCountsByScene": "event_counts",
   "dsl:genericEventCountsByEngine": "event_counts",
+  "dsl:genericEventCountsByOs": "event_counts",
   "dsl:genericMeshSourcesByScene": "mesh_sources",
   "dsl:genericInteractionsByCameraMode": "interaction_sources",
   // The shared insight bucket series — an input, not a metric's output row.
@@ -309,6 +310,7 @@ const GENERIC_CASE_DIMENSIONS: Readonly<Record<string, readonly DimensionId[]>> 
   "dsl:genericMeshesByScene": ["scene"],
   "dsl:genericEventCountsByScene": ["event_type", "scene"],
   "dsl:genericEventCountsByEngine": ["device.engine"],
+  "dsl:genericEventCountsByOs": ["device.os"],
   "dsl:genericMeshSourcesByScene": ["scene", "source"],
   "dsl:genericInteractionsByCameraMode": ["cameraMode"],
 };
@@ -384,14 +386,18 @@ describe("metric registry — row schemas against real DuckDB output", () => {
     for (const [name, dimensions] of Object.entries(GENERIC_CASE_DIMENSIONS)) {
       const metric = getMetric(PARITY_CASE_METRIC[name] as MetricId)!;
       const measures = (metric.genericGroupBy?.measures ?? []).map((measure) => measure.column);
-      const keys = genericResultColumns(metric, dimensions).filter(
-        (column) => !measures.includes(column),
+      const keysOf = (ids: readonly DimensionId[]) =>
+        genericResultColumns(metric, ids).filter((column) => !measures.includes(column));
+      // A session attribute is null for a session that doesn't report it.
+      const nullable = keysOf(
+        dimensions.filter((id) => id === "cameraMode" || id.startsWith("device.")),
       );
       for (const row of genericRows.get(name) ?? []) {
         for (const column of measures) {
           expect(typeof row[column], `${name}.${column}`).toBe("number");
         }
-        for (const column of keys) {
+        for (const column of keysOf(dimensions)) {
+          if (row[column] === null && nullable.includes(column)) continue;
           expect(typeof row[column], `${name}.${column}`).toBe("string");
         }
       }

@@ -1776,6 +1776,28 @@ const GENERIC_PARITY_CASES: readonly ParityCase[] = [
     ],
   },
   {
+    // Sessions x1 and a1 report no OS. They form a group of their own, under NULL
+    // and not under an empty name. d1 has 41 events, d2 10, x1 11 and a1 6.
+    name: "dsl:genericEventCountsByOs",
+    build: (d) =>
+      compileQuery(
+        CHANNELS,
+        queryV1Schema.parse({
+          v: 1,
+          metric: "event_counts",
+          dimensions: ["device.os"],
+          range: PARITY_RANGE,
+        }),
+        d,
+      ),
+    sortKeys: ["os"],
+    golden: [
+      { os: "macOS", count: 41 },
+      { os: "Android", count: 10 },
+      { os: null, count: 17 },
+    ],
+  },
+  {
     // A metric with an `event_type` scope *and* a `mesh != ''` scope, regrouped:
     // the scope predicates must survive the regrouping or the counts inflate.
     name: "dsl:genericMeshSourcesByScene",

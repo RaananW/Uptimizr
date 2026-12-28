@@ -1489,8 +1489,9 @@ export function buildStabilityCounts(
  *
  * The diagnostic fields ride in the `payload` JSON (they are not promoted
  * columns, per ADR 0004 — nothing is promoted unless an aggregation needs it),
- * so `severity` / `category` / `backend` are read with `jsonText` and `backend`
- * `coalesce`s to `''` ("unknown") when the connector omitted it.
+ * so `severity` / `category` / `backend` are read with `jsonText` and
+ * `coalesce` to `''` ("unknown"). A connector may omit `backend`; the other two are
+ * only missing when ClickHouse can't parse the payload.
  *
  * **Rollup-or-marker (ADR 0021 decision 4).** Each event carries *either* one
  * discrete incident (no `count`) *or* a per-session rollup (`count = N`). The
@@ -1515,8 +1516,8 @@ export function buildGraphicsDiagnosticCounts(
   return {
     query: `
       SELECT
-        ${severity} AS severity,
-        ${category} AS category,
+        coalesce(${severity}, '') AS severity,
+        coalesce(${category}, '') AS category,
         coalesce(${backend}, '') AS backend,
         sum(coalesce(${count}, 1)) AS incidents
       FROM events
@@ -3213,7 +3214,8 @@ export function buildArPlacementAttempts(
  *
  * `surface` and `scale` ride in the JSON `payload` (no promoted columns, ADR
  * 0048); `surface` is `coalesce`d to `'unknown'` so unclassified settles still
- * group.
+ * group. An average of 0, which no real `scale` gives, means that ClickHouse could
+ * parse none of the group's payloads.
  */
 export function buildArPlacementSurfaces(
   projectId: string,
@@ -3232,7 +3234,7 @@ export function buildArPlacementSurfaces(
       SELECT
         coalesce(${surface}, 'unknown') AS surface,
         count(*) AS placements,
-        avg(${scale}) AS avg_scale
+        coalesce(avg(${scale}), 0) AS avg_scale
       FROM events
       WHERE project_id = ${pid} AND event_type = 'ar_placement'${range}${scene}${session}
       GROUP BY surface

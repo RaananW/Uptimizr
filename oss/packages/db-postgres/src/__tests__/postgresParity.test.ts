@@ -182,6 +182,7 @@ describe.skipIf(!available)("postgres parity (vs golden, vs duckdb)", () => {
       "dsl:genericMeshesByScene",
       "dsl:genericEventCountsByScene",
       "dsl:genericEventCountsByEngine",
+      "dsl:genericEventCountsByOs",
       "dsl:genericMeshSourcesByScene",
       "dsl:genericInteractionsByCameraMode",
       // The one query behind both insight primitives (ADR 0051 §4), one case per
