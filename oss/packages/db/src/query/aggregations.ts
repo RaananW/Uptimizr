@@ -3450,6 +3450,106 @@ function leaderboardPredicate(bag: ParamBag, step: FunnelStepInput, prefix: stri
 }
 
 /**
+ * The two sides of the test of each named variant against the others (#365).
+ *
+ * Each session belongs to the variant it **started with**: the first *named* one it
+ * saw. That is settled before the session can convert on a variant, so nothing that
+ * happens later moves it. Being a viewer is not settled then. Someone who buys early
+ * never sees the other variants, so comparing viewers with non-viewers makes every
+ * variant look bad once buyers leave.
+ *
+ * The caller has to name the variants, because the data doesn't show which custom
+ * events are variants. A receipt sent along with each purchase would otherwise start
+ * sessions too, with a conversion rate of 100%.
+ *
+ * Two kinds of session are on neither side:
+ *
+ * - one that converted **before** its first named variant. No variant led to that
+ *   conversion. In the same millisecond it counts as after: someone who buys what
+ *   they are shown at once sends both events together.
+ * - one that saw two named variants first in the same millisecond. It has no first
+ *   one, and any tie-break would favour a name.
+ *
+ * The starts are read from `events` and not from the ranked rows, so a named variant
+ * that `variant.name` or `limit` keeps out of the result still counts in the others'
+ * rest.
+ *
+ * Written for SQL Server, which runs a CTE again for every reference and plans a
+ * project it has no statistics for as if it had one row. So each step is read once,
+ * nothing is joined, and the steps carry a variant's position in `names`: a sort over
+ * the `nvarchar(max)` name asks for more memory than a small server has.
+ */
+function variantTest(
+  bag: ParamBag,
+  variant: FunnelStepInput,
+  names: readonly string[],
+  scope: string,
+): { ctes: string[]; columns: string; join: string } {
+  const params = names.map((name, i) => bag.add(`testVariant${i}`, "string", name));
+  const named = params.join(", ");
+  const position = (column: string): string =>
+    `CASE ${column} ${params.map((param, i) => `WHEN ${param} THEN ${i}`).join(" ")} END`;
+  const shown = leaderboardPredicate(bag, { ...variant, name: undefined }, "t");
+  const forNamed = (expression: string): string =>
+    `CASE WHEN vc.variant IN (${named}) THEN ${expression} ELSE NULL END`;
+
+  return {
+    ctes: [
+      // Each named variant shown (its position) and each conversion (no position). Two
+      // branches and not one `OR`, which makes DuckDB compare every row to every name.
+      `marks AS (
+        SELECT session_id, ts, ${position("name")} AS variant
+        FROM events
+        WHERE ${scope} AND ${shown} AND name IN (${named})
+        UNION ALL
+        SELECT session_id, ts, NULL AS variant
+        FROM conversions
+      )`,
+      // The first time each session saw each of them, and one row for its conversions.
+      `session_marks AS (
+        SELECT session_id, variant, min(ts) AS t0
+        FROM marks
+        GROUP BY session_id, variant
+      )`,
+      // Beside each: when the session started, when it first converted, and how many
+      // variants it saw at that same time.
+      `session_starts AS (
+        SELECT variant, t0,
+               min(CASE WHEN variant IS NOT NULL THEN t0 END) OVER (PARTITION BY session_id) AS start_ts,
+               min(CASE WHEN variant IS NULL THEN t0 END) OVER (PARTITION BY session_id) AS first_conversion,
+               count(variant) OVER (PARTITION BY session_id, t0) AS tied
+        FROM session_marks
+      )`,
+      // A variant that no session started with keeps its row, with 0. A conversion that
+      // isn't before the start is after it.
+      `variant_starts AS (
+        SELECT variant,
+               sum(CASE WHEN t0 = start_ts AND tied = 1
+                         AND (first_conversion IS NULL OR first_conversion >= start_ts)
+                        THEN 1 ELSE 0 END) AS started,
+               sum(CASE WHEN t0 = start_ts AND tied = 1 AND first_conversion >= start_ts
+                        THEN 1 ELSE 0 END) AS converted
+        FROM session_starts
+        WHERE variant IS NOT NULL
+        GROUP BY variant
+      )`,
+      `variant_test AS (
+        SELECT variant, started, converted,
+               sum(started) OVER () AS all_started,
+               sum(converted) OVER () AS all_converted
+        FROM variant_starts
+      )`,
+    ],
+    // A named variant in the result was shown, so it always has a row to join.
+    columns: `${forNamed("vt.started")} AS started_sessions,
+        ${forNamed("vt.converted")} AS started_conversions,
+        ${forNamed("vt.all_started - vt.started")} AS rest_sessions,
+        ${forNamed("vt.all_converted - vt.converted")} AS rest_conversions`,
+    join: `LEFT JOIN variant_test vt ON vt.variant = ${position("vc.variant")}`,
+  };
+}
+
+/**
  * Variant → conversion leaderboard for product configurators (#150).
  *
  * A **variant** is an event matching the `variant` predicate (default: every
@@ -3467,7 +3567,13 @@ function leaderboardPredicate(bag: ParamBag, step: FunnelStepInput, prefix: stri
  * - **avg_dwell_ms** — the mean gap from each view to the next *boundary* in the
  *   same session: a later view of a **different** variant (a switch) or a later
  *   conversion event. A re-view of the *same* variant is not a boundary. Views
- *   with no later boundary are excluded from the average.
+ *   with no later boundary are excluded from the average;
+ * - **started_sessions / started_conversions** and **rest_sessions /
+ *   rest_conversions** — for a variant named in `testVariants`, the sessions that
+ *   started with it and those that started with another named one, and how many of
+ *   each converted ({@link variantTest}). {@link foldVariantLeaderboard} tests one
+ *   pair against the other. `null` for every other row, and without `testVariants`
+ *   or `conversion`, when the query does none of that work.
  *
  * Implementation — a CTE chain using only `JOIN` / `min` / `avg` / `count` /
  * `UNION ALL` (no window or ASOF functions). Every join keys on `session_id`
@@ -3583,6 +3689,26 @@ export function buildVariantLeaderboard(
         GROUP BY variant
       )`);
 
+  // The test of the named variants. All of it is skipped when there is none.
+  const names = opts.testVariants ?? [];
+  const test =
+    hasConversion && names.length > 0
+      ? variantTest(
+          bag,
+          opts.variant ?? { type: "custom" },
+          names,
+          `project_id = ${pid}${range}${scene}${cameraMode}`,
+        )
+      : null;
+  if (test != null) ctes.push(...test.ctes);
+
+  const testColumns =
+    test?.columns ??
+    `NULL AS started_sessions,
+        NULL AS started_conversions,
+        NULL AS rest_sessions,
+        NULL AS rest_conversions`;
+  const testJoin = test != null ? `\n      ${test.join}` : "";
   const conversionsSelect = hasConversion ? `coalesce(cv.conversions, 0)` : `0`;
   const convJoin = hasConversion ? `\n      LEFT JOIN converted cv ON cv.variant = vc.variant` : "";
 
@@ -3594,9 +3720,10 @@ export function buildVariantLeaderboard(
         vc.views AS views,
         vc.sessions AS sessions,
         ${conversionsSelect} AS conversions,
-        coalesce(dw.avg_dwell_ms, 0) AS avg_dwell_ms
+        coalesce(dw.avg_dwell_ms, 0) AS avg_dwell_ms,
+        ${testColumns}
       FROM view_counts vc
-      LEFT JOIN dwell dw ON dw.variant = vc.variant${convJoin}
+      LEFT JOIN dwell dw ON dw.variant = vc.variant${convJoin}${testJoin}
       ORDER BY vc.views DESC, vc.variant ASC
       LIMIT ${limit}
     `,

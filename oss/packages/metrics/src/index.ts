@@ -61,6 +61,7 @@ export {
   requiredFilters,
   rowCap,
   segmentableDimensions,
+  testVariantsIssue,
   validateQuery,
 } from "./query.js";
 export type {
@@ -69,6 +70,7 @@ export type {
   QueryTier,
   QueryValidation,
   RowCapRequest,
+  TestVariantsRequest,
 } from "./query.js";
 
 // --- Declarative panel specs (ADR 0051 §7 / sketch §G.3) -------------------

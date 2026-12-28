@@ -173,7 +173,7 @@ flowchart TD
   Asst["<b>in-browser assistant</b><br/>user's own provider + API key"]
   Fmt["result envelopes<br/>full | table | <b>summary</b>"]
   Keys["scoped API keys<br/>query · query:raw · annotate · ingest<br/>per-key rate limits · agent_audit log"]
-  Eval["<b>@uptimizr/agent-eval</b> (private)<br/>84 questions × real collector × fixtures<br/>tool choice · arguments · accuracy vs a baseline"]
+  Eval["<b>@uptimizr/agent-eval</b> (private)<br/>85 questions × real collector × fixtures<br/>tool choice · arguments · accuracy vs a baseline"]
 
   Reg --> Tools
   Reg --> OpenApi
@@ -237,7 +237,7 @@ flowchart TD
   `@uptimizr/agent-core` and back the MCP prompts, `uptimizr agent report --skill` and the
   assistant's starter prompts (ADR 0051 §7).
 - **The catalog is measured.** `@uptimizr/agent-eval` (private to the repository — an instrument,
-  not a shipped package) asks 84 real analytics questions of an agent through the _real_ collector
+  not a shipped package) asks 85 real analytics questions of an agent through the _real_ collector
   over deterministic fixtures, scoring tool selection, argument correctness and answer accuracy
   against a committed baseline. That is what keeps the registry's descriptions honest: a description
   that makes a model choose badly fails CI rather than quietly producing a wrong answer.

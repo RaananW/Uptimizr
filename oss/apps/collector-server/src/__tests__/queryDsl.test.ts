@@ -21,7 +21,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { PARITY_EVENTS, PARITY_PROJECT_ID, PARITY_RANGE } from "@uptimizr/db";
-import { allMetrics, requiredFilters } from "@uptimizr/metrics";
+import { allMetrics, getMetric, requiredFilters } from "@uptimizr/metrics";
 import type { ApiKeyCapability } from "@uptimizr/db";
 import { buildApp } from "../app.js";
 import { createDuckdbStore } from "../duckdbStore.js";
@@ -170,6 +170,72 @@ describe("POST /api/v1/query", () => {
     expect((all.json() as unknown[]).length).toBeGreaterThanOrEqual(
       (filtered.json() as unknown[]).length,
     );
+  });
+
+  it("judges variant rows like the canned endpoint, counts included (#365)", async () => {
+    // `runMetric` runs the builder without the route, so the fold has to happen
+    // behind it or the DSL would answer with the counts and no `p`.
+    const conversion = { type: "custom", name: "level_complete" };
+    const testVariants = ["add_to_cart", "never_sent"];
+    const res = await post(
+      query("variant_leaderboard", { format: "full", filters: { conversion, testVariants } }),
+    );
+    expect(res.statusCode).toBe(200);
+    const canned = await app.inject({
+      method: "GET",
+      url:
+        `/api/v1/variant-leaderboard?since=${PARITY_RANGE.since}&until=${PARITY_RANGE.until}` +
+        `&conversion=${encodeURIComponent(JSON.stringify(conversion))}` +
+        `&testVariants=${encodeURIComponent(JSON.stringify(testVariants))}`,
+      headers: { "x-api-key": QUERY_KEY },
+    });
+    expect(canned.statusCode).toBe(200);
+    expect(res.json()).toEqual(canned.json());
+    // Agent tools accept rows without the test's columns, for older collectors. This
+    // one has to send them, so the registry row must refuse a row without them.
+    const { row } = getMetric("variant_leaderboard")!;
+    for (const served of canned.json() as Record<string, unknown>[]) {
+      expect(row.safeParse(served).success).toBe(true);
+      for (const column of ["started_sessions", "rest_conversions", "p", "ci95"]) {
+        expect(row.safeParse({ ...served, [column]: undefined }).success, column).toBe(false);
+      }
+    }
+    expect(sorted(res.json())[0]).toEqual({
+      variant: "add_to_cart",
+      views: 3,
+      sessions: 2,
+      conversions: 1,
+      avg_dwell_ms: 3000,
+      started_sessions: 2,
+      started_conversions: 1,
+      rest_sessions: 0,
+      rest_conversions: 0,
+      p: null,
+      ci95: [null, null],
+    });
+  });
+
+  it.each([
+    ["one name", { testVariants: ["red"] }],
+    ["the same name twice", { testVariants: ["red", "red"] }],
+    ["the conversion itself", { testVariants: ["red", "purchase"] }],
+    ["no conversion", { testVariants: ["red", "blue"], conversion: undefined }],
+  ])("refuses testVariants with %s (#365)", async (_, filters) => {
+    const conversion = { type: "custom", name: "purchase" };
+    const res = await post(query("variant_leaderboard", { filters: { conversion, ...filters } }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("testVariants");
+  });
+
+  it.each([
+    ["summary", { format: "summary" }],
+    ["compare", { compare: { range: PARITY_RANGE } }],
+  ])("refuses testVariants with %s, which would drop the test (#365)", async (_, extra) => {
+    const conversion = { type: "custom", name: "purchase" };
+    const filters = { conversion, testVariants: ["red", "blue"] };
+    const res = await post(query("variant_leaderboard", { filters, ...extra }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("leaves out the test");
   });
 
   it("honours the row cap", async () => {

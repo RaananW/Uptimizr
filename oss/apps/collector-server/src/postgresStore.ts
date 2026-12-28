@@ -66,6 +66,8 @@ import {
   buildTopMeshesTrend,
   buildTopInputActions,
   foldCustomEventVocabulary,
+  foldMetricRows,
+  foldVariantLeaderboard,
   buildWorldHeatmap,
   buildWorldHeatmapStats,
   buildGazeHeatmap,
@@ -94,7 +96,7 @@ import {
   type FunnelStepResultRow,
   type SceneRetentionRow,
   type LoadBounceBandRow,
-  type VariantLeaderboardRow,
+  type VariantLeaderboardCountsRow,
   type HeatmapBinRow,
   type MeshCountRow,
   type MeshDwellRow,
@@ -220,8 +222,14 @@ export async function createPostgresStore(): Promise<CollectorStore> {
     // aggregation builder and run through the same Postgres path — and therefore
     // the same parity coverage and the same numeric coercion — as the canned
     // aggregates below.
-    runMetric: (projectId, metric, options) =>
-      runPostgresQuery<Record<string, unknown>>(pgc, compileMetric(metric, projectId, options, d)),
+    runMetric: async (projectId, metric, options) =>
+      foldMetricRows(
+        metric,
+        await runPostgresQuery<Record<string, unknown>>(
+          pgc,
+          compileMetric(metric, projectId, options, d),
+        ),
+      ),
     describeMetric: (projectId, metric, options) => ({
       dialect: d.name,
       spec: compileMetric(metric, projectId, options, d),
@@ -409,8 +417,13 @@ export async function createPostgresStore(): Promise<CollectorStore> {
       runPostgresQuery<SceneRetentionRow>(pgc, buildSceneRetention(projectId, opts, d)),
     loadBounceFunnel: (projectId, opts = {}) =>
       runPostgresQuery<LoadBounceBandRow>(pgc, buildLoadBounceFunnel(projectId, opts, d)),
-    variantLeaderboard: (projectId, opts) =>
-      runPostgresQuery<VariantLeaderboardRow>(pgc, buildVariantLeaderboard(projectId, opts, d)),
+    variantLeaderboard: async (projectId, opts) =>
+      foldVariantLeaderboard(
+        await runPostgresQuery<VariantLeaderboardCountsRow>(
+          pgc,
+          buildVariantLeaderboard(projectId, opts, d),
+        ),
+      ),
     getSessionEvents: (projectId, sessionId) => pgGetSessionEvents(pgc, projectId, sessionId),
     streamSessionEvents: (projectId, sessionId) => pgStreamSessionEvents(pgc, projectId, sessionId),
     getSessionMeta: (projectId, sessionId) => pgGetSessionMeta(pgc, projectId, sessionId),

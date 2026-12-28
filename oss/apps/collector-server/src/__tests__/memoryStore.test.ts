@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
+import { createDuckdbStore } from "../duckdbStore.js";
 import { createMemoryStore } from "../memoryStore.js";
 
 function evt(partial: Partial<AnyEvent> & { type: string }): AnyEvent {
@@ -161,5 +162,70 @@ describe("memory store", () => {
     expect(byVariant.blue).toMatchObject({ views: 2, sessions: 2, conversions: 1 });
     expect(byVariant.blue.avg_dwell_ms).toBeCloseTo(3000, 3);
     expect(byVariant.green).toMatchObject({ views: 1, conversions: 0, avg_dwell_ms: 0 });
+    // A handful of sessions says nothing about either variant (#365).
+    expect(byVariant.red).toMatchObject({ p: null, ci95: [null, null] });
+  });
+
+  it("variantLeaderboard: tests a variant against the rest, like the SQL stores (#365)", async () => {
+    const store = createMemoryStore({ projectId: "p1", apiKey: "k1" });
+    const c = (sessionId: string, name: string, ts: number) =>
+      evt({ type: "custom", sessionId, ts, name } as Partial<AnyEvent> & { type: string });
+    const cohort = (name: string, sessions: number, conversions: number): AnyEvent[] =>
+      Array.from({ length: sessions }, (_, i) => [
+        c(`${name}-${i}`, name, 0),
+        ...(i < conversions ? [c(`${name}-${i}`, "add_to_cart", 1000)] : []),
+      ]).flat();
+    await store.insertEvents([
+      ...cohort("red", 100, 40),
+      ...cohort("blue", 80, 16),
+      ...cohort("green", 60, 12),
+    ]);
+    // `limit` cuts the rows, not the rest: these are the numbers
+    // `variantLeaderboard.test.ts` in `@uptimizr/db` gets from DuckDB.
+    const rows = await store.variantLeaderboard("p1", {
+      conversion: { type: "custom", name: "add_to_cart" },
+      testVariants: ["red", "blue", "green"],
+      limit: 2,
+    });
+    expect(rows.map((r) => [r.variant, r.p])).toEqual([
+      ["red", 0.000699],
+      ["blue", expect.any(Number)],
+    ]);
+  });
+
+  it("variantLeaderboard: judges overlapping sessions exactly like DuckDB (#365)", async () => {
+    const names = ["red", "blue", "green", "add_to_cart"];
+    // Deterministic journeys of one to four steps, repeats and conversions included.
+    // Every seventh happens within one millisecond.
+    const events = Array.from({ length: 400 }, (_, i) =>
+      Array.from({ length: 1 + (i % 4) }, (_, step) =>
+        evt({
+          type: "custom",
+          sessionId: `s${i}`,
+          ts: 1_000 + (i % 7 === 0 ? 0 : step * 1_000),
+          name: names[(i * 7 + step * (1 + (i % 5)) + Math.floor(i / 11)) % names.length],
+        } as Partial<AnyEvent> & { type: string }),
+      ),
+    ).flat();
+    const memory = createMemoryStore({ projectId: "p1", apiKey: "k1" });
+    const duckdb = await createDuckdbStore(":memory:");
+    await memory.insertEvents(events);
+    await duckdb.insertEvents(events);
+    const conversion = { type: "custom", name: "add_to_cart" };
+    // `green` is not named, so it plays the part of any other custom event.
+    const testVariants = ["red", "blue"];
+    for (const opts of [
+      { conversion, testVariants },
+      { conversion, testVariants, variant: { type: "custom", name: "red" } },
+      { conversion, testVariants, limit: 2 },
+      { conversion },
+      { testVariants },
+    ]) {
+      const rows = await memory.variantLeaderboard("p1", opts);
+      expect(rows).toEqual(await duckdb.variantLeaderboard("p1", opts));
+      const tested = rows.filter((row) => row.p != null).map((row) => row.variant);
+      if (opts.conversion && opts.testVariants) expect(tested.length).toBeGreaterThan(0);
+      else expect(tested).toEqual([]);
+    }
   });
 });

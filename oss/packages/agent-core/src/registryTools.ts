@@ -43,6 +43,7 @@ import {
   structuredEnvelopeSchema,
   type FilterId,
   type MetricDefinition,
+  type MetricId,
 } from "@uptimizr/metrics";
 import type { QueryParams } from "./client.js";
 import type { ReadTool, ReadToolRequest } from "./tools.js";
@@ -258,6 +259,16 @@ const FILTER_FIELDS: Readonly<Record<Exclude<FilterId, "limit">, z.ZodType>> = {
     .max(2048)
     .optional()
     .describe("JSON funnel-step predicate for the success event. Omit to report views only."),
+  testVariants: z
+    .string()
+    .min(1)
+    .max(8192)
+    .optional()
+    .describe(
+      "JSON array naming the 2 to 50 variants to test against each other, e.g. " +
+        '`["red","blue"]`. Needs `conversion`, and `format` `table` or `full`. Only name events ' +
+        "that are sent when a variant is shown. Omit to test nothing.",
+    ),
   // --- session narrative (ADR 0051 §7) ---
   //
   // Bounds mirror `NARRATIVE_LIMITS` in `@uptimizr/metrics`, which is also what
@@ -497,6 +508,60 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
 }
 
 /**
+ * Columns a metric gained after its first release. A collector older than this
+ * package doesn't send them, and a client that validates strictly would refuse
+ * every row (`-32602` from the MCP SDK). Add a column here when you add it to a
+ * released metric; the collector's own contract still demands it.
+ */
+const COLUMNS_ADDED_LATER: Readonly<Partial<Record<MetricId, readonly string[]>>> = {
+  variant_leaderboard: [
+    "started_sessions",
+    "started_conversions",
+    "rest_sessions",
+    "rest_conversions",
+    "p",
+    "ci95",
+  ],
+};
+
+/**
+ * Filters a metric gained after its first release, with a column that is in every
+ * row once the collector knows the filter. An older collector drops a parameter it
+ * doesn't know and answers as if nobody had asked.
+ */
+const FILTERS_ADDED_LATER: Readonly<
+  Partial<Record<MetricId, Readonly<Partial<Record<FilterId, string>>>>>
+> = {
+  variant_leaderboard: { testVariants: "p" },
+};
+
+/**
+ * Throw when the answer shows that a filter in `args` was not applied, so that a
+ * missing result can't be read as "no difference".
+ */
+function checkFiltersApplied(
+  metric: MetricDefinition,
+  args: Record<string, unknown>,
+  data: unknown,
+): void {
+  for (const [filter, column] of Object.entries(FILTERS_ADDED_LATER[metric.id] ?? {})) {
+    if (args[filter] == null) continue;
+    const rows = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
+    if (!Array.isArray(rows)) {
+      throw new Error(
+        `the summary leaves out what \`${filter}\` asks for. Ask again with \`format\` \`table\` or \`full\`.`,
+      );
+    }
+    if (rows.some((row) => !(column in (row as object)))) {
+      throw new Error(
+        `this collector is too old for \`${filter}\` and ignored it, so there is no result: that is not ` +
+          `"no difference". Update the collector, or ask again without \`${filter}\`.`,
+      );
+    }
+  }
+}
+
+/**
  * The row schema a tool advertises, built from the registry's `row`.
  *
  * Two deliberate relaxations, both driven by what the collector really returns:
@@ -512,6 +577,9 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
  *   of the aggregation (the `*_stats` endpoints echo the resolved `cellSize`),
  *   and dropping it silently would be worse than passing it through.
  *
+ * A third one covers version skew: a column in {@link COLUMNS_ADDED_LATER} may be
+ * missing altogether.
+ *
  * The schema still *coerces*: `@uptimizr/db` declares numeric columns with
  * `z.coerce.number()` because ClickHouse renders 64-bit integers as strings over
  * HTTP, so parsing a result with this schema normalises those strings to JSON
@@ -522,7 +590,10 @@ function filterField(metric: MetricDefinition, filter: FilterId): z.ZodType {
 function outputRowSchema(metric: MetricDefinition): z.ZodType {
   const shape: Record<string, z.ZodType> = {};
   for (const [column, field] of Object.entries(metric.row.shape)) {
-    shape[column] = (field as z.ZodType).nullable();
+    const nullable = (field as z.ZodType).nullable();
+    shape[column] = COLUMNS_ADDED_LATER[metric.id]?.includes(column)
+      ? nullable.optional()
+      : nullable;
   }
   return z.looseObject(shape);
 }
@@ -642,6 +713,10 @@ export function metricToTool(metric: MetricDefinition): ReadTool | undefined {
       if (acceptsFormat && params.format == null) params.format = DEFAULT_TOOL_FORMAT;
       return { path, params };
     },
+    ...(FILTERS_ADDED_LATER[metric.id] && {
+      checkAnswer: (args: Record<string, unknown>, data: unknown) =>
+        checkFiltersApplied(metric, args, data),
+    }),
   };
 }
 

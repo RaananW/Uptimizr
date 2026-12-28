@@ -108,6 +108,8 @@ describe("duckdb parity (vs golden)", () => {
       "interactionsBySource",
       "funnel",
       "loadBounceFunnel",
+      "variantLeaderboard",
+      "variantLeaderboardRest",
       // Compiled through the query DSL rather than called directly (ADR 0051 §3).
       "dsl:topMeshes",
       "dsl:meshSourcesFiltered",

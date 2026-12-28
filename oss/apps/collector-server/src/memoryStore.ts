@@ -6,6 +6,7 @@ import {
   clampMetadataLimit,
   evaluateBucketMeasure,
   foldCustomEventVocabulary,
+  foldVariantLeaderboard,
   toEventRow,
   MAX_ENABLED_SUBSCRIPTIONS,
   MAX_SUBSCRIPTIONS_PER_PROJECT,
@@ -571,7 +572,51 @@ export function createMemoryStore({
         avg_dwell_ms: a.dwellSamples > 0 ? a.dwellSum / a.dwellSamples : 0,
       }));
       rows.sort((x, y) => y.views - x.views || (x.variant < y.variant ? -1 : 1));
-      return rows.slice(0, opts.limit ?? defaultLimit("variant_leaderboard"));
+
+      // The two sides of the test, by the rules `variantTest` in `@uptimizr/db`
+      // documents: a session belongs to the first named variant it saw, or to none if
+      // it saw two at once or had converted before.
+      const named = new Set(conversionStep != null ? opts.testVariants : []);
+      const startsBySession = new Map<string, { ts: number; variants: Set<string> }>();
+      const started = new Map<string, { sessions: number; conversions: number }>();
+      const total = { sessions: 0, conversions: 0 };
+      for (const e of forProject()) {
+        const variant = nameOf(e);
+        // Whatever `variant.name` asks for: it picks the rows, not who is compared.
+        if (!named.has(variant) || !scoped(e)) continue;
+        if (!matches(e, { ...variantStep, name: undefined })) continue;
+        const start = startsBySession.get(e.sessionId);
+        if (start == null || e.ts < start.ts) {
+          startsBySession.set(e.sessionId, { ts: e.ts, variants: new Set([variant]) });
+        } else if (e.ts === start.ts) {
+          start.variants.add(variant);
+        }
+      }
+      for (const [session, start] of startsBySession) {
+        const conversions = convBySession.get(session) ?? [];
+        if (start.variants.size > 1 || conversions.some((ts) => ts < start.ts)) continue;
+        for (const variant of start.variants) {
+          const own = started.get(variant) ?? { sessions: 0, conversions: 0 };
+          started.set(variant, own);
+          for (const side of [own, total]) {
+            side.sessions += 1;
+            if (conversions.length > 0) side.conversions += 1;
+          }
+        }
+      }
+      return foldVariantLeaderboard(
+        rows.slice(0, opts.limit ?? defaultLimit("variant_leaderboard")).map((row) => {
+          const own = started.get(row.variant) ?? { sessions: 0, conversions: 0 };
+          const tested = named.has(row.variant);
+          return {
+            ...row,
+            started_sessions: tested ? own.sessions : null,
+            started_conversions: tested ? own.conversions : null,
+            rest_sessions: tested ? total.sessions - own.sessions : null,
+            rest_conversions: tested ? total.conversions - own.conversions : null,
+          };
+        }),
+      );
     },
     getSessionEvents: async (_projectId, sessionId) => forSession(sessionId),
     streamSessionEvents: async function* (_projectId, sessionId) {

@@ -266,6 +266,7 @@ export type FilterId =
   | "bands"
   | "variant"
   | "conversion"
+  | "testVariants"
   // --- session narrative (ADR 0051 §7, design sketch §G.2) ---
   //
   // Two parameters that shape a *compaction* rather than an aggregation: they
@@ -530,6 +531,13 @@ export const FILTER_TARGETS: Readonly<Record<FilterId, FilterTarget>> = {
     option: "VariantLeaderboardOptions",
     field: "conversion",
     description: "JSON funnel-step predicate for the success event. Omit to report views only.",
+  },
+  testVariants: {
+    option: "VariantLeaderboardOptions",
+    field: "testVariants",
+    description:
+      "JSON array with the names of 2 to 50 variants to test against each other. Needs `conversion`. " +
+      "Omit to test nothing.",
   },
   minDwellMs: {
     option: "SessionNarrativeOptions",
@@ -4637,19 +4645,37 @@ export const METRIC_REGISTRY = {
     description:
       "For a product configurator (#150): per variant — a custom event grouped by its name — how " +
       "often it was viewed, over how many sessions, how many of those converted, and the mean " +
-      "dwell before the visitor switched or converted. One row per variant, ranked by views.",
+      "dwell before the visitor switched or converted. With `testVariants`, also whether sessions " +
+      "that start with a named variant convert differently from those that start with another " +
+      "(`p` and `ci95`). One row per variant, ranked by views.",
     builder: "buildVariantLeaderboard",
     endpoint: { method: "GET", path: "/api/v1/variant-leaderboard" },
     grain: "row",
     dimensions: ["name", "scene", "cameraMode"],
     grainDimensions: [],
-    filters: ["since", "until", "scene", "cameraMode", "variant", "conversion", "limit", "format"],
+    filters: [
+      "since",
+      "until",
+      "scene",
+      "cameraMode",
+      "variant",
+      "conversion",
+      "testVariants",
+      "limit",
+      "format",
+    ],
     row: z.object({
       variant: text,
       views: int,
       sessions: int,
       conversions: int,
       avg_dwell_ms: num,
+      started_sessions: intOrNull,
+      started_conversions: intOrNull,
+      rest_sessions: intOrNull,
+      rest_conversions: intOrNull,
+      p: numOrNull,
+      ci95: z.tuple([numOrNull, numOrNull]),
     }),
     columns: {
       variant: {
@@ -4670,19 +4696,61 @@ export const METRIC_REGISTRY = {
           "Mean time from a view to the next boundary (a switch to a different variant, or the conversion).",
         unit: "ms",
       },
+      started_sessions: {
+        description:
+          "Sessions that started with this variant: of those in `testVariants`, it was the first they saw. Without sessions that converted before. `null` for a row that is not tested.",
+        unit: "sessions",
+      },
+      started_conversions: {
+        description: "How many of those converted.",
+        unit: "sessions",
+        rateOf: "started_sessions",
+      },
+      rest_sessions: {
+        description:
+          "The same for the rest: sessions that started with another variant in `testVariants`.",
+        unit: "sessions",
+      },
+      rest_conversions: {
+        description: "How many sessions of the rest converted.",
+        unit: "sessions",
+        rateOf: "rest_sessions",
+      },
+      p: {
+        description:
+          "Two-sided p-value (pooled two-proportion z) for sessions that start with this variant converting at the same rate as sessions that start with another one in `testVariants`. `null` when that can't be told.",
+        unit: "ratio",
+      },
+      ci95: {
+        description:
+          "95% interval (Newcombe) for `started_conversions / started_sessions` minus `rest_conversions / rest_sessions`, as `[lo, hi]` in proportions; `[null, null]` whenever `p` is `null`.",
+      },
     },
     limits: { maxRows: 500, maxSummaryRows: 10, defaultLimit: 50 },
     interpretation:
-      "The conversion rate is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
-      "with high dwell and low conversion is attractive but not convincing.",
+      "The conversion rate of everyone who viewed a variant is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
+      "with high dwell and low conversion is attractive but not convincing. For the effect of starting on a variant, name the variants in `testVariants`, " +
+      "compare `started_conversions / started_sessions` with `rest_conversions / rest_sessions`, and " +
+      "read `ci95` before `p`: an interval that contains 0 means the data doesn't separate the two, " +
+      "and its width says how much the data could have missed.",
     caveats: [
+      "Without `testVariants`, `p`, `ci95` and the four counts beside them are `null`: nothing was tested. Name the 2 to 50 variants to compare, together with a `conversion`. `format=summary` and `compare` leave the test out, so they are refused together with it. Decide which variants before you look at the result.",
+      "Only name events that are sent when a variant is **shown**, to everyone who sees it. If one is sent only with a purchase, the test finds a winner that isn't there, and nothing in the data reveals it.",
+      "`p` and `ci95` are about the **starting** variant: sessions whose first named variant was this one, against **the rest**, whose first named variant was another. The four counts are those two sides, and other events play no part. `conversions / sessions` is about everyone who viewed the variant, so the two can differ, even in direction. Comparing viewers with non-viewers would mislead: whoever buys early never sees the other variants.",
+      "Sessions are left out of the test, on both sides, when they converted before their first named variant, or when they saw two named variants first in the same millisecond. A conversion in the same millisecond as the variant counts as after it. A time range that cuts into a session, or a `scene` or `cameraMode` filter, can hide an earlier conversion or an earlier variant.",
+      "This is the effect of **starting** on a variant, not a verdict on the variant itself. When visitors move through variants in a set order, a carousel for instance, the test can credit one variant for the variant that follows it. For a verdict on the variant itself, each session has to stay on one variant.",
+      "If every session starts on the same default, every `p` is `null`: such data cannot say which variant is better to start on. Randomise the starting variant to find out.",
+      "The rest is not one named rival: two variants that both beat the rest are not shown to differ from each other. It includes named variants whose row `variant.name` or `limit` leaves out. With two names, it is the sessions that started with the other one.",
+      "`p` and `ci95` are both `null` for a variant that is not named, when one side is empty, and when any expected count is below 5, where neither can be trusted. A name that never occurs has no row, so check the spelling. A `null` means 'cannot tell', not 'no difference'.",
+      "Unless the starting variant is assigned at random, a small `p` is no proof that starting there caused the difference: people who arrive on one variant, through an ad for instance, may differ from the others.",
+      "Every row is its own test, and the values are not corrected for that: where the starting variant makes no difference, about 5% of the tested rows still show `p` < 0.05, which is one in twenty variants.",
       "Variants are discriminated by the custom event's promoted `name` — payload `props` are not portably queryable (ADR 0038), so configurators must encode the variant in the name.",
       "`conversions` is 0 unless a `conversion` predicate is supplied; do not read that as a zero conversion rate.",
       "A re-view of the same variant is not a dwell boundary, and views with no later boundary are excluded from the average.",
       "Fewer than ~50 sessions per variant makes the ranking unreliable.",
     ],
     sourceChannels: ["custom"],
-    related: ["funnel", "top_meshes", "scene_retention"],
+    related: ["funnel", "top_meshes", "scene_retention", "insight_significance"],
     comparable: { primary: "conversions", direction: "up", minSample: 50 },
     category: "conversion",
   },
@@ -5078,7 +5146,7 @@ export const METRIC_REGISTRY = {
       "a difference', not 'is it an improvement' — combine it with the sign of `effect` and the " +
       "compared metric's own `direction` for that.",
     caveats: [
-      "v1 compares two **time windows**, not two segments. A variant-versus-variant or device-versus-device contrast needs the bucket series split by a promoted dimension, which is not available yet; asking for one is rejected rather than answered with the wrong contrast.",
+      "v1 compares two **time windows**, not two segments. A device-versus-device contrast needs the bucket series split by a promoted dimension, which is not available yet; asking for one is rejected rather than answered with the wrong contrast. To judge one variant's conversion against the others, read `p` and `ci95` on `variant_leaderboard`.",
       "The test is chosen from the measure, not from the caller: a metric whose comparable primary declares a `rateOf` denominator gets the two-proportion z, a bare count gets the Poisson rate test, and everything else gets Welch's t. A caller cannot ask for a different one.",
       "Welch's t treats each **bucket** as one observation, so `n` is the number of days or hours compared, never the number of events. Consecutive frame samples inside a day are not independent, and counting them would manufacture a p-value of 1e-40 for ordinary day-to-day drift.",
       "For a Welch comparison `a.value` is the **mean** of the bucket values even where `movers` would report the window sum, so that `effect` and `value` can be read together; `n` is the bucket count, so the sum is one multiplication away.",

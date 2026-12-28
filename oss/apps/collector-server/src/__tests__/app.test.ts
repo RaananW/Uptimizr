@@ -339,8 +339,32 @@ function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
       { band: 3, sessions: 8, bounced: 6 },
     ],
     variantLeaderboard: async () => [
-      { variant: "red", views: 12, sessions: 8, conversions: 3, avg_dwell_ms: 4200 },
-      { variant: "blue", views: 7, sessions: 5, conversions: 1, avg_dwell_ms: 3100 },
+      {
+        variant: "red",
+        views: 12,
+        sessions: 8,
+        conversions: 3,
+        avg_dwell_ms: 4200,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+        p: null,
+        ci95: [null, null],
+      },
+      {
+        variant: "blue",
+        views: 7,
+        sessions: 5,
+        conversions: 1,
+        avg_dwell_ms: 3100,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+        p: null,
+        ci95: [null, null],
+      },
     ],
     getSessionEvents: async () => [],
     streamSessionEvents: async function* () {},
@@ -662,8 +686,32 @@ describe("collector app", () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual([
-      { variant: "red", views: 12, sessions: 8, conversions: 3, avg_dwell_ms: 4200 },
-      { variant: "blue", views: 7, sessions: 5, conversions: 1, avg_dwell_ms: 3100 },
+      {
+        variant: "red",
+        views: 12,
+        sessions: 8,
+        conversions: 3,
+        avg_dwell_ms: 4200,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+        p: null,
+        ci95: [null, null],
+      },
+      {
+        variant: "blue",
+        views: 7,
+        sessions: 5,
+        conversions: 1,
+        avg_dwell_ms: 3100,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+        p: null,
+        ci95: [null, null],
+      },
     ]);
     await app.close();
   });
@@ -694,6 +742,50 @@ describe("collector app", () => {
       variant: { type: "custom", name: "swatch" },
       conversion: { type: "custom", name: "add_to_cart" },
     });
+    await app.close();
+  });
+
+  it("forwards testVariants, and refuses a list that can't be tested (#365)", async () => {
+    const received: unknown[] = [];
+    const store = makeStore({
+      variantLeaderboard: async (_projectId, opts) => {
+        received.push(opts.testVariants);
+        return [];
+      },
+    });
+    const app = await buildApp({ store, config });
+    const get = (testVariants: string, conversion?: object, format = "full") =>
+      app.inject({
+        method: "GET",
+        url:
+          `/api/v1/variant-leaderboard?format=${format}&testVariants=${encodeURIComponent(testVariants)}` +
+          (conversion ? `&conversion=${encodeURIComponent(JSON.stringify(conversion))}` : ""),
+        headers: { "x-api-key": "valid-key" },
+      });
+    const order = { type: "custom", name: "order" };
+    expect((await get('["red","blue, dark"]', order)).statusCode).toBe(200);
+    expect(received).toEqual([["red", "blue, dark"]]);
+
+    const many = JSON.stringify(Array.from({ length: 51 }, (_, i) => `v${i}`));
+    const refused: [string, object | undefined, string][] = [
+      ["red,blue", order, "must be a JSON array"],
+      ['["red"]', order, "2 to 50 different"],
+      ['["red","red"]', order, "2 to 50 different"],
+      [many, order, "2 to 50 different"],
+      ['{"red":1}', order, "2 to 50 different"],
+      ['["red","blue"]', undefined, "needs a `conversion`"],
+      ['["red","order"]', order, 'names "order"'],
+      ['["red","blue"]', { type: "custom" }, "also matches events"],
+    ];
+    for (const [list, conversion, message] of refused) {
+      const res = await get(list, conversion);
+      expect(res.statusCode, list).toBe(400);
+      expect((res.json() as { error: string }).error, list).toContain(message);
+    }
+    const summary = await get('["red","blue"]', order, "summary");
+    expect(summary.statusCode).toBe(400);
+    expect(summary.body).toContain("leaves out the test");
+    expect(received).toHaveLength(1);
     await app.close();
   });
 

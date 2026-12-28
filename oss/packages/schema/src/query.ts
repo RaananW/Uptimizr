@@ -3,7 +3,7 @@ import { aabbSchema } from "./sceneProxy.js";
 import { epochMsSchema, sceneIdSchema } from "./primitives.js";
 import { regionIdSchema } from "./sceneRegion.js";
 import { inputSourceSchema } from "./events/inputSource.js";
-import { funnelStepSchema, funnelStepsSchema } from "./funnel.js";
+import { funnelStepSchema, funnelStepsSchema, testVariantsSchema } from "./funnel.js";
 
 /**
  * **Analytics query DSL v1** (ADR 0051 §3, design sketch §C.1).
@@ -120,7 +120,7 @@ export type QueryDeviceFilter = z.infer<typeof queryDeviceFilterSchema>;
  * - `format` is not here: it selects the response envelope rather than narrowing
  *   anything, so it is a top-level field.
  * - the JSON-encoded parameters of the querystring (`steps`, `variant`,
- *   `conversion`, `bands`, `region`) are **real JSON** here. The DSL is already a
+ *   `conversion`, `testVariants`, `bands`, `region`) are **real JSON** here. The DSL is already a
  *   JSON document; re-encoding a funnel predicate as a string inside it would be
  *   a second, weaker parser for no gain.
  *
@@ -176,6 +176,7 @@ export const queryFiltersSchema = z
     bands: z.array(z.number().nonnegative()).min(1).max(10).optional(),
     variant: funnelStepSchema.optional(),
     conversion: funnelStepSchema.optional(),
+    testVariants: testVariantsSchema.optional(),
   })
   .strict();
 export type QueryFilters = z.infer<typeof queryFiltersSchema>;

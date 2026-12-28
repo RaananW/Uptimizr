@@ -157,8 +157,8 @@ export interface CollectorStore extends SubscriptionStore {
    * assembled from a validated `queryV1` document (ADR 0051 §3).
    *
    * The one method the DSL needs, and deliberately the only one it adds: every
-   * store implements it as `run<Engine>Query(compileMetric(…, <engine>Dialect))`,
-   * so a DSL query takes exactly the path a canned aggregate takes — the same
+   * store implements it as `run<Engine>Query(compileMetric(…, <engine>Dialect))`
+   * followed by `foldMetricRows`, so a DSL query takes exactly the path a canned aggregate takes — the same
    * builders, the same dialect, the same cross-engine parity harness and the
    * same numeric coercion at the driver edge. Putting the dispatch in the
    * collector instead would have given the DSL a second, unverified query path.

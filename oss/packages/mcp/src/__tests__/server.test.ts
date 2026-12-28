@@ -166,6 +166,18 @@ describe("tools/call", () => {
     expect((result.content as { text: string }[])[0]?.text).toContain("rows[0].count");
   });
 
+  it("fails when an older collector ignored testVariants (#365)", async () => {
+    // It drops the parameter it doesn't know and answers with rows, not an error.
+    respond = () => [{ variant: "red", views: 3, sessions: 2, conversions: 1, avg_dwell_ms: 40 }];
+    const conversion = '{"type":"custom","name":"order"}';
+    const call = (args: Record<string, unknown>) =>
+      client.callTool({ name: "variant_leaderboard", arguments: { conversion, ...args } });
+    const result = await call({ testVariants: '["red","blue"]', format: "full" });
+    expect(result.isError).toBe(true);
+    expect((result.content as { text: string }[])[0]?.text).toContain("too old");
+    expect((await call({ format: "full" })).isError).toBeFalsy();
+  });
+
   it("accepts a null measure — an aggregate over a range with no samples", async () => {
     respond = () => [{ samples: 0, avg_fps: null, min_fps: null, p50_fps: null }];
     const result = await client.callTool({ name: "perf_summary", arguments: {} });

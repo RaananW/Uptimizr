@@ -218,6 +218,7 @@ export function createMcpServer(
         try {
           const { path, params } = tool.buildRequest(args as Record<string, unknown>);
           const data = await client.get(path, params);
+          tool.checkAnswer?.(args as Record<string, unknown>, data);
           const text = JSON.stringify(data);
           if (!tool.outputSchema) return { content: [{ type: "text", text }] };
           return {

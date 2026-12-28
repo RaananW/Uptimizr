@@ -262,7 +262,7 @@ including each column's unit and each metric's caveats.
 | `GET` | `/api/v1/funnel` | `funnel` | bucket | `since`, `until`, `scene`, `cameraMode`, `steps`, `format` | An ordered, per-session conversion funnel over caller-supplied step predicates (ADR 0038): how many sessions reached each step in order. One row per step, 0-based. The OSS collector has no authoring surface, so the steps come from the caller. |
 | `GET` | `/api/v1/scene-retention` | `scene_retention` | row | `since`, `until`, `limit`, `format` | Directed scene→scene links weighted by how many distinct sessions made each consecutive transition (#147), derived purely from the observed order of `scene_change` markers. One row per link, busiest first. The zero-config level funnel. |
 | `GET` | `/api/v1/load-bounce` | `load_bounce_funnel` | bucket | `since`, `until`, `scene`, `bands`, `format` | Sessions bucketed by their initial load time, with how many bounced in each band (#152) — a bounce being a session that produced no interaction at or after its first asset load. One row per band. Turns 'slow loads cost you customers' into a number. |
-| `GET` | `/api/v1/variant-leaderboard` | `variant_leaderboard` | row | `since`, `until`, `scene`, `cameraMode`, `variant`, `conversion`, `limit`, `format` | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, and the mean dwell before the visitor switched or converted. One row per variant, ranked by views. |
+| `GET` | `/api/v1/variant-leaderboard` | `variant_leaderboard` | row | `since`, `until`, `scene`, `cameraMode`, `variant`, `conversion`, `testVariants`, `limit`, `format` | For a product configurator (#150): per variant — a custom event grouped by its name — how often it was viewed, over how many sessions, how many of those converted, and the mean dwell before the visitor switched or converted. With `testVariants`, also whether sessions that start with a named variant convert differently from those that start with another (`p` and `ci95`). One row per variant, ranked by views. |
 
 ## Insights & anomalies
 
@@ -315,7 +315,7 @@ every other read — the DSL can compute nothing the endpoints above cannot.
 
 The grammar is closed: no SQL, no expression language, every identifier checked against the registry,
 unknown keys rejected, output bounded. `filters.steps`, `filters.variant` and `filters.conversion`
-take real step predicates (not JSON-encoded strings), and `filters.region` takes a registered region
+take real step predicates (not JSON-encoded strings), `filters.testVariants` takes a real array, and `filters.region` takes a registered region
 id or the six-number box as an array.
 
 ### Two compilation tiers
@@ -404,6 +404,68 @@ been accepted, so a client can correct itself instead of guessing:
   ],
 }
 ```
+
+## Does starting on a variant make a difference?
+
+`/api/v1/variant-leaderboard` ranks the `custom` events a configurator emits by views. Give it a
+`conversion` event and name the variants to compare in `testVariants`, and each of their rows also says
+whether sessions that **start** with that variant convert differently from **the rest**: the sessions
+that start with another named one.
+
+```jsonc
+// GET /api/v1/variant-leaderboard?conversion={"type":"custom","name":"add_to_cart"}&testVariants=["red","blue"]
+[
+  { "variant": "red", "views": 128, "sessions": 96, "conversions": 41, "avg_dwell_ms": 5200,
+    "started_sessions": 70, "started_conversions": 34, "rest_sessions": 62, "rest_conversions": 17,
+    "p": 0.012742, "ci95": [0.045252, 0.360731] },
+  { "variant": "blue", "views": 97, "sessions": 84, "conversions": 22, "avg_dwell_ms": 4100,
+    "started_sessions": 62, "started_conversions": 17, "rest_sessions": 70, "rest_conversions": 34,
+    "p": 0.012742, "ci95": [-0.360731, -0.045252] }
+]
+```
+
+Of the 70 sessions that started with `red`, 34 converted; of the 62 that started with another variant,
+17 did. `ci95` is the 95% interval of the first rate minus the second, in proportions: here sessions
+that start on `red` convert between 5 and 36 percentage points better. `p` is the two-sided p-value of
+the same comparison. Read `ci95` first: if it contains 0, the data doesn't separate the variant from
+the rest.
+
+`testVariants` takes 2 to 50 different names. One name, a name twice, or something that isn't a list
+is a `400`. So is a list without a `conversion`, or one that names an event the `conversion` matches too.
+`format=summary`, and `compare` on the `query` endpoint, leave the test out, so together with
+`testVariants` they are a `400` as well: use `table` or `full`, and send one query per range. A long
+list can exceed what a URL may hold; send that one to [`POST /api/v1/query`](#one-query-endpoint-the-query-dsl) instead.
+Without it, `p`, `ci95` and the four counts are `null`, and the rest of the row is the same.
+
+- **Report a variant when it's shown**, to everyone who sees it, and name only such events. If a
+  variant is reported only on purchase, the test finds a winner that isn't there, and nothing in the
+  data reveals it.
+- **The start, not every view.** Each session counts for the first _named_ variant it saw. Other events
+  play no part. `conversions / sessions` is about everyone who viewed the variant, so the two can
+  differ, even in direction. Comparing viewers with non-viewers would mislead: whoever buys early
+  never sees the other variants, which makes each of those look worse than it is.
+- **Not a verdict on the variant itself.** When visitors move through variants in a set order, a carousel
+  for instance, the test can credit one variant for the variant that follows it. For a verdict on the
+  variant itself, keep each session on one variant.
+- **Randomise the starting variant.** If every session starts on the same default, every `p` is `null`:
+  such data can't say which variant is better to start on. Without a random start, a small `p` is no
+  proof of a cause either. People who arrive on one variant, through an ad for instance, may differ
+  from the others.
+- **Who is left out.** Sessions that converted before their first named variant are on neither side, and
+  neither are sessions that saw two named variants first in the same millisecond. A conversion in the
+  same millisecond as the variant counts as after it. The test only sees what you ask for: a `since`
+  in the middle of a session, or a `scene` or `cameraMode` filter, can hide an earlier conversion or
+  an earlier variant.
+- **The rest, not a rival.** Two variants that both beat the rest aren't shown to differ from each
+  other. The rest includes named variants whose row `variant.name` or `limit` leaves out. With two
+  names, it is the sessions that started with the other one.
+- **When `p` and `ci95` are `null`.** The variant isn't named, one side is empty, or there is too little
+  data (an expected count below 5). A `null` means "can't tell", never "no difference". For a variant
+  that isn't named, the four counts are `null` too. A name that never occurs has no row, so check
+  the spelling.
+- **Every row is its own test.** Where the starting variant makes no difference, about 5% of the tested
+  rows still show `p` < 0.05. That is one in twenty variants. Decide which variants to compare
+  before you look at the result.
 
 ## Insights — baselines, movers, anomalies, significance and health
 
@@ -599,10 +661,11 @@ and the **test is picked from what the measure is**, never from the caller:
   difference significant; `effect` and `effectUnit` say whether it matters.
 
 :::caution[Two windows, not two segments]
-A variant-versus-variant or device-versus-device contrast needs the bucket series
-split by a promoted dimension, which is not available yet. Passing `segment` or
-`refSegment` returns `400` naming the window parameters, rather than answering a
-segment question with a window comparison.
+A device-versus-device contrast needs the bucket series split by a promoted
+dimension, which is not available yet. Passing `segment` or `refSegment` returns
+`400` naming the window parameters, rather than answering a segment question with a
+window comparison. To judge a variant's conversion, use the
+[variant leaderboard](#does-starting-on-a-variant-make-a-difference).
 :::
 
 ### `/api/v1/insights/scene-health`

@@ -66,6 +66,8 @@ import {
   buildTopMeshesTrend,
   buildTopInputActions,
   foldCustomEventVocabulary,
+  foldMetricRows,
+  foldVariantLeaderboard,
   buildWorldHeatmap,
   buildWorldHeatmapStats,
   buildGazeHeatmap,
@@ -94,7 +96,7 @@ import {
   type FunnelStepResultRow,
   type SceneRetentionRow,
   type LoadBounceBandRow,
-  type VariantLeaderboardRow,
+  type VariantLeaderboardCountsRow,
   type HeatmapBinRow,
   type MeshCountRow,
   type MeshDwellRow,
@@ -216,8 +218,14 @@ export async function createClickhouseStore(): Promise<CollectorStore> {
     // aggregation builder and run through the same ClickHouse path — and therefore
     // the same parity coverage and the same numeric coercion — as the canned
     // aggregates below.
-    runMetric: (projectId, metric, options) =>
-      runClickhouseQuery<Record<string, unknown>>(ch, compileMetric(metric, projectId, options, d)),
+    runMetric: async (projectId, metric, options) =>
+      foldMetricRows(
+        metric,
+        await runClickhouseQuery<Record<string, unknown>>(
+          ch,
+          compileMetric(metric, projectId, options, d),
+        ),
+      ),
     describeMetric: (projectId, metric, options) => ({
       dialect: d.name,
       spec: compileMetric(metric, projectId, options, d),
@@ -405,8 +413,13 @@ export async function createClickhouseStore(): Promise<CollectorStore> {
       runClickhouseQuery<SceneRetentionRow>(ch, buildSceneRetention(projectId, opts, d)),
     loadBounceFunnel: (projectId, opts = {}) =>
       runClickhouseQuery<LoadBounceBandRow>(ch, buildLoadBounceFunnel(projectId, opts, d)),
-    variantLeaderboard: (projectId, opts) =>
-      runClickhouseQuery<VariantLeaderboardRow>(ch, buildVariantLeaderboard(projectId, opts, d)),
+    variantLeaderboard: async (projectId, opts) =>
+      foldVariantLeaderboard(
+        await runClickhouseQuery<VariantLeaderboardCountsRow>(
+          ch,
+          buildVariantLeaderboard(projectId, opts, d),
+        ),
+      ),
     getSessionEvents: (projectId, sessionId) => chGetSessionEvents(ch, projectId, sessionId),
     streamSessionEvents: (projectId, sessionId) => chStreamSessionEvents(ch, projectId, sessionId),
     getSessionMeta: (projectId, sessionId) => chGetSessionMeta(ch, projectId, sessionId),

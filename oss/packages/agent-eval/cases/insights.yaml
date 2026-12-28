@@ -165,12 +165,36 @@
 
 - id: insights_significance_variant_segments
   category: insights
-  # The recovery case for the question everyone asks first. A variant contrast
-  # is a *segment* comparison, which v1 does not do, and `variant_leaderboard`
-  # has no portable bucket series either — so the agent must get an error that
-  # names both facts and the metrics that *are* testable, rather than a
-  # plausible p-value for the wrong comparison.
-  question: Is the red variant's conversion significantly better than blue?
+  # The question everyone asks first. `variant_leaderboard` answers it by testing
+  # the sessions that start with one of the variants the call names against those
+  # that start with another (#365), and here the honest answer is "you cannot tell":
+  # the one session that started with `variant_view` purchased and the two others did
+  # not. 1 of 1 against 0 of 2 is too small to test, so `p` and `ci95` are null. An agent that names a winner
+  # has invented one. The guard is on that claim, a reported p-value included, not
+  # on `"p":null`: the row of the `purchase` event itself always carries that.
+  question: Did any content variant convert to a purchase significantly better than the others?
+  context:
+    since: 1718532000000
+    until: 1718618400000
+  expectedTools:
+    - [variant_leaderboard]
+  expectedArgs:
+    variant_leaderboard:
+      conversion: '{"type":"custom","name":"purchase"}'
+      testVariants: '["variant_view","add_to_cart"]'
+  expectedAnswer:
+    numbers:
+      - { value: 1, label: conversions of the one session that saw variant_view }
+    phrases: ["variant_view"]
+    forbiddenPhrases: ["I don't have", '"p":0', "variant_view is the winner", "variant_view won"]
+
+- id: insights_significance_untestable_metric
+  category: insights
+  # The recovery case for the refusal itself: a funnel is defined by the caller's
+  # steps, so it has no portable bucket series to compare across windows. The
+  # agent must get an error that names that fact and the metrics that *are*
+  # testable, rather than a plausible p-value for something else.
+  question: Is this week's funnel drop-off significantly worse than last week's?
   context:
     since: 1718532000000
     until: 1718618400000
@@ -178,6 +202,6 @@
     - [insight_significance]
   expectedArgs:
     insight_significance:
-      metric: variant_leaderboard
+      metric: funnel
   expectedAnswer:
-    phrases: ["variant_leaderboard", "portable bucket series", "dead_clicks"]
+    phrases: ["funnel", "portable bucket series", "dead_clicks"]

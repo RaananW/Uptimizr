@@ -16,8 +16,14 @@
 
 import type { AnyEvent } from "@uptimizr/schema";
 
-/** Project all parity fixtures belong to. */
+/** Project all parity fixtures belong to, but for the few of {@link PARITY_VARIANT_PROJECT_ID}. */
 export const PARITY_PROJECT_ID = "parity-project";
+
+/**
+ * A second, tiny project for the variant leaderboard's comparison (#365), which
+ * needs more sessions than the two above. No other case reads it.
+ */
+export const PARITY_VARIANT_PROJECT_ID = "parity-variants";
 
 /** Base timestamp: a whole-minute boundary so the 60 s time bucket is exact. */
 export const PARITY_T0 = Date.UTC(2024, 5, 16, 10, 0, 0);
@@ -51,6 +57,23 @@ function ev(type: string, ts: number, extra: Record<string, unknown> = {}): AnyE
     ...extra,
   } as AnyEvent;
 }
+
+/**
+ * What each session of {@link PARITY_VARIANT_PROJECT_ID} did, one step a second
+ * from T0. `order` is the conversion. `v3` orders *before* it looks at green,
+ * `v6` before it looks at anything, `v7` sees two variants at once, and `v8` orders
+ * what it is shown in the same millisecond.
+ */
+const VARIANT_SESSIONS: Readonly<Record<string, readonly (string | readonly string[])[]>> = {
+  v1: ["red", "order"],
+  v2: ["red", "blue", "order"],
+  v3: ["blue", "order", "green"],
+  v4: ["green", "green", "green", "green"],
+  v5: ["blue"],
+  v6: ["order", "red"],
+  v7: [["blue", "red"], "order"],
+  v8: [["blue", "order"]],
+};
 
 /**
  * Two sessions across two scenes.
@@ -247,4 +270,15 @@ export const PARITY_EVENTS: AnyEvent[] = [
     name: "level_complete",
     props: { level: 3 },
   }),
+  ...Object.entries(VARIANT_SESSIONS).flatMap(([sessionId, steps]) =>
+    steps.flatMap((step, second) =>
+      [step].flat().map((name) =>
+        ev("custom", PARITY_T0 + second * 1_000, {
+          projectId: PARITY_VARIANT_PROJECT_ID,
+          sessionId,
+          name,
+        }),
+      ),
+    ),
+  ),
 ];

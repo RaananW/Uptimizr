@@ -74,6 +74,7 @@ import {
   buildAggregateTrajectories,
   buildTimeseries,
   buildTopMeshes,
+  buildVariantLeaderboard,
   buildTopMeshesBySource,
   buildTopMeshesTrend,
   buildWorldHeatmap,
@@ -93,6 +94,7 @@ import {
   PARITY_PROJECT_ID,
   PARITY_RANGE,
   PARITY_T0,
+  PARITY_VARIANT_PROJECT_ID,
 } from "./fixtures.js";
 
 export interface ParityCase {
@@ -1051,6 +1053,100 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     build: (d) => buildLoadBounceFunnel(PID, PARITY_RANGE, d),
     sortKeys: ["band"],
     golden: [],
+  },
+  {
+    // Variant → conversion leaderboard (#150, #365), scored on one of its own
+    // custom events. `add_to_cart` is viewed at T0+19s (s1) and T0+20s / +21s
+    // (s2); only s1 reaches `level_complete` (T0+22s), 3 s after its view, which
+    // is also the only view with a later boundary. Without `testVariants` nothing is
+    // tested. Hand-verified.
+    name: "variantLeaderboard",
+    build: (d) =>
+      buildVariantLeaderboard(
+        PID,
+        { ...PARITY_RANGE, conversion: { type: "custom", name: "level_complete" } },
+        d,
+      ),
+    sortKeys: ["variant"],
+    golden: [
+      {
+        variant: "add_to_cart",
+        views: 3,
+        sessions: 2,
+        conversions: 1,
+        avg_dwell_ms: 3000,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+      },
+      {
+        variant: "level_complete",
+        views: 1,
+        sessions: 1,
+        conversions: 1,
+        avg_dwell_ms: 0,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+      },
+    ],
+  },
+  {
+    // The rest itself (#365), on sessions that viewed several variants. Each
+    // belongs to the variant it saw first: v1 and v2 to red, v3, v5 and v8 to blue, v4
+    // to green. v6 ordered before it saw anything and v7 saw two at once, so they
+    // belong to none. Of the others, v1, v2, v3 and v8 ordered. `limit` drops red's
+    // row and nobody's sessions. Hand-verified.
+    name: "variantLeaderboardRest",
+    build: (d) =>
+      buildVariantLeaderboard(
+        PARITY_VARIANT_PROJECT_ID,
+        {
+          ...PARITY_RANGE,
+          conversion: { type: "custom", name: "order" },
+          testVariants: ["red", "blue", "green"],
+          limit: 3,
+        },
+        d,
+      ),
+    sortKeys: ["variant"],
+    golden: [
+      {
+        variant: "blue",
+        views: 5,
+        sessions: 5,
+        conversions: 4,
+        avg_dwell_ms: 1000,
+        started_sessions: 3,
+        started_conversions: 2,
+        rest_sessions: 3,
+        rest_conversions: 2,
+      },
+      {
+        variant: "green",
+        views: 5,
+        sessions: 2,
+        conversions: 0,
+        avg_dwell_ms: 0,
+        started_sessions: 1,
+        started_conversions: 0,
+        rest_sessions: 5,
+        rest_conversions: 4,
+      },
+      {
+        variant: "order",
+        views: 6,
+        sessions: 6,
+        conversions: 6,
+        avg_dwell_ms: 1000,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
+      },
+    ],
   },
 
   // --- Query DSL v1 (ADR 0051 §3) ----------------------------------------
