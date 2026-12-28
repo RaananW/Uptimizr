@@ -367,7 +367,9 @@ describe("result format envelopes", () => {
 
         const body = table.json() as { meta: Record<string, unknown>; rows: unknown[] };
         expect(body.meta.metric).toBe(id);
-        expect(body.meta.limits).toEqual(metric.limits);
+        // The two that describe an answer; `maxLimit` bounds a request.
+        const { maxRows, maxSummaryRows } = metric.limits;
+        expect(body.meta.limits).toEqual({ maxRows, maxSummaryRows });
         // The rows are the `full` payload, unchanged — wrapped, never rewritten.
         expect(canonicalBody(body.rows)).toBe(canonicalBody(full.json()));
         expect(body.meta.rows).toBe(body.rows.length);

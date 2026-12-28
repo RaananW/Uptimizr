@@ -1,7 +1,7 @@
 ---
 title: Building agents on Uptimizr
 description: The AI-first analytics layer end to end — the semantic metric registry, capability discovery, OpenAPI, the MCP server, the in-browser assistant, agent-shaped result formats, scoped keys and the evaluation harness.
-lastUpdated: 2026-11-26
+lastUpdated: 2026-12-28
 ---
 
 import { Card, CardGrid } from "@astrojs/starlight/components";
@@ -55,7 +55,7 @@ declares, as data:
 | `columns`                | Per-column description and **unit** (`ms`, `fps`, `count`, `ratio`, `world-units`, …), plus which column is the measure and which names the row.                                                                |
 | `row`                    | The **JSON Schema** of a result row, so a client with no Zod can validate or shape it.                                                                                                                          |
 | `filters` / `dimensions` | The parameters it accepts and the dimensions its rows are keyed by.                                                                                                                                             |
-| `limits`                 | `maxRows` and `maxSummaryRows` — nothing can ask for an unbounded payload.                                                                                                                                      |
+| `limits`                 | `maxRows` and `maxSummaryRows` — nothing can ask for an unbounded payload. `maxLimit` where the metric's own endpoint takes a larger or smaller `limit` than `maxRows`; `query` always goes by `maxRows`.       |
 | `interpretation`         | How to read the result: what a high or low value actually means.                                                                                                                                                |
 | `caveats`                | Minimum sample size, sampling-rate sensitivity, which capture channel must be on. **Read these before quoting a number.**                                                                                       |
 | `sourceChannels`         | The capture channels ([ADR 0012](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0012-sampling-and-fidelity.md)) that feed it — if a channel is off, the metric is empty **by design**, not by accident. |

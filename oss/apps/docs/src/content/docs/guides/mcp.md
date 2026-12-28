@@ -1,7 +1,7 @@
 ---
 title: MCP server (AI agents)
 description: Let an AI agent answer natural-language questions about your 3D analytics with the @uptimizr/mcp server — events read-only, metadata writes behind the annotate capability.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-28
 ---
 
 `@uptimizr/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server over your
@@ -169,6 +169,10 @@ result without guessing and validate it without the `format` it asked for being 
 Most tools accept an optional time range (`since` / `until`, epoch ms) plus the filters their
 endpoint supports (`scene`, `session`, `source`, `bins`, `cellSize`, `limit`, `cameraMode`,
 `region`, …). `session_meta`, `session_trajectory` and `scene_representation` take a required id.
+Each tool's `limit` states the largest value its own endpoint accepts: 1,000 for most, 10 for
+`insight_scene_health`, 50,000 for `aggregate_paths`. Where that is more than 1,000, the answer can
+run to megabytes: ask for `format=summary` or a small `limit`. The [`query` tool](#the-query-tool)
+goes by the metric's `limits.maxRows` instead, and never takes more than 1,000.
 
 The catalog is also **evaluated**, not just generated: a bank of 84 real analytics questions is run
 against a deterministic fixture set through this exact tool surface on every change to it, and each

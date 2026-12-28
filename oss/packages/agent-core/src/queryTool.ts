@@ -84,7 +84,9 @@ function describeQueryTool(): string {
     "- `dimensions` may be any subset a metric declares **when** its measure is a portable count " +
     "(event counts, mesh and interaction tallies, input actions, camera gestures). A spatial " +
     "heatmap or a percentile is computed at one fixed grain and refuses anything else by name.\n" +
-    "- `order` takes a measure column, not a label, and only where the result is a ranked list."
+    "- `order` takes a measure column, not a label, and only where the result is a ranked list.\n" +
+    "- `limit` may not exceed the metric's `limits.maxRows`. A `limits.maxLimit` is for that " +
+    "metric's own tool, not for this one."
   );
 }
 

@@ -113,11 +113,12 @@ collector query endpoint (see the
 Each tool carries:
 
 - a **name** that is the registry metric id (the 20 names shipped before the registry are
-  unchanged, and so are their argument schemas — a frozen-fixture test pins that);
+  unchanged, and their argument schemas only ever widen — a frozen-fixture test pins that);
 - a **description** composed from the metric's description, how to read the result, and its
   caveats (sample-size limits, which capture channel must be on);
 - an **input schema** built from the endpoint's filters — most accept `since`/`until` (epoch ms)
-  plus `scene`, `session`, `source`, `bins`, `cellSize`, `limit`, `cameraMode`, `region`, …;
+  plus `scene`, `session`, `source`, `bins`, `cellSize`, `limit`, `cameraMode`, `region`, …; the
+  maximum `limit` is the one that endpoint accepts;
 - an **output schema** derived from the metric's row schema and the `format` result envelopes —
   `{ rows }`, the `{ meta, rows }` table envelope, or a `summary` digest — which `@uptimizr/mcp`
   registers as the MCP `outputSchema`. A tool asks for `table` (`DEFAULT_TOOL_FORMAT`) unless the

@@ -35,11 +35,11 @@ import { createPostgresClient, type PostgresClient } from "../client.js";
 import { migratePostgres } from "../migrations.js";
 import { insertEvents } from "../events.js";
 import { runPostgresQuery } from "../queries.js";
-import { postgresReachable } from "./probe.js";
+import { dropTestSchema, postgresReachable, testSchemaName } from "./probe.js";
 
 const SETTINGS: PostgresSettings = {
   ...readDbSettings().postgres,
-  schema: "uptimizr_pg_parity_test",
+  schema: testSchemaName("parity"),
 };
 
 const available = await postgresReachable(SETTINGS.url);
@@ -50,10 +50,8 @@ describe.skipIf(!available)("postgres parity (vs golden, vs duckdb)", () => {
 
   beforeAll(async () => {
     pg = createPostgresClient(SETTINGS);
+    await dropTestSchema(pg, SETTINGS.schema);
     await migratePostgres(pg, SETTINGS);
-    // Idempotent across local re-runs: wipe any rows from a previous run before
-    // re-seeding the fixtures.
-    await pg.command("TRUNCATE TABLE events, node_samples");
     await insertEvents(pg, PARITY_EVENTS);
 
     duck = await createDuckdbClient(":memory:");
@@ -63,7 +61,7 @@ describe.skipIf(!available)("postgres parity (vs golden, vs duckdb)", () => {
 
   afterAll(async () => {
     if (pg) {
-      await pg.command(`DROP SCHEMA IF EXISTS ${SETTINGS.schema} CASCADE`);
+      await dropTestSchema(pg, SETTINGS.schema);
       await pg.close();
     }
     if (duck) await duck.close();
