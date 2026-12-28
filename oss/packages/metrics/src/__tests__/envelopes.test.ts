@@ -27,7 +27,7 @@ const meta = {
   sampleSize: { sessions: null, events: 18 },
   rows: 1,
   truncated: false,
-  limits: metric.limits,
+  limits: { maxRows: metric.limits.maxRows, maxSummaryRows: metric.limits.maxSummaryRows },
 };
 
 const summary = {

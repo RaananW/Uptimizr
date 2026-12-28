@@ -260,6 +260,17 @@ describe("GET /api/v1/sessions/:id/narrative — behaviour", () => {
     expect(body.meta.truncated).toBe(false);
     expect(body.meta.limits.maxRows).toBe(NARRATIVE_LIMITS.maxMaxEntries);
     expect(body.rows.at(-1)!.kind).toBe("summary");
+
+    // The narrative knows what it dropped, so a full answer isn't mistaken for a cut one.
+    const at = async (maxEntries: number) =>
+      (
+        (
+          await get(`${NARRATIVE}?format=table&maxEntries=${maxEntries}`, "raw-key", true)
+        ).json() as typeof body
+      ).meta;
+    const all = body.rows.length;
+    expect(await at(all)).toMatchObject({ rows: all, truncated: false });
+    expect(await at(all - 1)).toMatchObject({ rows: all - 1, truncated: true });
   });
 
   it("renders one line per entry on format=text", async () => {

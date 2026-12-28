@@ -360,8 +360,8 @@ const FILTER_FIELDS: Readonly<Record<Exclude<FilterId, "limit">, z.ZodType>> = {
     .optional()
     .describe(
       "Result envelope. `table` (the default the tools apply) returns the rows plus a " +
-        "`meta` block — metric, range, applied filters, row count, and whether the row cap " +
-        "truncated the result; `full` returns the bare rows and nothing else; `summary` " +
+        "`meta` block — metric, range, applied filters, row count, and whether rows were, or may " +
+        "have been, left out (`truncated`); `full` returns the bare rows and nothing else; `summary` " +
         "returns a bounded digest — top rows, a trend or merged spatial clusters — with " +
         "shares, caveats and a plain-language reading. Prefer `summary` for a large result " +
         "such as a heatmap or a long leaderboard.",
@@ -458,9 +458,9 @@ const LARGE_RESULT_ROWS = 1000;
  * A shared maximum would let a model ask for more than some routes answer, and
  * hide what the larger ones can return.
  *
- * Where that maximum is over {@link LARGE_RESULT_ROWS}, the description also says
- * how to keep the answer small. It names no default: each builder in
- * `@uptimizr/db` has its own, and the registry doesn't declare them.
+ * The description names the default that applies without it, or says that the
+ * argument has no effect. Where the maximum is over {@link LARGE_RESULT_ROWS}, it
+ * also says how to keep the answer small.
  */
 function limitField(metric: MetricDefinition): z.ZodType {
   const max = maxLimit(metric);
@@ -472,10 +472,13 @@ function limitField(metric: MetricDefinition): z.ZodType {
     .max(max)
     .optional()
     .describe(
-      max > LARGE_RESULT_ROWS
-        ? "Maximum rows to return. This metric can return thousands of rows, so prefer " +
-            "`format=summary`, or set a small `limit` instead of relying on the default."
-        : "Maximum rows to return.",
+      metric.limits.defaultLimit == null
+        ? "Has no effect: this metric always returns all its rows."
+        : `Maximum rows to return. Default ${metric.limits.defaultLimit}.` +
+            (max > LARGE_RESULT_ROWS
+              ? " This metric can return thousands of rows, so prefer `format=summary`, or set a " +
+                "small `limit` instead of relying on the default."
+              : ""),
     );
 }
 

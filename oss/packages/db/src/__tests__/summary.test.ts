@@ -579,6 +579,32 @@ describe("tableResult", () => {
     expect(tableResult("top_meshes", rows, { limit: 4 })?.meta.truncated).toBe(false);
   });
 
+  it("goes by the metric's own default when the caller named no limit", () => {
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({ mesh: `m${index}`, count: 1 }));
+    expect(tableResult("top_meshes", rows(24))?.meta.truncated).toBe(false);
+    expect(tableResult("top_meshes", rows(25))?.meta.truncated).toBe(true);
+    // A regrouped query has another default.
+    expect(tableResult("top_meshes", rows(25), { tier: "generic" })?.meta.truncated).toBe(false);
+    const caveats = summarizeRows("top_meshes", rows(25))?.caveats.join() ?? "";
+    expect(caveats).toContain("reached its cap of 25 rows, so there may be more");
+  });
+
+  it("never calls a result cut when the metric has no cap", () => {
+    const rows = Array.from({ length: 1500 }, (_, index) => ({ bucket: index, events: 1 }));
+    expect(tableResult("timeseries", rows, { limit: 5 })?.meta.truncated).toBe(false);
+  });
+
+  it("believes a caller that knows whether rows were left out", () => {
+    const rows = [{ mesh: "m", count: 1 }];
+    expect(tableResult("top_meshes", rows, { truncated: true })?.meta.truncated).toBe(true);
+    expect(tableResult("top_meshes", rows, { limit: 1, truncated: false })?.meta.truncated).toBe(
+      false,
+    );
+    const caveats = summarizeRows("top_meshes", rows, { truncated: true })?.caveats.join() ?? "";
+    expect(caveats).toContain("Some rows were left out");
+  });
+
   it("counts sessions as rows for a session-grain metric", () => {
     const table = tableResult("list_sessions", [
       { session_id: "a", visitor_id: "v", events: 3, started_at: "", ended_at: "" },

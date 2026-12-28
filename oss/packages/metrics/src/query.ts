@@ -67,6 +67,7 @@ import {
   type DimensionId,
   type FilterId,
   type MetricDefinition,
+  type MetricId,
 } from "./registry.js";
 
 /**
@@ -310,6 +311,40 @@ export function queryableFilters(metric: MetricDefinition): readonly FilterId[] 
 export function maxLimit(metric: MetricDefinition): number | undefined {
   if (!metric.filters.includes("limit")) return undefined;
   return metric.limits.maxLimit ?? metric.limits.maxRows;
+}
+
+/** The `limit` a generic group-by applies when the query names none. */
+export const GENERIC_DEFAULT_LIMIT = 200;
+
+/**
+ * The `limit` a metric applies when the caller names none, for the code that
+ * applies it. Throws for a metric that declares none, because then nothing would
+ * tell a caller about the rows that were cut.
+ */
+export function defaultLimit(id: MetricId): number {
+  const limit = getMetric(id)?.limits.defaultLimit;
+  if (limit == null) throw new Error(`metric '${id}' declares no limits.defaultLimit`);
+  return limit;
+}
+
+/** What decides the row cap of one request. */
+export interface RowCapRequest {
+  /** The `limit` the caller named, if any. */
+  limit?: number;
+  /** The tier that computed the rows. Defaults to `delegated`. */
+  tier?: QueryTier;
+}
+
+/**
+ * The most rows one request could return, or `undefined` when nothing cuts the
+ * result. A result with this many rows may have more behind it.
+ *
+ * Not `limits.maxRows`: that is the most a caller can *ask* for, and most
+ * metrics return far fewer by default.
+ */
+export function rowCap(metric: MetricDefinition, request: RowCapRequest = {}): number | undefined {
+  const fallback = request.tier === "generic" ? GENERIC_DEFAULT_LIMIT : metric.limits.defaultLimit;
+  return fallback == null ? undefined : (request.limit ?? fallback);
 }
 
 /**

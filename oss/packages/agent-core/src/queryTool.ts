@@ -63,7 +63,7 @@ function describeQueryTool(): string {
     `filters, its row columns and their units. Examples: ${examples}.\n\n` +
     'How to read it: the default `format: "table"` returns `{ meta, rows }`, where `meta` ' +
     "carries the window, the filters that were applied, the sample size behind the answer and " +
-    "whether the result was truncated — read it before quoting a number. `summary` returns a " +
+    "whether rows were, or may have been, left out (`truncated`) — read it before quoting a number. `summary` returns a " +
     "bounded digest (top rows, a trend, or merged spatial clusters) with shares and a " +
     "plain-language reading; prefer it for a heatmap or a long leaderboard. `full` returns the " +
     "bare rows.\n\n" +
@@ -74,7 +74,7 @@ function describeQueryTool(): string {
     "Can you trust it: set `explain: true` and the response is the plan instead of the rows — " +
     "which compiler would run, the SQL with its parameters left unbound, how much data the " +
     "window holds, and every reason the answer might mislead (a capture channel that is " +
-    "switched off, a sample below the metric's own minimum, a result cut off by `limit`). Worth " +
+    "switched off, a sample below the metric's own minimum). Worth " +
     "one call before reporting a zero.\n\n" +
     "Narrowing down: every row of a `summary` carries `drillQuery` — the whole query, narrowed " +
     "to that row, ready to send straight back. Use it rather than rebuilding the query.\n\n" +
@@ -85,6 +85,8 @@ function describeQueryTool(): string {
     "(event counts, mesh and interaction tallies, input actions, camera gestures). A spatial " +
     "heatmap or a percentile is computed at one fixed grain and refuses anything else by name.\n" +
     "- `order` takes a measure column, not a label, and only where the result is a ranked list.\n" +
+    "- Without a `limit` you get the metric's `limits.defaultLimit` rows, or 200 when you regroup " +
+    "it. A metric that declares none returns all its rows.\n" +
     "- `limit` may not exceed the metric's `limits.maxRows`. A `limits.maxLimit` is for that " +
     "metric's own tool, not for this one."
   );

@@ -816,6 +816,15 @@ export interface MetricLimits {
    * The query DSL doesn't use it: `validateQuery()` holds a query to `maxRows`.
    */
   maxLimit?: number;
+  /**
+   * The `limit` that applies when a caller names none. The aggregation builders
+   * and the routes read it from here, so it is the number they really use.
+   *
+   * Exactly the metrics whose rows a `limit` cuts declare it. Without it, a
+   * result always holds every row, whatever `limit` its route accepts. Read it
+   * through `defaultLimit()`, and the cap of one request through `rowCap()`.
+   */
+  defaultLimit?: number;
 }
 
 /**
@@ -1158,7 +1167,7 @@ export const METRIC_REGISTRY = {
       started_at: { description: "First event timestamp.", unit: "timestamp" },
       ended_at: { description: "Last event timestamp.", unit: "timestamp" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "Session length is `ended_at - started_at`; a very short span with a high `events` count is " +
       "a bursty load, the reverse is an idle tab. `visitor_id` rotates daily, so it identifies a " +
@@ -1407,7 +1416,7 @@ export const METRIC_REGISTRY = {
       },
       last_seen: { description: "Most recent event timestamp for the scene.", unit: "timestamp" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 200 },
     interpretation:
       "An app that never calls `setScene(...)` reports a single `default` scene (ADR 0010) — that " +
       "is not a bug, it means the app is not scene-tagged.",
@@ -1541,7 +1550,7 @@ export const METRIC_REGISTRY = {
       event_type: { description: "Event type identifier.", unit: "label" },
       events: { description: "Events of that type on that day.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 200 },
     interpretation:
       "Day boundaries are UTC. The upper bound of the range is exclusive at date granularity, so " +
       "span a full day on either side when you want a specific day included.",
@@ -1666,7 +1675,7 @@ export const METRIC_REGISTRY = {
       vz: { description: "Voxel Z index.", unit: "index" },
       count: { description: "Pointer hits in the voxel.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 8 },
+    limits: { maxRows: 1000, maxSummaryRows: 8, defaultLimit: 1000 },
     interpretation:
       "Multiply a voxel index by the effective `cellSize` to get its world corner. Pair with " +
       "`scene_representation` to name what is at a hotspot, and with `world_heatmap_stats` to know " +
@@ -1740,7 +1749,7 @@ export const METRIC_REGISTRY = {
       vz: { description: "Voxel Z index.", unit: "index" },
       count: { description: "Gaze hits in the voxel.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 8 },
+    limits: { maxRows: 1000, maxSummaryRows: 8, defaultLimit: 1000 },
     interpretation:
       "Gaze counts are dwell-weighted: each sample is one tick of looking, so a voxel's count is " +
       "roughly attention-seconds divided by the sample interval, not a number of visitors.",
@@ -1902,7 +1911,7 @@ export const METRIC_REGISTRY = {
       avg_y: { description: "Mean camera height in the cell.", unit: "world-units" },
       count: { description: "Camera samples in the cell.", unit: "count", measure: true },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 8 },
+    limits: { maxRows: 10000, maxSummaryRows: 8, defaultLimit: 2000 },
     interpretation:
       "Because camera pose is sampled on a timer, `count` is dwell time in sample ticks — a bright " +
       "cell is where people stood still, not necessarily where most people walked. Cross-check " +
@@ -1944,7 +1953,7 @@ export const METRIC_REGISTRY = {
       y: { description: "Camera Y (height).", unit: "world-units" },
       z: { description: "Camera Z.", unit: "world-units" },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 10 },
+    limits: { maxRows: 10000, maxSummaryRows: 10, defaultLimit: 5000 },
     interpretation:
       "Points are unbinned world positions in the canonical frame (ADR 0018). Gaps between " +
       "consecutive timestamps are dwell, not teleportation.",
@@ -1980,7 +1989,7 @@ export const METRIC_REGISTRY = {
       gx: { description: "Ground cell X index.", unit: "index" },
       gz: { description: "Ground cell Z index.", unit: "index" },
     },
-    limits: { maxRows: 50000, maxSummaryRows: 10 },
+    limits: { maxRows: 50000, maxSummaryRows: 10, defaultLimit: 20000 },
     interpretation:
       "Group by `session_id`, order by `ts`, and de-duplicate consecutive identical cells — the " +
       "binning already removes sub-cell jitter, so repeated cells mean standing still.",
@@ -2014,7 +2023,7 @@ export const METRIC_REGISTRY = {
       vz: { description: "Voxel Z index.", unit: "index" },
       count: { description: "Camera samples in the voxel.", unit: "count", measure: true },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 8 },
+    limits: { maxRows: 10000, maxSummaryRows: 8, defaultLimit: 5000 },
     interpretation:
       "'Coverage' is only a percentage once you divide the occupied voxel count by the voxel count " +
       "of the scene AABB — read `scene_representation` for the bounds. Without a registered scene " +
@@ -2064,7 +2073,7 @@ export const METRIC_REGISTRY = {
       },
       count: { description: "Camera samples in the band.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 8 },
+    limits: { maxRows: 1000, maxSummaryRows: 8, defaultLimit: 1000 },
     interpretation:
       "Distances are measured from the supplied `center`, which defaults to the origin — leaving it " +
       "unset in a scene whose subject is not at the origin makes the histogram meaningless.",
@@ -2122,7 +2131,7 @@ export const METRIC_REGISTRY = {
       mesh: { description: "Clicked mesh name.", unit: "label", label: true },
       count: { description: "Clicks on this ray.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 8 },
+    limits: { maxRows: 1000, maxSummaryRows: 8, defaultLimit: 500 },
     interpretation:
       "The origin is the true pointing origin: a pose source (XR controller, hand, gaze) supplies " +
       "its own ray origin, a flat pointer is un-projected onto the camera near plane (ADR 0043), " +
@@ -2205,7 +2214,7 @@ export const METRIC_REGISTRY = {
         unit: "world-units",
       },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 8 },
+    limits: { maxRows: 1000, maxSummaryRows: 8, defaultLimit: 150 },
     interpretation:
       "Without `groupByOrigin` or `originVoxel` the six `origin_*` columns are absent and each row " +
       "is a pure direction→mesh link. Setting either adds the standpoint dimension and multiplies " +
@@ -2259,7 +2268,7 @@ export const METRIC_REGISTRY = {
       mesh: { description: "Mesh / object name.", unit: "label", label: true },
       count: { description: "Events referencing the mesh.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 25 },
     interpretation:
       "This counts **every** mesh-referencing event, including passive gaze hits — so it measures " +
       "attention, not intent. Use `mesh_sources` for active interactions only, and " +
@@ -2321,7 +2330,7 @@ export const METRIC_REGISTRY = {
       source: { description: "Input source that drove the interaction.", unit: "label" },
       count: { description: "Active interactions for the pairing.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 200 },
     interpretation:
       "Summing a mesh's rows gives its active-interaction total — the honest 'most used object' " +
       "number, unlike `top_meshes` which also counts gaze.",
@@ -2366,7 +2375,7 @@ export const METRIC_REGISTRY = {
       bucket: { description: "Window start as epoch milliseconds.", unit: "epoch-ms", axis: true },
       count: { description: "Active interactions in the window.", unit: "count", measure: true },
     },
-    limits: { maxRows: 2000, maxSummaryRows: 10 },
+    limits: { maxRows: 2000, maxSummaryRows: 10, defaultLimit: 2000 },
     interpretation:
       "Order buckets per mesh and compare the recent half against the earlier half for a " +
       "rising/falling delta. Buckets with no interaction are absent, not zero-filled.",
@@ -2418,7 +2427,7 @@ export const METRIC_REGISTRY = {
       },
       samples: { description: "Bucketed visibility summaries behind the totals.", unit: "count" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 25 },
     interpretation:
       "`centered_ms / visible_ms` is the share of on-screen time the object held the viewer's " +
       "attention rather than merely being in frame. High `visible_ms` with low `centered_ms` is " +
@@ -2466,7 +2475,7 @@ export const METRIC_REGISTRY = {
       hover_ms: { description: "Hover-without-action time on the mesh.", unit: "ms" },
       hover_episodes: { description: "Hover hesitation episodes on the mesh.", unit: "count" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 25 },
     interpretation:
       "Read `interactions + hover_episodes` as engagement and `visible_ms` as opportunity. The " +
       "blind spots are the rows at the top: plenty of opportunity, no engagement.",
@@ -2530,7 +2539,7 @@ export const METRIC_REGISTRY = {
         measure: true,
       },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "The mix matters more than the totals: a hover-only object looks interactive but is not being " +
       "used; a drag-heavy one is a manipulator.",
@@ -2583,7 +2592,7 @@ export const METRIC_REGISTRY = {
         unit: "world-units",
       },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 10 },
+    limits: { maxRows: 10000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "Actionable for VR UI placement and first-person layout: an object whose mass sits beyond " +
       "arm's reach either needs moving or needs a ranged affordance.",
@@ -2683,7 +2692,7 @@ export const METRIC_REGISTRY = {
         measure: true,
       },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "Rows are bursts, not visitors: one frustrated session can produce several. Count distinct " +
       "`session_id` values before claiming how many people were affected.",
@@ -2727,7 +2736,7 @@ export const METRIC_REGISTRY = {
       max_dwell_ms: { description: "Longest single hover episode.", unit: "ms" },
       episodes: { description: "Hover episodes contributing to the totals.", unit: "count" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 25 },
     interpretation:
       "`dwell_ms / episodes` is the average hesitation. A long average on an object that is not " +
       "meant to be interactive is a false affordance; on one that is, it is a discoverability gap.",
@@ -2801,7 +2810,7 @@ export const METRIC_REGISTRY = {
       count: { description: "Events for the pairing.", unit: "count", measure: true },
       sessions: { description: "Distinct sessions that produced the pairing.", unit: "sessions" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "Compare `sessions` as well as `count`: a single power user on a gamepad can dominate `count` " +
       "while representing one visitor.",
@@ -2862,7 +2871,7 @@ export const METRIC_REGISTRY = {
       source: { description: "Input source (keyboard, gamepad, …).", unit: "label" },
       count: { description: "Times the action fired.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "Only actions the developer explicitly bound are captured, so the leaderboard is a view of " +
       "the *designed* shortcut surface — an absent action means it was never bound, not never used.",
@@ -2914,7 +2923,7 @@ export const METRIC_REGISTRY = {
         unit: "label",
       },
     },
-    limits: { maxRows: 200, maxSummaryRows: 20 },
+    limits: { maxRows: 200, maxSummaryRows: 20, defaultLimit: 100 },
     interpretation:
       "A discovery read, not a KPI: use it to find the real event names and prop keys before " +
       "filtering or funnelling on them. `count` and `sessions` are exact over the range; `props` " +
@@ -2986,7 +2995,7 @@ export const METRIC_REGISTRY = {
       avg_ms: { description: "Mean gesture duration.", unit: "ms" },
       max_ms: { description: "Longest single gesture.", unit: "ms" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 25 },
     interpretation:
       "A high orbit/pan share with little dolly means people are circling but not inspecting; heavy " +
       "`fly` in an XR session is the smooth-locomotion discomfort risk (see `xr_locomotion`).",
@@ -3034,7 +3043,7 @@ export const METRIC_REGISTRY = {
         unit: "world-units",
       },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "`active_segments / segments` is the share of the session spent moving. Distances are in " +
       "world units and only comparable within one scene's scale.",
@@ -3090,7 +3099,7 @@ export const METRIC_REGISTRY = {
         measure: true,
       },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "This is a coarse-grid revisit proxy, not true reverse-segment retracing: standing still " +
       "never counts, but circling a landmark does. Compare scenes at the same `cellSize`.",
@@ -3582,7 +3591,7 @@ export const METRIC_REGISTRY = {
       avg_fps: { description: "Mean FPS in the voxel.", unit: "fps", measure: true },
       min_fps: { description: "Worst single sample in the voxel.", unit: "fps" },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 8 },
+    limits: { maxRows: 10000, maxSummaryRows: 8, defaultLimit: 2000 },
     interpretation:
       "Rows come back worst-FPS-first, so the capped slice is the jankiest cells rather than an " +
       "arbitrary corner. A low-`samples` cell with terrible FPS is one unlucky moment, not a hot " +
@@ -3621,7 +3630,7 @@ export const METRIC_REGISTRY = {
       min_fps: { description: "Worst single sample of the day.", unit: "fps" },
       p50_fps: { description: "Median FPS across the day's samples.", unit: "fps" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 30 },
     interpretation:
       "Pooled per day, so a single busy session can move the average. Use it for direction of " +
       "travel, and `perf_distribution` over a narrower range for a decision.",
@@ -3665,7 +3674,7 @@ export const METRIC_REGISTRY = {
       avg_ms: { description: "Mean compile-stall duration.", unit: "ms" },
       max_ms: { description: "Worst single compile stall.", unit: "ms" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 25 },
     interpretation:
       "`max_ms` is what a visitor felt as a freeze; `total_ms` is what a warm-up pass could remove. " +
       "Most stalls cluster at first load, so a per-session view is more actionable than a range total.",
@@ -3908,7 +3917,7 @@ export const METRIC_REGISTRY = {
       vz: { description: "Voxel Z index.", unit: "index" },
       count: { description: "Errors and diagnostics in the voxel.", unit: "count", measure: true },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 8 },
+    limits: { maxRows: 10000, maxSummaryRows: 8, defaultLimit: 1000 },
     interpretation:
       "Setting `severity` or `category` narrows to engine diagnostics; setting `errorKind` narrows " +
       "to JS runtime errors. Leave all three unset to bin both streams together.",
@@ -3994,7 +4003,7 @@ export const METRIC_REGISTRY = {
       to: { description: "New capability token; `''` if unreported.", unit: "label" },
       changes: { description: "Times the transition was reported.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 50 },
     interpretation:
       "A fallback and its recovery are separate rows in opposite directions; a large imbalance " +
       'means sessions ended while degraded. `kind: "tracking"` rows are the XR signal behind ' +
@@ -4058,7 +4067,7 @@ export const METRIC_REGISTRY = {
         rateOf: "samples",
       },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "`rapid_segments / samples` is the share of the session spent turning uncomfortably fast. " +
       "Rapid view rotation correlates with simulator sickness, most acutely in a headset.",
@@ -4092,7 +4101,7 @@ export const METRIC_REGISTRY = {
       interactions: { description: "Interactions from the source.", unit: "count", measure: true },
       sessions: { description: "Distinct sessions that used it.", unit: "sessions" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 50 },
     interpretation:
       "Weigh `sessions` alongside `interactions`: hand tracking often shows few sessions with many " +
       "interactions (it is chatty), controllers the reverse.",
@@ -4137,7 +4146,7 @@ export const METRIC_REGISTRY = {
       started_at: { description: "First event timestamp.", unit: "timestamp" },
       ended_at: { description: "Last event timestamp.", unit: "timestamp" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "Abandonment is read from the span: `ended_at - started_at` short relative to the rest of the " +
       "cohort. Pair with `xr_rotation` and `xr_locomotion` to test whether discomfort explains it.",
@@ -4193,7 +4202,7 @@ export const METRIC_REGISTRY = {
       started_at: { description: "First event timestamp.", unit: "timestamp" },
       ended_at: { description: "Last event timestamp.", unit: "timestamp" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "Smooth locomotion is `fly_gestures - teleports`: a teleport emits both a fly gesture and a " +
       "teleport interaction (ADR 0025), so the raw `fly_gestures` over-counts smooth movement. A " +
@@ -4248,7 +4257,7 @@ export const METRIC_REGISTRY = {
       started_at: { description: "First event timestamp of the whole session.", unit: "timestamp" },
       ended_at: { description: "Last event timestamp of the whole session.", unit: "timestamp" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "The degraded share is `degraded_ms / (ended_at - started_at)` — the timestamps deliberately " +
       "bound the whole session, not just the tracking events, so that division is meaningful.",
@@ -4283,7 +4292,7 @@ export const METRIC_REGISTRY = {
       vz: { description: "Voxel Z index.", unit: "index" },
       count: { description: "Boundary approaches in the voxel.", unit: "count", measure: true },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 8 },
+    limits: { maxRows: 1000, maxSummaryRows: 8, defaultLimit: 1000 },
     interpretation:
       "A cluster means the experience asked visitors to move somewhere their physical room does not " +
       "allow — content to reposition, not a bug in the headset.",
@@ -4357,7 +4366,7 @@ export const METRIC_REGISTRY = {
       },
       near_ms: { description: "Total time spent inside the near-boundary zone.", unit: "ms" },
     },
-    limits: { maxRows: 1000, maxSummaryRows: 10 },
+    limits: { maxRows: 1000, maxSummaryRows: 10, defaultLimit: 500 },
     interpretation:
       "`near_ms / contacts` is how long an average approach lasted: many short contacts is a " +
       "cramped room, few long ones is content placed against the edge.",
@@ -4558,7 +4567,7 @@ export const METRIC_REGISTRY = {
         measure: true,
       },
     },
-    limits: { maxRows: 10000, maxSummaryRows: 10 },
+    limits: { maxRows: 10000, maxSummaryRows: 10, defaultLimit: 100 },
     interpretation:
       "Weights are distinct sessions, so a link reads as level-to-level retention. Compare a " +
       "scene's outgoing total against its incoming total to find where players stop.",
@@ -4657,7 +4666,7 @@ export const METRIC_REGISTRY = {
         unit: "ms",
       },
     },
-    limits: { maxRows: 500, maxSummaryRows: 10 },
+    limits: { maxRows: 500, maxSummaryRows: 10, defaultLimit: 50 },
     interpretation:
       "The conversion rate is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
       "with high dwell and low conversion is attractive but not convincing.",
@@ -4837,7 +4846,7 @@ export const METRIC_REGISTRY = {
           "metric — that `aboveMinSample` was decided on.",
       },
     },
-    limits: { maxRows: 150, maxSummaryRows: 10, maxLimit: 50 },
+    limits: { maxRows: 150, maxSummaryRows: 10, defaultLimit: 10, maxLimit: 50 },
     interpretation:
       "Read the rows in order: risers first, then fallers, then the ones that did not move. |z| is " +
       "'how many typical swings': under ~2 the move is inside this metric's ordinary noise, over " +
@@ -5135,7 +5144,7 @@ export const METRIC_REGISTRY = {
       since: { description: "Start of the scored window, epoch ms.", unit: "epoch-ms" },
       until: { description: "End of the scored window, epoch ms.", unit: "epoch-ms" },
     },
-    limits: { maxRows: 10, maxSummaryRows: 10 },
+    limits: { maxRows: 10, maxSummaryRows: 10, defaultLimit: 5 },
     interpretation:
       "The score is a **comparison, not a grade**: it says how this scene is doing against the " +
       "rest of this project's recent past, so a project where everything is equally bad reads 50 " +
