@@ -431,7 +431,10 @@ the same comparison. Read `ci95` first: if it contains 0, the data doesn't separ
 the rest.
 
 `testVariants` takes 2 to 50 different names. One name, a name twice, or something that isn't a list
-is a `400`. So is a list without a `conversion`, or one that names the conversion event itself.
+is a `400`. So is a list without a `conversion`, or one that names an event the `conversion` matches too.
+`format=summary`, and `compare` on the `query` endpoint, leave the test out, so together with
+`testVariants` they are a `400` as well: use `table` or `full`, and send one query per range. A long
+list can exceed what a URL may hold; send that one to [`POST /api/v1/query`](#one-query-endpoint-the-query-dsl) instead.
 Without it, `p`, `ci95` and the four counts are `null`, and the rest of the row is the same.
 
 - **Report a variant when it's shown**, to everyone who sees it, and name only such events. If a

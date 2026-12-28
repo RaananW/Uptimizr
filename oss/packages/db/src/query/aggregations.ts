@@ -3473,67 +3473,79 @@ function leaderboardPredicate(bag: ParamBag, step: FunnelStepInput, prefix: stri
  * The starts are read from `events` and not from the ranked rows, so a named variant
  * that `variant.name` or `limit` keeps out of the result still counts in the others'
  * rest.
+ *
+ * Written for SQL Server, which runs a CTE again for every reference and plans a
+ * project it has no statistics for as if it had one row. So each step is read once,
+ * nothing is joined, and the steps carry a variant's position in `names`: a sort over
+ * the `nvarchar(max)` name asks for more memory than a small server has.
  */
 function variantTest(
   bag: ParamBag,
   variant: FunnelStepInput,
   names: readonly string[],
   scope: string,
-): { ctes: string[]; columns: string } {
-  const named = names.map((name, i) => bag.add(`testVariant${i}`, "string", name)).join(", ");
+): { ctes: string[]; columns: string; join: string } {
+  const params = names.map((name, i) => bag.add(`testVariant${i}`, "string", name));
+  const named = params.join(", ");
+  const position = (column: string): string =>
+    `CASE ${column} ${params.map((param, i) => `WHEN ${param} THEN ${i}`).join(" ")} END`;
   const shown = leaderboardPredicate(bag, { ...variant, name: undefined }, "t");
   const forNamed = (expression: string): string =>
     `CASE WHEN vc.variant IN (${named}) THEN ${expression} ELSE NULL END`;
 
   return {
     ctes: [
-      // The first time each session saw each named variant.
-      `named_view AS (
-        SELECT session_id, name AS variant, min(ts) AS t0
+      // Each named variant shown (its position) and each conversion (no position). Two
+      // branches and not one `OR`, which makes DuckDB compare every row to every name.
+      `marks AS (
+        SELECT session_id, ts, ${position("name")} AS variant
         FROM events
         WHERE ${scope} AND ${shown} AND name IN (${named})
-        GROUP BY session_id, name
-      )`,
-      `session_start AS (
-        SELECT session_id, min(t0) AS start_ts
-        FROM named_view
-        GROUP BY session_id
-      )`,
-      // The one variant it saw then; no row when there were several.
-      `started_with AS (
-        SELECT nv.session_id AS session_id, min(nv.variant) AS variant, min(nv.t0) AS start_ts
-        FROM named_view nv
-        JOIN session_start ss ON ss.session_id = nv.session_id
-        WHERE nv.t0 = ss.start_ts
-        GROUP BY nv.session_id
-        HAVING count(*) = 1
-      )`,
-      `conversion_span AS (
-        SELECT session_id, min(ts) AS first_ts, max(ts) AS last_ts, 1 AS found
+        UNION ALL
+        SELECT session_id, ts, NULL AS variant
         FROM conversions
-        GROUP BY session_id
       )`,
-      // Without a match the joined columns are NULL. A ClickHouse client that lacks the
-      // settings of ours gets 1970 and 0 instead; `found` keeps that from reading as
-      // an early conversion.
+      // The first time each session saw each of them, and one row for its conversions.
+      `session_marks AS (
+        SELECT session_id, variant, min(ts) AS t0
+        FROM marks
+        GROUP BY session_id, variant
+      )`,
+      // Beside each: when the session started, when it first converted, and how many
+      // variants it saw at that same time.
+      `session_starts AS (
+        SELECT variant, t0,
+               min(CASE WHEN variant IS NOT NULL THEN t0 END) OVER (PARTITION BY session_id) AS start_ts,
+               min(CASE WHEN variant IS NULL THEN t0 END) OVER (PARTITION BY session_id) AS first_conversion,
+               count(variant) OVER (PARTITION BY session_id, t0) AS tied
+        FROM session_marks
+      )`,
+      // A variant that no session started with keeps its row, with 0. A conversion that
+      // isn't before the start is after it.
+      `variant_starts AS (
+        SELECT variant,
+               sum(CASE WHEN t0 = start_ts AND tied = 1
+                         AND (first_conversion IS NULL OR first_conversion >= start_ts)
+                        THEN 1 ELSE 0 END) AS started,
+               sum(CASE WHEN t0 = start_ts AND tied = 1 AND first_conversion >= start_ts
+                        THEN 1 ELSE 0 END) AS converted
+        FROM session_starts
+        WHERE variant IS NOT NULL
+        GROUP BY variant
+      )`,
       `variant_test AS (
-        SELECT sw.variant AS variant,
-               count(*) AS started,
-               sum(CASE WHEN cs.last_ts >= sw.start_ts THEN 1 ELSE 0 END) AS converted
-        FROM started_with sw
-        LEFT JOIN conversion_span cs ON cs.session_id = sw.session_id
-        WHERE CASE WHEN cs.found = 1 AND cs.first_ts < sw.start_ts THEN 0 ELSE 1 END = 1
-        GROUP BY sw.variant
-      )`,
-      `test_total AS (
-        SELECT coalesce(sum(started), 0) AS started, coalesce(sum(converted), 0) AS converted
-        FROM variant_test
+        SELECT variant, started, converted,
+               sum(started) OVER () AS all_started,
+               sum(converted) OVER () AS all_converted
+        FROM variant_starts
       )`,
     ],
-    columns: `${forNamed("coalesce(vt.started, 0)")} AS started_sessions,
-        ${forNamed("coalesce(vt.converted, 0)")} AS started_conversions,
-        ${forNamed("tt.started - coalesce(vt.started, 0)")} AS rest_sessions,
-        ${forNamed("tt.converted - coalesce(vt.converted, 0)")} AS rest_conversions`,
+    // A named variant in the result was shown, so it always has a row to join.
+    columns: `${forNamed("vt.started")} AS started_sessions,
+        ${forNamed("vt.converted")} AS started_conversions,
+        ${forNamed("vt.all_started - vt.started")} AS rest_sessions,
+        ${forNamed("vt.all_converted - vt.converted")} AS rest_conversions`,
+    join: `LEFT JOIN variant_test vt ON vt.variant = ${position("vc.variant")}`,
   };
 }
 
@@ -3696,10 +3708,7 @@ export function buildVariantLeaderboard(
         NULL AS started_conversions,
         NULL AS rest_sessions,
         NULL AS rest_conversions`;
-  const testJoin =
-    test != null
-      ? "\n      LEFT JOIN variant_test vt ON vt.variant = vc.variant\n      CROSS JOIN test_total tt"
-      : "";
+  const testJoin = test != null ? `\n      ${test.join}` : "";
   const conversionsSelect = hasConversion ? `coalesce(cv.conversions, 0)` : `0`;
   const convJoin = hasConversion ? `\n      LEFT JOIN converted cv ON cv.variant = vc.variant` : "";
 

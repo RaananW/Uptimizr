@@ -148,11 +148,33 @@ describe("testVariants (#365)", () => {
     expect(issues({ testVariants: ["red", "blue"] })).toEqual([
       expect.objectContaining({ code: "missing_filter", path }),
     ]);
+    const refused = [expect.objectContaining({ code: "unsupported_filter", path })];
     for (const conversion of [order, { type: "custom" }]) {
-      expect(issues({ testVariants: ["red", "order"], conversion })).toEqual([
-        expect.objectContaining({ code: "unsupported_filter", path }),
-      ]);
+      expect(issues({ testVariants: ["red", "order"], conversion })).toEqual(refused);
     }
+    // Some picks are conversions: those on the till.
+    const variant = { type: "mesh_interaction" };
+    for (const name of ["pick", undefined]) {
+      const conversion = { type: "mesh_interaction", mesh: "till", name };
+      expect(issues({ testVariants: ["pick", "hover"], variant, conversion })).toEqual(refused);
+    }
+  });
+
+  it.each([
+    ["summary", { format: "summary" }],
+    ["a range to compare with", { compare: { range: { since: 1, until: 2 } } }],
+    ["a segment to compare with", { compare: { segment: { scene: "lobby" } } }],
+  ])("refuses %s, which leaves the test out", (_, extra) => {
+    const filters = { testVariants: ["red", "blue"], conversion: order };
+    const refused = validateQuery(query("variant_leaderboard", { filters, ...extra })).issues;
+    expect(refused).toEqual([
+      expect.objectContaining({
+        path: "filters.testVariants",
+        message: expect.stringMatching(/leaves out the test/),
+      }),
+    ]);
+    const without = query("variant_leaderboard", { filters: { conversion: order }, ...extra });
+    expect(validateQuery(without).issues).toEqual([]);
   });
 });
 

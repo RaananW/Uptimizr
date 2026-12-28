@@ -227,6 +227,17 @@ describe("POST /api/v1/query", () => {
     expect(res.body).toContain("testVariants");
   });
 
+  it.each([
+    ["summary", { format: "summary" }],
+    ["compare", { compare: { range: PARITY_RANGE } }],
+  ])("refuses testVariants with %s, which would drop the test (#365)", async (_, extra) => {
+    const conversion = { type: "custom", name: "purchase" };
+    const filters = { conversion, testVariants: ["red", "blue"] };
+    const res = await post(query("variant_leaderboard", { filters, ...extra }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("leaves out the test");
+  });
+
   it("honours the row cap", async () => {
     const res = await post(query("top_meshes", { limit: 1 }));
     const body = res.json() as { meta: { truncated: boolean }; rows: unknown[] };

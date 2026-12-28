@@ -72,8 +72,8 @@ Work through the method below with the read-only tools it names, then answer.
    nothing in the data reveals it. So never name a receipt or a confirmation, and say that the
    result rests on this.
 
-   Read the rows with `format: "full"` or `"table"`: the summary leaves out the test and its
-   counts. Each named row tests the sessions that **started** with it against **the rest**: the
+   Use `format: "full"` or `"table"` and no `compare`: the summary and a comparison leave out the
+   test, so they are refused. Each named row tests the sessions that **started** with it against **the rest**: the
    sessions that started with another named one. Compare `started_conversions / started_sessions`
    with `rest_conversions / rest_sessions`, and never quote `p` beside `conversions / sessions`,
    which is about everyone who viewed the variant. Read `ci95` before `p`: an interval that contains

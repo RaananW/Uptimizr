@@ -754,11 +754,11 @@ describe("collector app", () => {
       },
     });
     const app = await buildApp({ store, config });
-    const get = (testVariants: string, conversion?: object) =>
+    const get = (testVariants: string, conversion?: object, format = "full") =>
       app.inject({
         method: "GET",
         url:
-          `/api/v1/variant-leaderboard?testVariants=${encodeURIComponent(testVariants)}` +
+          `/api/v1/variant-leaderboard?format=${format}&testVariants=${encodeURIComponent(testVariants)}` +
           (conversion ? `&conversion=${encodeURIComponent(JSON.stringify(conversion))}` : ""),
         headers: { "x-api-key": "valid-key" },
       });
@@ -775,13 +775,16 @@ describe("collector app", () => {
       ['{"red":1}', order, "2 to 50 different"],
       ['["red","blue"]', undefined, "needs a `conversion`"],
       ['["red","order"]', order, 'names "order"'],
-      ['["red","blue"]', { type: "custom" }, "matches every event"],
+      ['["red","blue"]', { type: "custom" }, "also matches events"],
     ];
     for (const [list, conversion, message] of refused) {
       const res = await get(list, conversion);
       expect(res.statusCode, list).toBe(400);
       expect((res.json() as { error: string }).error, list).toContain(message);
     }
+    const summary = await get('["red","blue"]', order, "summary");
+    expect(summary.statusCode).toBe(400);
+    expect(summary.body).toContain("leaves out the test");
     expect(received).toHaveLength(1);
     await app.close();
   });

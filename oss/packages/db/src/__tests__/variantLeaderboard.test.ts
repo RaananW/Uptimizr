@@ -439,6 +439,53 @@ describe("buildVariantLeaderboard", () => {
       expect(late.red).toMatchObject({ rest_sessions: 80 + 60, rest_conversions: 16 });
     });
 
+    it("counts only variants inside the time range", async () => {
+      const outside = [...Array(20).keys()].flatMap((i) => [
+        ev(`red-${i}`, "blue", T0 - 30_000),
+        ev(`green-${i}`, "red", T0 + 30_000),
+      ]);
+      const seen = [...cohort("red", 100, 40), ...cohort("blue", 80, 16)];
+      await insertEvents(db, [...seen, ...outside]);
+      const range = { since: T0, until: T0 + 10_000 };
+      const v = byVariant(await run(db, { ...OPTS, ...range }));
+      expect(v.red).toMatchObject({ started_sessions: 100, rest_sessions: 80 });
+      const wide = byVariant(await run(db, OPTS));
+      expect(wide.red).toMatchObject({ started_sessions: 100, rest_sessions: 100 });
+    });
+
+    it("counts only sessions in the camera mode", async () => {
+      const starts = [...Array(30).keys()].map(
+        (i) =>
+          ({
+            ...ev(`red-${i}`, "", T0 - 1_000),
+            type: "session_start",
+            scene: { cameraType: "arc-rotate", cameraName: "c", meshCount: 1 },
+          }) as unknown as AnyEvent,
+      );
+      const blue = starts.map((e, i) => ({ ...e, sessionId: `blue-${i}` }));
+      await insertEvents(db, [
+        ...cohort("red", 100, 20),
+        ...cohort("blue", 80, 16),
+        ...starts,
+        ...blue,
+      ]);
+      const v = byVariant(await run(db, { ...OPTS, cameraType: "arc-rotate" }));
+      expect(v.red).toMatchObject({ started_sessions: 30, started_conversions: 20 });
+      expect(v.red).toMatchObject({ rest_sessions: 30, rest_conversions: 16 });
+    });
+
+    it("reads each step of the test once and joins none", async () => {
+      // SQL Server runs a CTE again for every reference, for each row of a nested loop.
+      const reads = (opts: typeof OPTS | Omit<typeof OPTS, "testVariants">): number =>
+        buildVariantLeaderboard(PID, opts, duckdbDialect).query.split("FROM events").length - 1;
+      const { testVariants: _, ...unnamed } = OPTS;
+      expect(reads(OPTS)).toBe(reads(unnamed) + 1);
+      const { query } = buildVariantLeaderboard(PID, OPTS, duckdbDialect);
+      for (const step of ["marks", "session_marks", "session_starts", "variant_starts"]) {
+        expect(query.match(new RegExp(`(FROM|JOIN) ${step}\\b`, "g")), step).toHaveLength(1);
+      }
+    });
+
     it("reports nothing against a variant that never occurs", async () => {
       await insertEvents(db, cohort("red", 100, 40));
       const rows = await run(db, { ...OPTS, testVariants: ["red", "Blue"] });
@@ -455,7 +502,7 @@ describe("buildVariantLeaderboard", () => {
           expect(row).toMatchObject({ ...NO_COUNTS, ...UNTESTED });
         }
         const { query } = buildVariantLeaderboard(PID, opts, duckdbDialect);
-        expect(query).not.toMatch(/named_view|test_total/);
+        expect(query).not.toContain("variant_test");
       }
       // The other columns don't depend on it.
       const plain = (rows: VariantLeaderboardRow[]) =>

@@ -375,28 +375,35 @@ export function segmentableDimensions(metric: MetricDefinition): readonly string
 }
 
 /** What {@link testVariantsIssue} looks at. Predicates as in `@uptimizr/schema`. */
-export type TestVariantsRequest = Pick<QueryFilters, "variant" | "conversion" | "testVariants">;
+export type TestVariantsRequest = Pick<QueryFilters, "variant" | "conversion" | "testVariants"> &
+  Partial<Pick<QueryV1, "format" | "compare">>;
 
 /**
  * Why `testVariants` can't be answered, or `undefined` when it can. The endpoint,
- * the DSL and the in-browser demo refuse with this, because the rows would look as
- * if a test had been made.
+ * the DSL and the in-browser demo refuse with this, because the answer would look as
+ * if a test had been made, or as if it had found nothing.
  */
 export function testVariantsIssue(request: TestVariantsRequest): string | undefined {
-  const { variant = { type: "custom" }, conversion, testVariants } = request;
+  const { variant = { type: "custom" }, conversion, testVariants, format, compare } = request;
   if (testVariants == null) return undefined;
   if (conversion == null) {
     return "`testVariants` needs a `conversion`: without a success event there is nothing to test";
   }
-  // A named variant whose every event is itself a conversion "converts" at 100%.
-  const sameEvents =
-    conversion.type === variant.type &&
-    (!conversion.mesh || conversion.mesh === (variant.mesh ?? ""));
-  if (sameEvents && !conversion.name) {
-    return "`conversion` matches every event in `testVariants`: give it the `name` of the success event";
+  if (compare != null) {
+    return "`compare` leaves out the test that `testVariants` asks for: send one query per range or segment";
   }
-  if (sameEvents && testVariants.includes(conversion.name ?? "")) {
-    return `\`testVariants\` names "${conversion.name}", which is the \`conversion\` itself`;
+  if (format === "summary") {
+    return "`format=summary` leaves out the test that `testVariants` asks for: use `table` or `full`";
+  }
+  // Events of a named variant that are conversions themselves "convert" at 100%.
+  const overlap =
+    conversion.type === variant.type &&
+    (!conversion.mesh || !variant.mesh || conversion.mesh === variant.mesh);
+  if (overlap && !conversion.name) {
+    return "`conversion` also matches events of the variants in `testVariants`: give it the `name` of the success event";
+  }
+  if (overlap && testVariants.includes(conversion.name ?? "")) {
+    return `\`testVariants\` names "${conversion.name}", which \`conversion\` matches too`;
   }
   return undefined;
 }
@@ -587,7 +594,11 @@ export function validateQuery(query: QueryV1): QueryValidation {
   }
 
   if (acceptedSet.has("testVariants")) {
-    const message = testVariantsIssue(query.filters ?? {});
+    const message = testVariantsIssue({
+      ...query.filters,
+      format: query.format,
+      compare: query.compare,
+    });
     if (message != null) {
       const code = query.filters?.conversion == null ? "missing_filter" : "unsupported_filter";
       issues.push({ code, path: "filters.testVariants", message });

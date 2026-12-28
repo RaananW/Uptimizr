@@ -3697,8 +3697,11 @@ Two optional single-predicate params reuse the funnel-step shape (`type` /`name`
   `conversions` is `0` for every row (views-only).
 - **`testVariants`** — a JSON array with the names of 2 to 50 different variants to
   test against each other. Without it, `p`, `ci95` and the four counts are `null`. A
-  list the test can't use is a `400`: one name, a name twice, no `conversion`, or the
-  conversion event itself among the names.
+  list the test can't use is a `400`: one name, a name twice, no `conversion`, or a
+  name whose events the `conversion` matches too. So is `format=summary`, and `compare`
+  on the query endpoint, because both leave the test out: use `table` or `full`, and
+  send one query per range. A long list can exceed what a URL may hold; send that one
+  to `POST /api/v1/query` instead.
 
 **Conversion rate** is derived client-side by `CollectorApi.variantLeaderboard` as
 `conversions / sessions` (ordered and session-based: the success event must occur at

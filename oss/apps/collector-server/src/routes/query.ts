@@ -2315,7 +2315,7 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
     async (req, reply) => {
       const projectId = await authProject(req, reply, store);
       if (!projectId) return reply;
-      const { since, until, scene, cameraMode, variant, conversion, testVariants, limit } =
+      const { since, until, scene, cameraMode, variant, conversion, testVariants, limit, format } =
         req.query;
 
       const parsePredicate = (raw: string, field: string) => {
@@ -2364,6 +2364,7 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
           variant: variantPred,
           conversion: conversionPred,
           testVariants: names,
+          format,
         });
         if (issue != null) return reply.code(400).send({ error: issue });
       }
