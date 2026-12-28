@@ -149,10 +149,11 @@ package re-exports `summarizeRows`, `tableResult` and the rest from its root, to
 schemas of the envelopes.
 
 > The subpath `@uptimizr/db/summary` is **deprecated** and will go in the next major version. Import
-> the summariser from `@uptimizr/metrics/summary` and the schemas from `@uptimizr/metrics`, where
-> `tableResultSchema` is `tableEnvelopeSchema`, `resultSummarySchema` is `summaryEnvelopeSchema`, and
-> `resultEnvelopeSchema` takes `(row, full)` instead of `(full, row)`. `queryEnvelopeSchema` stays at
-> the root of this package.
+> the summariser from `@uptimizr/metrics/summary`, and the schemas from the root of this package, which
+> keeps them. `@uptimizr/metrics` has all but `queryEnvelopeSchema`, with some differences:
+> `tableResultSchema` is `tableEnvelopeSchema` there, `resultSummarySchema` is
+> `summaryEnvelopeSchema`, and `resultEnvelopeSchema` takes `(row, full)` instead of `(full, row)`. That
+> last one still compiles with its arguments the wrong way round, and then rejects valid rows.
 
 ## Extending
 

@@ -6,7 +6,7 @@
  * list is explicit, so what is added there doesn't become part of this package's API.
  *
  * @deprecated The subpath will go in the next major version. Import the summariser from
- * `@uptimizr/metrics/summary` and the schemas from `@uptimizr/metrics`.
+ * `@uptimizr/metrics/summary` and the schemas from the root of this package.
  */
 
 export {
