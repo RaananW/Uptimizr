@@ -106,9 +106,11 @@ export const clickhouseDialect: Dialect = {
     return `toString(${expr})`;
   },
   jsonText(column, ...path) {
-    // ClickHouse JSONExtractString takes the nested key path as trailing args.
+    // The nested key path goes in as trailing args. `Nullable(String)` and not
+    // `JSONExtractString`, which returns `''` for an absent key: the other engines
+    // yield NULL there, and callers coalesce to their own default.
     const keys = path.map((p) => `'${p}'`).join(", ");
-    return `JSONExtractString(${column}, ${keys})`;
+    return `JSONExtract(${column}, ${keys}, 'Nullable(String)')`;
   },
   jsonInt(column, ...path) {
     // `Nullable(Int64)` makes an absent / non-integer key yield NULL (parity with

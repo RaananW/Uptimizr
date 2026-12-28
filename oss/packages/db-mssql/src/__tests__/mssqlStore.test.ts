@@ -113,12 +113,13 @@ function ev(type: string, ts: number, extra: Record<string, unknown> = {}): AnyE
 }
 
 /**
- * The parity fixtures plus one or more events of every type they lack, so the
- * cross-engine smoke below exercises non-empty results for the builders that
- * `PARITY_CASES` only covers on empty input.
+ * The parity fixtures plus one or more events of every type their first project
+ * lacks, so the cross-engine smoke below finds something in that project for every
+ * builder and filter.
  */
 const EXTENDED_EVENTS: AnyEvent[] = [
-  ...PARITY_EVENTS,
+  // Only the project the test reads: every one of its cases inserts these again.
+  ...PARITY_EVENTS.filter((event) => event.projectId === PID),
   ev("mesh_interaction", T0 + 2_500, { mesh: "box", kind: "hover", source: "mouse" }),
   ev("mesh_interaction", T0 + 2_600, {
     mesh: "box",

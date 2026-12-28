@@ -41,7 +41,7 @@ describe("clickhouseDialect", () => {
     expect(d.toDate("ts")).toBe("toDate(ts)");
     expect(d.toText("day")).toBe("toString(day)");
     expect(d.jsonText("payload", "device", "engine")).toBe(
-      "JSONExtractString(payload, 'device', 'engine')",
+      "JSONExtract(payload, 'device', 'engine', 'Nullable(String)')",
     );
   });
 

@@ -2522,7 +2522,8 @@ exactly what it always has.
 Anything not in that table is computed at one fixed grain and says so: asking to group it by
 something else is a `400` naming the grain it does support. `device.isMobile` is never a group-by —
 it is a boolean, and would key rows as `true`/`false` on one engine and `1`/`0` on another. Filter by
-it, or group by `device.os`.
+it, or group by `device.os`. A session that doesn't report `cameraMode` or a `device.*` value is
+counted under `null`, on every store. In a comparison, that row has an empty name.
 
 #### Comparing two windows or two segments
 

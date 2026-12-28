@@ -498,7 +498,9 @@ export {
 // runs DuckDB-vs-golden; the scale tier reuses these to run DuckDB-vs-ClickHouse.
 export {
   PARITY_PROJECT_ID,
+  PARITY_CHANNELS_PROJECT_ID,
   PARITY_VARIANT_PROJECT_ID,
+  PARITY_WALK_PROJECT_ID,
   PARITY_T0,
   PARITY_RANGE,
   PARITY_DAY_RANGE,
@@ -515,6 +517,7 @@ export {
 export type { ParityRow, ParityCompareOptions } from "./parity/compare.js";
 export { GENERIC_PARITY_CASE_NAMES, PARITY_CASES } from "./parity/cases.js";
 export type { ParityCase } from "./parity/cases.js";
+export { diffRowSchema } from "./parity/rowSchema.js";
 
 // --- Session narrative (ADR 0051 §7, design sketch §G.2) ---
 // The pure compaction of one session's raw event stream into an ordered,

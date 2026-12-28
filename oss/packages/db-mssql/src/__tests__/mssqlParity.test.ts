@@ -18,9 +18,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PARITY_CASES,
+  PARITY_CHANNELS_PROJECT_ID,
   PARITY_EVENTS,
   createDuckdbClient,
   diffParity,
+  diffRowSchema,
   duckdbDialect,
   duckdbInsertEvents,
   migrateDuckdb,
@@ -33,7 +35,7 @@ import {
 } from "@uptimizr/db";
 import type { MssqlClient } from "../client.js";
 import { migrateMssql } from "../migrations.js";
-import { insertEvents } from "../events.js";
+import { getSessionEvents, insertEvents } from "../events.js";
 import { runMssqlQuery } from "../queries.js";
 import {
   discardTestDatabase,
@@ -66,7 +68,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
     if (duck) await duck.close();
   });
 
-  it("covers all 69 aggregations, plus the query DSL and the insight bucket series", () => {
+  it("covers every aggregation, plus the query DSL and the insight bucket series", () => {
     expect(PARITY_CASES.map((c) => c.name)).toEqual([
       "listSessions",
       "pointerHeatmap",
@@ -78,6 +80,8 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "gazeHeatmap",
       "gazeHeatmapStats",
       "cameraDirectionHeatmap",
+      "viewCoverageHistogram",
+      "viewCoverageHistogramFull",
       "cameraPositionHeatmap",
       "sessionTrajectory",
       "aggregateTrajectories",
@@ -89,6 +93,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "topMeshesCapped",
       "meshDwell",
       "meshBlindSpots",
+      "meshBlindSpotsEngaged",
       "topMeshesBySource",
       "topMeshesTrend",
       "meshInteractionKinds",
@@ -101,10 +106,15 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "fpsHistogram",
       "frameTimePercentiles",
       "jankRate",
+      "perfChurn",
+      "perfChurnEmpty",
       "perfByDevice",
+      "perfByDeviceDetails",
       "perfByScene",
       "resourcePercentiles",
+      "resourcePercentilesEmpty",
       "stabilityCounts",
+      "stabilityCountsEmpty",
       "graphicsDiagnosticCounts",
       "errorHeatmap",
       "boundaryHeatmap",
@@ -112,6 +122,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "boundaryContacts",
       "renderingTechnology",
       "deadClicks",
+      "deadClicksMissed",
       "rageClicks",
       "hoverDwell",
       "compileStalls",
@@ -119,6 +130,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "arPlacementAttempts",
       "arPlacementSurfaces",
       "resourceSummary",
+      "resourceSummaryEmpty",
       "capabilityChanges",
       "cameraGestures",
       "perfDaily",
@@ -126,6 +138,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "distinctScenes",
       "timeseries",
       "eventTypeCounts",
+      "eventTypeCountsChannels",
       "sceneCoverage",
       "perfHeatmap",
       "cameraDistance",
@@ -137,10 +150,25 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "xrLocomotion",
       "trackingQuality",
       "interactionsBySource",
+      "interactionsBySourceChannels",
       "funnel",
+      "sceneRetention",
       "loadBounceFunnel",
       "variantLeaderboard",
       "variantLeaderboardRest",
+      "listSessionsWalk",
+      "sessionTrajectoryWalk",
+      "aggregateTrajectoriesWalk",
+      "cameraPositionHeatmapWalk",
+      "sceneCoverageWalk",
+      "backtrackRatioWalk",
+      "perfHeatmapWalk",
+      "boundaryHeatmapWalk",
+      "errorHeatmapWalk",
+      "clickGazeRayWalk",
+      "flowHeatmapByStandpointWalk",
+      "arPlacementTimeToPlaceTiny",
+      "loadBounceFunnelHuge",
       // Compiled through the query DSL rather than called directly (ADR 0051 §3):
       // the delegated compiler's specs must execute here like any other.
       "dsl:topMeshes",
@@ -153,6 +181,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       "dsl:genericMeshesByScene",
       "dsl:genericEventCountsByScene",
       "dsl:genericEventCountsByEngine",
+      "dsl:genericEventCountsByOs",
       "dsl:genericMeshSourcesByScene",
       "dsl:genericInteractionsByCameraMode",
       // The one query behind both insight primitives (ADR 0051 §4), one case per
@@ -175,6 +204,15 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
     ]);
   });
 
+  it("reads every channel back as it was sent", async () => {
+    const events = PARITY_EVENTS.filter((e) => e.projectId === PARITY_CHANNELS_PROJECT_ID);
+    for (const session of new Set(events.map((e) => e.sessionId))) {
+      expect(await getSessionEvents(ms, PARITY_CHANNELS_PROJECT_ID, session)).toEqual(
+        events.filter((e) => e.sessionId === session),
+      );
+    }
+  });
+
   for (const parityCase of PARITY_CASES) {
     it(`matches golden: ${parityCase.name}`, async () => {
       const spec = parityCase.build(mssqlDialect);
@@ -187,6 +225,7 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
         // coerces at its edge for every metric, not per column type.
         numericColumns: numericColumnsForSpec(spec),
       });
+      errors.push(...diffRowSchema(parityCase, spec, rows));
       expect(errors, errors.join("\n")).toEqual([]);
     });
 
