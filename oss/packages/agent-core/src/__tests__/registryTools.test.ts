@@ -86,6 +86,10 @@ describe("registryToTools", () => {
     for (const tool of tools) {
       const { limit, format } = tool.inputSchema as Record<string, z.ZodType | undefined>;
       if (limit == null) continue;
+      if (tool.name === "insight_movers") {
+        expect(limit.description).toMatch(/^Maximum rows per group: .*Default 10 each\.$/);
+        continue;
+      }
       const { defaultLimit } = getMetric(tool.name)!.limits;
       // The number that really applies, or that the argument does nothing.
       expect(limit.description?.split(" This metric can")[0], tool.name).toBe(

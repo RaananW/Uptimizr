@@ -590,6 +590,25 @@ describe("tableResult", () => {
     expect(caveats).toContain("reached its cap of 25 rows, so there may be more");
   });
 
+  it("doesn't pass off the returned rows as the whole range", () => {
+    const ranked = [
+      { mesh: "a", count: 60 },
+      { mesh: "b", count: 40 },
+    ];
+    const whole = summarizeRows("top_meshes", ranked, { maxRows: 1 })!.reading;
+    expect(whole).toContain("(60% of 100). The remaining 1 mesh hold 40%.");
+    expect(whole).not.toContain("returned");
+    const cut = summarizeRows("top_meshes", ranked, { limit: 2, maxRows: 1 })!.reading;
+    expect(cut).toContain("(60% of 100, the total of the returned rows)");
+    expect(cut).toContain("The remaining 1 returned mesh hold 40% of that total.");
+    expect(cut).toContain("Sample: 100 events in the returned rows.");
+
+    const cells = [{ vx: 0, vy: 0, vz: 0, count: 9 }];
+    const map = summarizeRows("world_heatmap", cells, { limit: 1 })!.reading;
+    expect(map).toContain("over 1 returned voxel");
+    expect(map).toContain("of the total of the returned rows)");
+  });
+
   it("never calls a result cut when the metric has no cap", () => {
     const rows = Array.from({ length: 1500 }, (_, index) => ({ bucket: index, events: 1 }));
     expect(tableResult("timeseries", rows, { limit: 5 })?.meta.truncated).toBe(false);

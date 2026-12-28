@@ -497,6 +497,12 @@ export function summarizeComparison(
         `(${totalDelta >= 0 ? "+" : ""}${formatNumber(totalDelta)}` +
         `${totalPct == null ? "" : `, ${totalPct >= 0 ? "+" : ""}${formatShare(totalPct)}`}) ${window}.`;
 
+  // A cut side was totalled over the rows it returned, not over the whole window.
+  const scope =
+    meta.truncated && (meta.current.total != null || meta.previous.total != null)
+      ? " Totals are of the returned rows only."
+      : "";
+
   const biggest = top[0];
   const mover =
     biggest == null || biggest.delta == null || biggest.label.length === 0
@@ -529,7 +535,7 @@ export function summarizeComparison(
     top,
     rest: { rows: restRows.length, delta: restDelta },
     ...(meta.overall != null ? { overall: meta.overall } : {}),
-    reading: `${headline}${mover}${trend}`,
+    reading: `${headline}${scope}${mover}${trend}`,
     caveats: meta.caveats,
   };
 }

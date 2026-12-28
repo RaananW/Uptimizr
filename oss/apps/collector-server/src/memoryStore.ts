@@ -203,7 +203,7 @@ export function createMemoryStore({
     // No SQL is compiled here, so there is no plan to show; `explain` falls back
     // to the registry-derived warnings (#304).
     describeMetric: () => null,
-    listSessions: async () => {
+    listSessions: async (_projectId, opts = {}) => {
       const bySession = new Map<string, AnyEvent[]>();
       for (const e of events) {
         if (e.projectId !== projectId) continue;
@@ -211,7 +211,7 @@ export function createMemoryStore({
         list.push(e);
         bySession.set(e.sessionId, list);
       }
-      return [...bySession.entries()].map(([sessionId, list]) => {
+      const rows = [...bySession.entries()].map(([sessionId, list]) => {
         const sorted = [...list].sort((a, b) => a.ts - b.ts);
         const first = sorted[0]!;
         const last = sorted[sorted.length - 1]!;
@@ -227,6 +227,8 @@ export function createMemoryStore({
           ended_at: new Date(last.ts).toISOString(),
         };
       });
+      rows.sort((a, b) => (a.started_at < b.started_at ? 1 : -1));
+      return rows.slice(0, opts.limit ?? defaultLimit("list_sessions"));
     },
     pointerHeatmap: async () => [],
     meshUvHeatmap: async () => [],

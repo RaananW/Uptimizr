@@ -2081,8 +2081,11 @@ self-describing without a second lookup:
 because then nothing shows whether more exist. The cap is the `limit` you send. Without one it is
 the metric's own default, `limits.defaultLimit` in the registry: 25 rows for `top_meshes`, 2,000
 for `position_heatmap`. That is usually far below `maxRows`, which is the most you can ask for. A
-metric without a `defaultLimit` always returns all its rows. `summary` has no such field; its
-`caveats` say that there may be more. The bare rows of `full` can't say it at all.
+metric without a `defaultLimit` always returns all its rows, except `session_narrative`, which stops
+at `maxEntries` (200 unless you set it). For `insight_movers` the limit applies to risers, fallers
+and unmoved metrics separately. `summary` has no such field; its `caveats` say that there may be
+more, and its `reading` says that shares and totals are of the returned rows. The bare rows of `full`
+can't say it at all.
 
 `summary` is the one to reach for from an agent: a **bounded** digest capped at
 the metric's `limits.maxSummaryRows`, so a 500-bin heatmap costs the same number

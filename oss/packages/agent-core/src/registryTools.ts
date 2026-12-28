@@ -460,7 +460,8 @@ const LARGE_RESULT_ROWS = 1000;
  *
  * The description names the default that applies without it, or says that the
  * argument has no effect. Where the maximum is over {@link LARGE_RESULT_ROWS}, it
- * also says how to keep the answer small.
+ * also says how to keep the answer small. `insight_movers` has a text of its own,
+ * because its `limit` counts per group.
  */
 function limitField(metric: MetricDefinition): z.ZodType {
   const max = maxLimit(metric);
@@ -474,7 +475,9 @@ function limitField(metric: MetricDefinition): z.ZodType {
     .describe(
       metric.limits.defaultLimit == null
         ? "Has no effect: this metric always returns all its rows."
-        : `Maximum rows to return. Default ${metric.limits.defaultLimit}.` +
+        : metric.id === "insight_movers"
+          ? `Maximum rows per group: risers, fallers, and metrics that did not move. Default ${metric.limits.defaultLimit} each.`
+          : `Maximum rows to return. Default ${metric.limits.defaultLimit}.` +
             (max > LARGE_RESULT_ROWS
               ? " This metric can return thousands of rows, so prefer `format=summary`, or set a " +
                 "small `limit` instead of relying on the default."

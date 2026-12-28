@@ -320,6 +320,8 @@ export const GENERIC_DEFAULT_LIMIT = 200;
  * The `limit` a metric applies when the caller names none, for the code that
  * applies it. Throws for a metric that declares none, because then nothing would
  * tell a caller about the rows that were cut.
+ *
+ * For `insight_movers` it is the number of rows per group, not per result.
  */
 export function defaultLimit(id: MetricId): number {
   const limit = getMetric(id)?.limits.defaultLimit;
@@ -341,6 +343,10 @@ export interface RowCapRequest {
  *
  * Not `limits.maxRows`: that is the most a caller can *ask* for, and most
  * metrics return far fewer by default.
+ *
+ * Not for `insight_movers`, whose `limit` applies to each of its three groups, nor
+ * for `session_narrative`, which stops at `maxEntries`. Both know what they left
+ * out and say so themselves.
  */
 export function rowCap(metric: MetricDefinition, request: RowCapRequest = {}): number | undefined {
   const fallback = request.tier === "generic" ? GENERIC_DEFAULT_LIMIT : metric.limits.defaultLimit;

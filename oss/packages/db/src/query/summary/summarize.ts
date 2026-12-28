@@ -654,5 +654,6 @@ export function summarizeRows(
   // grain's shape (too few `index` columns, no axis, a non-additive weight).
   summary ??= rankedSummary(definition, rows, ctx, cap);
 
-  return { ...summary, reading: readingFor(definition, summary) } as ResultSummary;
+  const reading = readingFor(definition, summary, isTruncated(definition, rows, ctx));
+  return { ...summary, reading } as ResultSummary;
 }

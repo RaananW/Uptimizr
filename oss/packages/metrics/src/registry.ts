@@ -821,8 +821,12 @@ export interface MetricLimits {
    * and the routes read it from here, so it is the number they really use.
    *
    * Exactly the metrics whose rows a `limit` cuts declare it. Without it, a
-   * result always holds every row, whatever `limit` its route accepts. Read it
-   * through `defaultLimit()`, and the cap of one request through `rowCap()`.
+   * result always holds every row, whatever `limit` its route accepts, except for
+   * `session_narrative`, which stops at its own `maxEntries`. Read it through
+   * `defaultLimit()`, and the cap of one request through `rowCap()`.
+   *
+   * For `insight_movers` it counts rows per group (risers, fallers and unmoved),
+   * so a result can hold three times as many.
    */
   defaultLimit?: number;
 }
@@ -1605,7 +1609,7 @@ export const METRIC_REGISTRY = {
     caveats: [
       POINTER_SAMPLED,
       "Covers `pointer_move` and `pointer_click` together, so dwell (moves) dominates intent (clicks). Use `dead_clicks` / `rage_clicks` for click-only questions.",
-      "`limit` is accepted by the shared range schema but the builder returns every occupied cell up to its own cap.",
+      "`limit` is accepted by the shared range schema but the builder returns every occupied cell, whatever its value.",
     ],
     sourceChannels: ["pointer_move", "pointer_click"],
     related: ["world_heatmap", "mesh_uv_heatmap", "click_rays", "top_meshes"],
@@ -4847,6 +4851,7 @@ export const METRIC_REGISTRY = {
           "metric — that `aboveMinSample` was decided on.",
       },
     },
+    // `limit` applies to risers, fallers and unmoved metrics separately: 3 × 50 rows.
     limits: { maxRows: 150, maxSummaryRows: 10, defaultLimit: 10, maxLimit: 50 },
     interpretation:
       "Read the rows in order: risers first, then fallers, then the ones that did not move. |z| is " +

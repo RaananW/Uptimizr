@@ -282,6 +282,20 @@ describe("truncated, for every metric", () => {
     const big = await ask<TableBody>(BIG, query);
     expect(big.meta).toMatchObject({ rows: GENERIC_DEFAULT_LIMIT, truncated: true });
     expect((await ask<TableBody>(PARITY_PROJECT_ID, query)).meta.truncated).toBe(false);
+
+    // `event_counts` has no cap of its own, so only the grouping explains this one.
+    const scenes = { metric: "event_counts", dimensions: ["scene"], format: "table" };
+    expect((await ask<TableBody>(BIG, scenes)).meta).toMatchObject({
+      rows: GENERIC_DEFAULT_LIMIT,
+      truncated: true,
+    });
+    const { since, until } = BIG_RANGE;
+    const compare = { range: { since: since - 1, until } };
+    const compared = await ask<TableBody>(BIG, { ...scenes, compare });
+    expect(compared.meta.truncated).toBe(true);
+    expect(
+      (await ask<TableBody>(BIG, { metric: "event_counts", format: "table" })).meta,
+    ).toMatchObject({ truncated: false });
   });
 
   it("marks a comparison whose sides were cut", async () => {
@@ -294,6 +308,12 @@ describe("truncated, for every metric", () => {
     expect(meta.truncated).toBe(true);
     expect(meta.caveats!.join()).toContain("cover the returned rows only");
     expect((await compare(PARITY_PROJECT_ID)).meta.truncated).toBe(false);
+    const { reading } = await ask<{ reading: string }>(BIG, {
+      metric: "top_meshes",
+      compare: { range: BIG_RANGE },
+      format: "summary",
+    });
+    expect(reading).toContain("Totals are of the returned rows only.");
   });
 
   it("warns that `order` came after the builder's own cap", async () => {

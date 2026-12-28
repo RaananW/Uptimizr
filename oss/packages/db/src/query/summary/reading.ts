@@ -34,13 +34,16 @@ import type {
   SpatialCluster,
 } from "./types.js";
 
-/** "Sample: 412 sessions over 9,130 events." — omitted when nothing is known. */
-function sampleSentence(sample: SampleSize): string {
+/**
+ * "Sample: 412 sessions over 9,130 events." — omitted when nothing is known. The
+ * sample is summed over the rows, so a cut result says which ones it covers.
+ */
+function sampleSentence(sample: SampleSize, cut: boolean): string {
   const parts: string[] = [];
   if (sample.sessions != null) parts.push(`${formatNumber(sample.sessions)} sessions`);
   if (sample.events != null) parts.push(`${formatNumber(sample.events)} events`);
   if (parts.length === 0) return "";
-  return ` Sample: ${parts.join(" over ")}.`;
+  return ` Sample: ${parts.join(" over ")}${cut ? " in the returned rows" : ""}.`;
 }
 
 /** The empty-result sentence, shared by every grain. */
@@ -48,7 +51,7 @@ function nothingMatched(metric: MetricDefinition): string {
   return `${metric.title}: no rows matched the selected range and filters.`;
 }
 
-function rankedReading(metric: MetricDefinition, summary: RankedSummary): string {
+function rankedReading(metric: MetricDefinition, summary: RankedSummary, cut: boolean): string {
   if (summary.top.length === 0) return nothingMatched(metric);
   const measure = measureColumn(metric);
   const unit = measure?.[1].unit;
@@ -58,7 +61,7 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary): string
     return (
       `${metric.title}: ${formatNumber(rows)} ${grainNoun(metric.grain, rows)} returned in store ` +
       `order; the metric declares no measure column, so they cannot be ranked.` +
-      sampleSentence(summary.sampleSize)
+      sampleSentence(summary.sampleSize, cut)
     );
   }
 
@@ -71,7 +74,9 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary): string
         : `leads on ${measureName}`;
   let text = `${metric.title}: ${formatLabel(first.label)} ${standing} with ${formatQuantity(first.value, unit)}`;
   if (first.share != null) {
-    text += ` (${formatShare(first.share)} of ${formatQuantity(summary.total, unit)})`;
+    text +=
+      ` (${formatShare(first.share)} of ${formatQuantity(summary.total, unit)}` +
+      `${cut ? ", the total of the returned rows" : ""})`;
   }
   if (second != null) {
     text += `, followed by ${formatLabel(second.label)} with ${formatQuantity(second.value, unit)}`;
@@ -82,10 +87,10 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary): string
   if (summary.rest.rows > 0) {
     const held =
       summary.rest.share != null
-        ? formatShare(summary.rest.share)
+        ? `${formatShare(summary.rest.share)}${cut ? " of that total" : ""}`
         : formatQuantity(summary.rest.value, unit);
     text +=
-      ` The remaining ${formatNumber(summary.rest.rows)} ` +
+      ` The remaining ${formatNumber(summary.rest.rows)} ${cut ? "returned " : ""}` +
       `${grainNoun(metric.grain, summary.rest.rows)} hold ${held}.`;
   }
   if (summary.measure != null && !summary.measure.additive) {
@@ -97,10 +102,10 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary): string
       ` Shares are not reported: ${measureName} is ${unitPhrase} and cannot be summed across ` +
       `${grainNoun(metric.grain, 2)}.`;
   }
-  return text + sampleSentence(summary.sampleSize);
+  return text + sampleSentence(summary.sampleSize, cut);
 }
 
-function seriesReading(metric: MetricDefinition, summary: SeriesSummary): string {
+function seriesReading(metric: MetricDefinition, summary: SeriesSummary, cut: boolean): string {
   const { series } = summary;
   if (series.points === 0) return nothingMatched(metric);
   const measure = measureColumn(metric);
@@ -112,7 +117,7 @@ function seriesReading(metric: MetricDefinition, summary: SeriesSummary): string
     return (
       `${metric.title}: a single ${axisName} (${formatLabel(series.firstLabel)}) with ` +
       `${measureName} ${formatQuantity(series.first, unit)} — too few points for a trend.` +
-      sampleSentence(summary.sampleSize)
+      sampleSentence(summary.sampleSize, cut)
     );
   }
 
@@ -120,11 +125,11 @@ function seriesReading(metric: MetricDefinition, summary: SeriesSummary): string
   return (
     `${metric.title}: ${measureName} moved from ${formatQuantity(series.first, unit)} at ` +
     `${formatLabel(series.firstLabel)} to ${formatQuantity(series.last, unit)} at ` +
-    `${formatLabel(series.lastLabel)} across ${formatNumber(series.points)} ` +
+    `${formatLabel(series.lastLabel)} across ${formatNumber(series.points)} ${cut ? "returned " : ""}` +
     `${grainNoun("bucket", series.points)} — trend ${series.trend}${slope}. ` +
     `Low ${formatQuantity(series.min, unit)} at ${formatLabel(series.minLabel)}, high ` +
     `${formatQuantity(series.max, unit)} at ${formatLabel(series.maxLabel)}.` +
-    sampleSentence(summary.sampleSize)
+    sampleSentence(summary.sampleSize, cut)
   );
 }
 
@@ -147,15 +152,15 @@ function placeOf(cluster: SpatialCluster): string {
   return parts.length === 0 ? "" : `${parts.join(" ")}, `;
 }
 
-function clusterReading(metric: MetricDefinition, summary: ClusterSummary): string {
+function clusterReading(metric: MetricDefinition, summary: ClusterSummary, cut: boolean): string {
   const cellNoun = grainNoun(metric.grain, summary.occupiedCells);
   if (summary.occupiedCells === 0) return nothingMatched(metric);
   const densest = summary.clusters[0];
   if (densest == null) {
     return (
-      `${metric.title}: ${formatNumber(summary.occupiedCells)} occupied ${cellNoun}, none of ` +
+      `${metric.title}: ${formatNumber(summary.occupiedCells)} ${cut ? "returned" : "occupied"} ${cellNoun}, none of ` +
       `which reached the density threshold of ${formatNumber(summary.densityThreshold)}.` +
-      sampleSentence(summary.sampleSize)
+      sampleSentence(summary.sampleSize, cut)
     );
   }
 
@@ -167,10 +172,13 @@ function clusterReading(metric: MetricDefinition, summary: ClusterSummary): stri
   let text =
     `${metric.title}: ${formatNumber(summary.clusters.length)} ` +
     `hotspot${summary.clusters.length === 1 ? "" : "s"} over ` +
-    `${formatNumber(summary.occupiedCells)} occupied ${cellNoun}. The densest spans ` +
+    `${formatNumber(summary.occupiedCells)} ${cut ? "returned" : "occupied"} ${cellNoun}. The densest spans ` +
     `${extent} ${cellNoun} ${placeOf(densest)}centred at (${centroid}) on ` +
     `${summary.axes.join("/")}, holding ${formatQuantity(densest.weight, weightUnit)}`;
-  text += densest.share == null ? "." : ` (${formatShare(densest.share)}).`;
+  if (densest.share != null) {
+    text += ` (${formatShare(densest.share)}${cut ? " of the total of the returned rows" : ""})`;
+  }
+  text += ".";
   // Only name the part of `rest` that actually exists — "0 further clusters" is
   // noise in a sentence meant to be read at a glance.
   const rest: string[] = [];
@@ -185,12 +193,12 @@ function clusterReading(metric: MetricDefinition, summary: ClusterSummary): stri
     );
   }
   if (rest.length > 0) {
-    text += ` ${rest.join(" and ")} hold ${formatShare(summary.rest.share)}.`;
+    text += ` ${rest.join(" and ")} hold ${formatShare(summary.rest.share)}${cut ? " of that total" : ""}.`;
   }
-  return text + sampleSentence(summary.sampleSize);
+  return text + sampleSentence(summary.sampleSize, cut);
 }
 
-function recordReading(metric: MetricDefinition, summary: RecordSummary): string {
+function recordReading(metric: MetricDefinition, summary: RecordSummary, cut: boolean): string {
   const columns = Object.keys(summary.record);
   if (columns.length === 0) return nothingMatched(metric);
   const measure = measureColumn(metric);
@@ -213,7 +221,7 @@ function recordReading(metric: MetricDefinition, summary: RecordSummary): string
       ` ${humanizeColumn(column)} is ${formatShare(rate.value)} of ` +
       `${humanizeColumn(rate.denominator)}.`;
   }
-  return text + sampleSentence(summary.sampleSize);
+  return text + sampleSentence(summary.sampleSize, cut);
 }
 
 /**
@@ -223,16 +231,20 @@ function recordReading(metric: MetricDefinition, summary: RecordSummary): string
  */
 export type UnreadSummary<T = ResultSummary> = T extends unknown ? Omit<T, "reading"> : never;
 
-/** The templated `reading` for a summary that has everything but its sentence. */
-export function readingFor(metric: MetricDefinition, summary: UnreadSummary): string {
+/**
+ * The templated `reading` for a summary that has everything but its sentence.
+ * `cut` says that rows were, or may have been, left out: totals and shares are
+ * then of the returned rows, and the sentence has to say so.
+ */
+export function readingFor(metric: MetricDefinition, summary: UnreadSummary, cut: boolean): string {
   switch (summary.kind) {
     case "ranked":
-      return rankedReading(metric, { ...summary, reading: "" });
+      return rankedReading(metric, { ...summary, reading: "" }, cut);
     case "series":
-      return seriesReading(metric, { ...summary, reading: "" });
+      return seriesReading(metric, { ...summary, reading: "" }, cut);
     case "clusters":
-      return clusterReading(metric, { ...summary, reading: "" });
+      return clusterReading(metric, { ...summary, reading: "" }, cut);
     case "record":
-      return recordReading(metric, { ...summary, reading: "" });
+      return recordReading(metric, { ...summary, reading: "" }, cut);
   }
 }
