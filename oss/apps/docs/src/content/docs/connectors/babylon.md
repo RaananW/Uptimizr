@@ -1,7 +1,7 @@
 ---
 title: Babylon.js analytics
 description: Add heatmaps, mesh tracking, real-user FPS and session replay to a Babylon.js scene on WebGL or WebGPU with the @uptimizr/babylon connector.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-28
 ---
 
 The Babylon.js connector. `@babylonjs/core` is a peer dependency — the connector reads your
@@ -137,6 +137,25 @@ Quick repeat clicks all count. Babylon reports the second click of a quick pair 
 instead of a tap, but only when an observer asks for double taps, so the connector does not, and
 leaves your scene's tap handling unchanged. If your scene listens for double taps itself, the
 connector records each one as a `pointer_click` too.
+
+### If a pick throws
+
+A pick can run your own code: `scene.pointerDownPredicate`, `gaze.predicate` or the `raycast` option of
+[`xr`](#webxr). If that code throws during one of the connector's picks, the event it belongs to is still sent
+with its position, but without a mesh or a hit point, and the exception does not reach your page.
+Such a click counts as a dead click, which also lowers the scene health score. A hover is left out when a
+failed pick makes its length uncertain, or when a press or click during it could not be picked. The first
+failure after each start is logged as a console warning, with the error, so check the console if clicks arrive
+without a mesh. WebXR capture logs its own first failure.
+
+Babylon also calls `scene.pointerDownPredicate` itself on a press, before any observer runs. If it throws there,
+Babylon stops handling the press: the exception reaches your page, and there is no `pointer_down`. In the same
+way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`. Either one also
+costs the `mesh_interaction` of the click.
+
+An exception during one of the connector's own picks does not reach `window.onerror`, so error monitoring and
+`runtime_error` events do not see it. To have it reported there, catch it in your own function and
+report it, for example with `reportError()`.
 
 ## Opt-in channels
 

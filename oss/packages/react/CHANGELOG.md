@@ -1,5 +1,36 @@
 # @uptimizr/react
 
+## 1.7.0
+
+### Minor Changes
+
+- d1c55ec: The dashboard loads only the panels you can see. A panel queries the collector when it is about to scroll into view and not while it is collapsed, and a live refetch touches only the panels on screen. Opening an overview sends 12 to 17 requests, depending on the window size, instead of about 70. A live one used to send 740 or more a minute, over the collector's default limit of 600. Live events from visitors in different scenes no longer bypass the 5 second refetch throttle.
+
+  A panel that still shows data for the previous filters or session is dimmed and marked "Updating…" until the new data arrives. A new collector URL or API key in the dashboard's form takes effect when you press Load, for the whole page at once: panels, scene filter, live visitors and an open session. Load also works while the page is refetching on its own; until now the button was disabled then, and a click could get lost. The mesh UV heatmap and the flow panel show that they are loading after a filter change, instead of the previous filters' data.
+
+  Every `CollectorApi` read method takes `{ signal }` as its last argument and cancels its request when the signal aborts, and the catalog panels pass `ctx.signal`, so queries superseded by a filter change stop. `usePanelData` takes `{ active }` as a fourth argument, for hosts that want to hold back panels that are out of view; without it nothing changes. Its result has a new `outdated` flag, `true` while the data belongs to other filters, another session, other settings or another collector than the context. `FlowSankey3DView` takes an optional `scope`, a string that names the filters its query is for, to tell a filter change from a live refresh. `useAsync` passes its loader an `AbortSignal`.
+
+### Patch Changes
+
+- ea290f6: `useAssistant` reads the project context again on every message instead of once per mount, so the model knows the scenes, meshes and events recorded during the conversation. If the read fails or takes longer than 500 ms, the turn uses the previous document. For hosts that pass `collectorUrl` and `apiKey` or a `CollectorApi`, a document of one project is never used for another: after the connection changes, `projectContext` is `null` until the new project's document is there.
+- 429ee14: An open live session refetches its panels at most every 5 seconds instead of every 2, and the dashboard asks for a scene that has no registered layout every 30 seconds instead of every 5. In the busiest part of the page at 1080p, a session that receives events all the time now takes about 230 requests a minute instead of 520, so two people behind one IP address stay under the collector's default limit of 600. A layout registered while the dashboard is open can take up to 30 seconds to show.
+
+  The Part-popularity leaderboard no longer shows a sparkline or an arrow in an open session: they compared the halves of the chosen time range, so they only told when the visit took place. This also saves the trend requests there. In scenes with hundreds of active meshes, the arrow now also appears for ranges of about 8 to 21 days, which used one-week buckets that left nothing to compare. `MeshLeaderboardView` hides both when you leave out `trend`.
+
+  A session opened right after changing a filter stays open. The delayed reload for that filter used to close it again.
+
+  A live session now opens with its latest events in the panels. Events from just before you opened it, or from while it was opening, could be missing until the next event came in, or for about 30 seconds.
+
+  The Variant leaderboard keeps the success event you chose, and its rates, while live data refreshes. Changing a filter still clears it, and so does a refresh that fails.
+
+- ef694de: Fix the Part-popularity leaderboard panel, which always failed with "Too big: expected number to be <=1000". The panel now reads the trend in pages of 1000 rows, so it works with any collector version and no longer loses the newest buckets in scenes with many meshes. With hundreds of active meshes it uses wider time buckets, and a trend that is still too long to read in full, for example with 1,000 meshes active at once, shows as a dash. `GET /api/v1/meshes/trend` now accepts a `limit` up to 2000, the cap its metric already declared, so an older dashboard loads the panel again once the collector is updated. Scenes with many meshes also need the updated dashboard: an older one still reads only the first 2000 rows, which can show a wrong trend. The panel also reads up to 1000 mesh and input-source pairs instead of 400, and says so when that isn't all of them, because totals and ranks may then be off. The rising or falling arrow now compares equal halves of the time range and leaves out buckets that the range cuts off, so steady activity no longer shows as rising. If you render `MeshLeaderboardView` yourself, pass the new `trendWindow` prop to get this.
+- Updated dependencies [178803c]
+- Updated dependencies [436e285]
+- Updated dependencies [9ec075e]
+  - @uptimizr/agent-core@1.4.0
+  - @uptimizr/metrics@0.3.0
+  - @uptimizr/replay@1.3.4
+
 ## 1.6.5
 
 ### Patch Changes

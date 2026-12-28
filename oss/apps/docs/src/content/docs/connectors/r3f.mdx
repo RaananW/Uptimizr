@@ -1,7 +1,7 @@
 ---
 title: react-three-fiber analytics
 description: Add heatmaps, object tracking and real-user FPS to a react-three-fiber app with the @uptimizr/r3f component and hook.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-28
 ---
 
 The react-three-fiber (R3F) connector. R3F renders three.js, so this package is a thin React layer
@@ -94,3 +94,6 @@ function Telemetry() {
   return null;
 }
 ```
+
+If a probe, or a `raycast` you set on a mesh, throws, the event is still sent without a hit; see
+[three.js → if a raycast throws](/docs/connectors/three/#if-a-raycast-throws).

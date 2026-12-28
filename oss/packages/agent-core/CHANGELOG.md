@@ -1,5 +1,27 @@
 # @uptimizr/agent-core
 
+## 1.4.0
+
+### Minor Changes
+
+- 178803c: Each generated agent tool now states the largest `limit` its own endpoint accepts, instead of 1,000 for all of them. `insight_scene_health` (10), `insight_movers` (50), `custom_event_vocabulary` (200) and `variant_leaderboard` (500) no longer invite a request the collector answers with a 400, and tools such as `aggregate_paths` and `position_heatmap` can ask for as many rows as their endpoint returns. `@uptimizr/metrics` exports `maxLimit(metric)` and the `MetricLimits` type.
+
+  Tools whose answer can run to thousands of rows now say so on `limit`, and suggest `format=summary`. The `limits` of 13 metrics gain an optional `maxLimit`, which also appears in the `uptimizr://capabilities` resource and in `x-uptimizr-limits` in the OpenAPI document. It applies to the metric's own endpoint and tool; the `query` tool still goes by `maxRows`.
+
+  Upgrade the collector before `@uptimizr/mcp` or `@uptimizr/agent-core`: collector 2.5.3 and earlier refuse a `mesh_trend` `limit` above 1,000, and the tool now offers 2,000.
+
+- 436e285: `GET /api/v1/paths` (`aggregate_paths`) accepts `region`, as a box or the id of a registered scene region, like the other spatial endpoints. It clips each path to the camera samples inside the box; a visitor who leaves and comes back keeps both visits, with a jump in `ts` between them. `buildAggregateTrajectories` and the store contract take `RegionOptions`, and the agent tool gains the same argument. The `region` text of every spatial tool now also says that it takes a region id, together with `scene`.
+- 9ec075e: `truncated` is now `true` whenever a metric's own default `limit` cut the result. Most metrics return far fewer rows than `limits.maxRows` when a request names no `limit`, but the `table` and `summary` formats and the `query` endpoint compared with `maxRows`. `aggregate_paths` could return 20,000 of 60,000 points and say `truncated: false`. `compare` and the `order` caveat had the same mistake. The reverse is fixed too: a metric that always returns all its rows, such as `pointer_heatmap`, no longer says `truncated: true` when a small `limit` is sent, nor does one whose answer is a single row, such as `perf_summary`. And `insight_movers`, `insight_scene_health` and `session_narrative` say exactly whether they left something out. When rows may be missing, the `reading` sentence now says that its shares and totals are of the returned rows. No endpoint returns more or fewer rows than before.
+
+  The registry now declares each default as `limits.defaultLimit`, and the aggregation builders read it from there. `@uptimizr/metrics` exports `defaultLimit(id)`, `rowCap(metric, { limit, tier })` and `GENERIC_DEFAULT_LIMIT`. The new field also appears in the `uptimizr://capabilities` resource and in `x-uptimizr-limits` in the OpenAPI document. Each generated agent tool states its default on `limit`, or that `limit` has no effect; `insight_movers` says that its `limit` counts per group.
+
+### Patch Changes
+
+- Updated dependencies [178803c]
+- Updated dependencies [436e285]
+- Updated dependencies [9ec075e]
+  - @uptimizr/metrics@0.3.0
+
 ## 1.3.3
 
 ### Patch Changes

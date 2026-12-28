@@ -1,7 +1,7 @@
 ---
 title: Track 3D object interactions
 description: Measure which meshes people click, look at and hesitate over, and find the objects nobody notices.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 Uptimizr can attribute interaction and attention to the **objects** in your scene, not just to screen
@@ -225,6 +225,10 @@ cameras are refused.
 `AbstractMesh | TransformNode | null`, three `Object3D | null`, PlayCanvas `Entity | null`. Tier-2 bone
 capture works on Babylon, three (`SkinnedMesh.skeleton.bones`), and PlayCanvas
 (`skinInstance.bones`). The `babylon-lite` connector supports **Tier 1 only** (no named-bone API).
+
+A resolver runs when capture starts and on every sample after that. While the node is not there yet, return
+`null`. If the resolver throws, only that actor misses that sample, and the first error of each actor is logged
+as a console warning.
 
 ### What may be tracked
 

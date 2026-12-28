@@ -1,5 +1,23 @@
 # @uptimizr/demo
 
+## 0.0.18
+
+### Patch Changes
+
+- d6680ce: The demo serves `GET /api/v1/context` from its in-browser store, so its assistant starts with the real scene, mesh and event names.
+- Updated dependencies [178803c]
+- Updated dependencies [2ff6f8b]
+- Updated dependencies [5439322]
+- Updated dependencies [ed63468]
+- Updated dependencies [317a0b5]
+- Updated dependencies [3a608fc]
+- Updated dependencies [8385e02]
+- Updated dependencies [f2ac80d]
+- Updated dependencies [436e285]
+- Updated dependencies [9ec075e]
+  - @uptimizr/metrics@0.3.0
+  - @uptimizr/db@2.3.0
+
 ## 0.0.17
 
 ### Patch Changes

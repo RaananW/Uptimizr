@@ -14,8 +14,12 @@ import type {
   VisibilityMeshObservation,
 } from "@uptimizr/sdk-core";
 import {
+  createActorGuard,
   createClickGuard,
+  createHoverTracker,
+  createPickGuard,
   createWheelGestureBracket,
+  PICK_FAILED,
   poseUnchanged,
   resolveCadence,
   toCanonicalDirection,
@@ -685,7 +689,8 @@ export interface PlayCanvasCollectorOptions {
    * Override the raycast probe used to resolve pointer hits (world point + object
    * name). Defaults to a `pc.Ray` against the scene's mesh-instance world AABBs
    * ({@link createSceneRaycaster}). Provide one to customize picking — and tests
-   * inject a stub so picking is exercised without real geometry.
+   * inject a stub so picking is exercised without real geometry. If it throws, the
+   * event is sent without a hit and the first error is logged.
    */
   raycast?: RaycastProbe;
   /**
@@ -897,6 +902,8 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       const stopCallbacks: Array<() => void> = [];
       let frameendBound = false;
       let disposed = false;
+      const pickGuard = createPickGuard();
+      const actorGuard = createActorGuard();
 
       let lastPointerMove = 0;
       let lastPose: CameraPose | undefined;
@@ -952,19 +959,19 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         // Gaze: one camera-forward raycast per emitted pose (ADR 0030), computed
         // AFTER the idle-dedup check so static frames cost nothing. PlayCanvas
         // picks right-handed → normalize the hit to the canonical frame.
-        const gazeHit = gazeProbe?.();
-        const hitPoint = gazeHit
-          ? (toCanonicalPosition(gazeHit.point, "right") as Vec3T)
-          : undefined;
-        const hitMesh = gazeHit && gazeHit.name ? gazeHit.name : undefined;
+        const gaze = pickGuard.run(() => {
+          const hit = gazeProbe?.();
+          if (!hit) return {};
+          const hitPoint = toCanonicalPosition(hit.point, "right") as Vec3T;
+          return { hitPoint, ...(hit.name ? { hitMesh: hit.name } : {}) };
+        });
         snapshot({
           channel: "camera",
           position: pose.position,
           direction: pose.direction,
           ...(pose.fov !== undefined ? { fov: pose.fov } : {}),
           ...(pose.aspect !== undefined ? { aspect: pose.aspect } : {}),
-          ...(hitPoint ? { hitPoint } : {}),
-          ...(hitMesh ? { hitMesh } : {}),
+          ...(gaze === PICK_FAILED ? {} : gaze),
         });
       };
 
@@ -1051,7 +1058,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
           // is emitted with a `childPath` relative to the actor.
           const subtree = nodeSubtree(entry);
           const sampleNode = () => {
-            const node = resolveActorNode(root, actor);
+            const node = actorGuard.resolve(id, () => resolveActorNode(root, actor));
             if (!node) return;
             if (isCameraEntity(node)) {
               if (!refusedCamera.has(id)) {
@@ -1111,7 +1118,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
           const cadence = resolveCadence(cfg.hz, sampleCameraMs);
           if (cadence.mode === "off") continue;
           const sampleBones = () => {
-            const node = resolveActorNode(root, actor);
+            const node = actorGuard.resolve(id, () => resolveActorNode(root, actor));
             if (!node) return;
             const bones = resolvePlayCanvasBones(node as unknown as SkinnedNodeView, cfg.include);
             if (bones.length === 0) {
@@ -1271,122 +1278,71 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         hitMesh?: string;
         source?: InputSource;
         hit?: RaycastHit;
+        /** The raycast threw, so what is under the pointer is unknown, not empty space. */
+        failed?: boolean;
       }
       const buildBase = (ev: PointerEventView): PointerBase => {
         const screen = screenOf(ev);
-        const hit = pickAt(screen);
-        // Hit point is in PlayCanvas' right-handed world frame; normalize to canonical.
-        const hitPoint = hit ? (toCanonicalPosition(hit.point, "right") as Vec3) : undefined;
-        const hitMesh = hit?.name ? hit.name : undefined;
         const source = pointerSource(ev);
-        return {
-          screen,
-          ...(hitPoint ? { hitPoint } : {}),
-          ...(hitMesh ? { hitMesh } : {}),
-          ...(source ? { source } : {}),
-          ...(hit ? { hit } : {}),
-        };
+        const base: PointerBase = { screen, ...(source ? { source } : {}) };
+        const picked = pickGuard.run(() => {
+          const hit = pickAt(screen);
+          if (!hit) return {};
+          // Hit point is in PlayCanvas' right-handed world frame; normalize to canonical.
+          const hitPoint = toCanonicalPosition(hit.point, "right") as Vec3;
+          return { hit, hitPoint, ...(hit.name ? { hitMesh: hit.name } : {}) };
+        });
+        return picked === PICK_FAILED ? { ...base, failed: true } : { ...base, ...picked };
       };
+      const hoverPickOf = (base: PointerBase) =>
+        base.failed ? PICK_FAILED : { mesh: base.hitMesh };
 
-      // --- Hover hesitation (`hover_dwell`, #48) episode state ---
-      // An episode runs while the pointer rests on one object. It is reported only
-      // if it lasted >= minDwellMs AND the user never acted on the object (a click
-      // means deliberate engagement, not hesitation).
-      let hoverMesh: string | undefined;
-      let hoverStartMs = 0;
-      let hoverActed = false;
-      let hoverSource: InputSource | undefined;
-      // Hover raycast cadence (#416): when hover was last resolved, and the latest
-      // move since then that still awaits a raycast (resolved on the next frame once
-      // the interval elapses). Its own time is kept, because that is when the pointer
-      // reached the object, however late the raycast runs.
-      let lastHoverPick = Number.NEGATIVE_INFINITY;
-      let pendingHover: { ev: PointerEventView; at: number } | undefined;
-
-      const flushHover = (now: number) => {
-        if (hoverMesh !== undefined && !hoverActed) {
-          const dwellMs = now - hoverStartMs;
-          if (dwellMs >= hoverMinDwellMs) {
-            snapshot({
-              channel: "hover",
-              mesh: hoverMesh,
-              dwellMs,
-              ...(hoverSource ? { source: hoverSource } : {}),
-            });
-          }
-        }
-        hoverMesh = undefined;
-        hoverActed = false;
-        hoverSource = undefined;
-      };
-
-      // Apply what was under the pointer at time `at`.
-      const trackHover = (
-        at: number,
-        mesh: string | undefined,
-        source: InputSource | undefined,
-      ) => {
-        lastHoverPick = ctx.now();
-        pendingHover = undefined;
-        // Only track allowlisted meshes (or all, when no allowlist is given).
-        const target =
-          mesh !== undefined && (!hoverMeshAllowlist || hoverMeshAllowlist.has(mesh))
-            ? mesh
-            : undefined;
-        if (target === hoverMesh) return;
-        flushHover(at);
-        if (target !== undefined) {
-          hoverMesh = target;
-          hoverStartMs = at;
-          hoverActed = false;
-          hoverSource = source;
-        }
-      };
-
-      const resolvePendingHover = () => {
-        if (!pendingHover) return;
-        const { ev, at } = pendingHover;
-        const { hitMesh, source } = buildBase(ev);
-        trackHover(at, hitMesh, source);
-      };
+      // --- Hover hesitation (`hover_dwell`, #48) ---
+      const hover = want.hoverDwell
+        ? createHoverTracker<PointerEventView>({
+            now: () => ctx.now(),
+            minDwellMs: hoverMinDwellMs,
+            pickIntervalMs: hoverPickIntervalMs,
+            meshes: hoverMeshAllowlist,
+            pick: (ev) => hoverPickOf(buildBase(ev)),
+            report: (episode) => snapshot({ channel: "hover", ...episode }),
+          })
+        : undefined;
 
       // A press or click on the hovered object makes the episode an action, not
       // hesitation. It resolves a move still waiting for its raycast first, so acting
       // on an object right after moving onto it counts too.
-      const actOnHover = (hitMesh: string | undefined, source: InputSource | undefined) => {
-        if (pendingHover) trackHover(pendingHover.at, hitMesh, source);
-        if (hitMesh !== undefined && hitMesh === hoverMesh) hoverActed = true;
+      const actOnHover = (base: PointerBase) => {
+        const pick = hoverPickOf(base);
+        hover?.settle(pick);
+        hover?.acted(pick);
       };
 
       // A move that arrives before the hover interval has elapsed is only remembered;
       // it is resolved here on the next frame once the interval allows, so a pointer
       // that comes to rest is always resolved (#416).
-      if (want.hoverDwell) {
+      if (hover) {
         frameCallbacks.push(() => {
-          if (ctx.now() - lastHoverPick >= hoverPickIntervalMs) resolvePendingHover();
+          if (hover.isDue()) hover.resolve();
         });
         ensureFrameendBound();
       }
 
       const onPointerMove = (raw: unknown) => {
         const ev = raw as PointerEventView;
-        // A move still waiting after a whole interval means no frame ran (a hidden tab):
-        // resolve it first, or the time without frames would count as dwell.
-        if (pendingHover && ctx.now() - pendingHover.at > hoverPickIntervalMs) {
-          resolvePendingHover();
-        }
+        hover?.resolveOverdue();
         // Raycast budget (#416): a move that will neither emit a `pointer_move`
         // (throttled) nor resolve a due hover does not raycast at all.
         const now = ctx.now();
         const emitMove = want.pointerMove && now - lastPointerMove >= pointerThrottleMs;
-        const hoverDue = want.hoverDwell && now - lastHoverPick >= hoverPickIntervalMs;
-        if (!emitMove && !hoverDue) {
-          if (want.hoverDwell) pendingHover = { ev, at: now };
+        if (!emitMove && !hover?.isDue()) {
+          hover?.defer(now, ev, pointerSource(ev));
           return;
         }
-        const { screen, hitPoint, hitMesh, source } = buildBase(ev);
+        const base = buildBase(ev);
+        const { screen, hitPoint, hitMesh, source } = base;
         // Any move raycast also serves hover, even when only the move was due.
-        if (want.hoverDwell) trackHover(now, hitMesh, source);
+        hover?.moved(now, ev, source, hoverPickOf(base));
         if (!emitMove) return;
         lastPointerMove = now;
         ctx.emit({
@@ -1400,10 +1356,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
 
       const emitButton = (type: "pointer_down" | "pointer_up", raw: unknown) => {
         const ev = raw as PointerEventView;
-        if (type === "pointer_down" && want.hoverDwell) {
-          const { hitMesh, source } = buildBase(ev);
-          actOnHover(hitMesh, source);
-        }
+        if (type === "pointer_down" && hover) actOnHover(buildBase(ev));
         if (!want.buttons) return;
         const { screen, hitPoint, hitMesh, source } = buildBase(ev);
         ctx.emit({
@@ -1422,8 +1375,9 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       const onClick = (raw: unknown) => {
         const ev = raw as PointerEventView;
         if (clickGuard.isDrag(ev)) return;
-        const { screen, hitPoint, hitMesh, source, hit } = buildBase(ev);
-        if (want.hoverDwell) actOnHover(hitMesh, source);
+        const base = buildBase(ev);
+        const { screen, hitPoint, hitMesh, source, hit } = base;
+        if (hover) actOnHover(base);
         if (want.clicks) {
           ctx.emit({
             type: "pointer_click",
@@ -1516,9 +1470,8 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
         }
       }
 
-      // Trailing flush: report an in-progress hover episode on stop. It ends at a move
-      // still waiting for its raycast, which may have left the object.
-      if (want.hoverDwell) stopCallbacks.push(() => flushHover(pendingHover?.at ?? ctx.now()));
+      // Trailing flush: report an in-progress hover episode on stop.
+      if (hover) stopCallbacks.push(() => hover.stop());
 
       // Engine GPU context loss/restore. Babylon exposes engine observables;
       // PlayCanvas surfaces them as DOM events on the WebGL canvas. Each emits a
