@@ -3450,101 +3450,90 @@ function leaderboardPredicate(bag: ParamBag, step: FunnelStepInput, prefix: stri
 }
 
 /**
- * How the variant leaderboard counts conversions, for its `conversions` column
- * and for the test of each variant against the rest (#365).
+ * The two sides of the test of each named variant against the others (#365).
  *
- * The test assigns each session to the variant it **started with**: its first
- * testable one. That is settled before the session can convert, so nothing that
- * happens later moves it. Being a viewer is not settled then. Someone who buys
- * early never sees the other variants, so comparing viewers with non-viewers
- * makes every variant look bad once buyers leave.
+ * Each session belongs to the variant it **started with**: the first *named* one it
+ * saw. That is settled before the session can convert on a variant, so nothing that
+ * happens later moves it. Being a viewer is not settled then. Someone who buys early
+ * never sees the other variants, so comparing viewers with non-viewers makes every
+ * variant look bad once buyers leave.
  *
- * Two kinds of session are in the test on neither side:
+ * The caller has to name the variants, because the data doesn't show which custom
+ * events are variants. A receipt sent along with each purchase would otherwise start
+ * sessions too, with a conversion rate of 100%.
  *
- * - one that converted **before** its first variant. No variant led to that
- *   conversion, and counting the session as unconverted would blame the variant.
- *   An event such as `purchase_confirmed` would otherwise start many sessions and
- *   look terrible. This too is settled before the first variant.
- * - one whose first two variants share a timestamp. It has no first one, and any
- *   tie-break would favour a name.
+ * Two kinds of session are on neither side:
  *
- * A variant is **not testable** when each of its events is itself a conversion.
- * That takes the same event type on both predicates and a conversion `mesh` that
- * does not narrow the variant's; then it is the variant the conversion names, or
- * every variant when the conversion names none.
+ * - one that converted **before** its first named variant. No variant led to that
+ *   conversion. In the same millisecond it counts as after: someone who buys what
+ *   they are shown at once sends both events together.
+ * - one that saw two named variants first in the same millisecond. It has no first
+ *   one, and any tie-break would favour a name.
+ *
+ * The starts are read from `events` and not from the ranked rows, so a named variant
+ * that `variant.name` or `limit` keeps out of the result still counts in the others'
+ * rest.
  */
-function variantConversions(
+function variantTest(
   bag: ParamBag,
   variant: FunnelStepInput,
-  conversion: FunnelStepInput,
+  names: readonly string[],
+  scope: string,
 ): { ctes: string[]; columns: string } {
-  const sameEvents =
-    conversion.type === variant.type &&
-    (!conversion.mesh || conversion.mesh === (variant.mesh ?? ""));
-  // Only a conversion on the same events, by name, is a row of its own.
-  const converting =
-    sameEvents && conversion.name ? bag.add("conversionVariant", "string", conversion.name) : null;
-  const testable = converting == null ? "" : `\n        WHERE variant <> ${converting}`;
-  const orNull = (expression: string): string => {
-    if (converting != null) {
-      return `CASE WHEN vc.variant = ${converting} THEN NULL ELSE ${expression} END`;
-    }
-    return sameEvents ? "NULL" : expression;
-  };
-  // The rest of a variant is everybody assigned, minus its own. The totals are
-  // windows over the whole ranking, taken before `LIMIT`.
-  const rest = (count: string): string => `sum(vo.${count}) OVER () - vo.${count}`;
+  const named = names.map((name, i) => bag.add(`testVariant${i}`, "string", name)).join(", ");
+  const shown = leaderboardPredicate(bag, { ...variant, name: undefined }, "t");
+  const forNamed = (expression: string): string =>
+    `CASE WHEN vc.variant IN (${named}) THEN ${expression} ELSE NULL END`;
 
   return {
     ctes: [
-      // When each session saw its first testable variant.
+      // The first time each session saw each named variant.
+      `named_view AS (
+        SELECT session_id, name AS variant, min(ts) AS t0
+        FROM events
+        WHERE ${scope} AND ${shown} AND name IN (${named})
+        GROUP BY session_id, name
+      )`,
       `session_start AS (
         SELECT session_id, min(t0) AS start_ts
-        FROM first_view${testable}
+        FROM named_view
         GROUP BY session_id
       )`,
       // The one variant it saw then; no row when there were several.
       `started_with AS (
-        SELECT fv.session_id AS session_id, min(fv.variant) AS variant
-        FROM first_view fv
-        JOIN session_start ss ON ss.session_id = fv.session_id
-        WHERE fv.t0 = ss.start_ts${converting == null ? "" : ` AND fv.variant <> ${converting}`}
-        GROUP BY fv.session_id
+        SELECT nv.session_id AS session_id, min(nv.variant) AS variant, min(nv.t0) AS start_ts
+        FROM named_view nv
+        JOIN session_start ss ON ss.session_id = nv.session_id
+        WHERE nv.t0 = ss.start_ts
+        GROUP BY nv.session_id
         HAVING count(*) = 1
       )`,
-      // "Converted at or after t" is the same as "the last conversion was", and
-      // "converted before t" the same as "the first one was".
       `conversion_span AS (
         SELECT session_id, min(ts) AS first_ts, max(ts) AS last_ts, 1 AS found
         FROM conversions
         GROUP BY session_id
       )`,
-      // Without a match the joined columns are NULL, or 1970, 0 and '' on
-      // ClickHouse. `last_ts` and `variant` compare false either way; `first_ts`
-      // needs `found`, because 1970 is before every view.
-      `view_outcome AS (
-        SELECT fv.variant AS variant,
-               CASE WHEN cs.last_ts >= fv.t0 THEN 1 ELSE 0 END AS converted,
-               CASE WHEN cs.found = 1 AND cs.first_ts < fv.t0 THEN 0
-                    WHEN sw.variant = fv.variant THEN 1
-                    ELSE 0 END AS started
-        FROM first_view fv
-        LEFT JOIN conversion_span cs ON cs.session_id = fv.session_id
-        LEFT JOIN started_with sw ON sw.session_id = fv.session_id
+      // Without a match the joined columns are NULL. A ClickHouse client that lacks the
+      // settings of ours gets 1970 and 0 instead; `found` keeps that from reading as
+      // an early conversion.
+      `variant_test AS (
+        SELECT sw.variant AS variant,
+               count(*) AS started,
+               sum(CASE WHEN cs.last_ts >= sw.start_ts THEN 1 ELSE 0 END) AS converted
+        FROM started_with sw
+        LEFT JOIN conversion_span cs ON cs.session_id = sw.session_id
+        WHERE CASE WHEN cs.found = 1 AND cs.first_ts < sw.start_ts THEN 0 ELSE 1 END = 1
+        GROUP BY sw.variant
       )`,
-      `variant_outcome AS (
-        SELECT variant,
-               sum(converted) AS conversions,
-               sum(started) AS started,
-               sum(started * converted) AS started_conversions
-        FROM view_outcome
-        GROUP BY variant
+      `test_total AS (
+        SELECT coalesce(sum(started), 0) AS started, coalesce(sum(converted), 0) AS converted
+        FROM variant_test
       )`,
     ],
-    columns: `${orNull("vo.started")} AS started_sessions,
-        ${orNull("vo.started_conversions")} AS started_conversions,
-        ${orNull(rest("started"))} AS rest_sessions,
-        ${orNull(rest("started_conversions"))} AS rest_conversions`,
+    columns: `${forNamed("coalesce(vt.started, 0)")} AS started_sessions,
+        ${forNamed("coalesce(vt.converted, 0)")} AS started_conversions,
+        ${forNamed("tt.started - coalesce(vt.started, 0)")} AS rest_sessions,
+        ${forNamed("tt.converted - coalesce(vt.converted, 0)")} AS rest_conversions`,
   };
 }
 
@@ -3567,21 +3556,17 @@ function variantConversions(
  *   same session: a later view of a **different** variant (a switch) or a later
  *   conversion event. A re-view of the *same* variant is not a boundary. Views
  *   with no later boundary are excluded from the average;
- * - **started_sessions / started_conversions** — the sessions whose *first*
- *   variant was this one and that had not converted before it, and how many of
- *   them converted at or after it;
- * - **rest_sessions / rest_conversions** — the same for the sessions that started
- *   with another variant. {@link foldVariantLeaderboard} tests one pair against the
- *   other (#365). They are taken before `LIMIT`, so asking for fewer rows does not
- *   change a p-value. All four are `null` for a row that cannot be tested: when no
- *   `conversion` predicate was supplied, and for a "variant" that is the conversion
- *   event itself — the default predicate takes every `custom` event, and a
- *   conversion trivially converts. No session counts as having started with it.
+ * - **started_sessions / started_conversions** and **rest_sessions /
+ *   rest_conversions** — for a variant named in `testVariants`, the sessions that
+ *   started with it and those that started with another named one, and how many of
+ *   each converted ({@link variantTest}). {@link foldVariantLeaderboard} tests one
+ *   pair against the other. `null` for every other row, and without `testVariants`
+ *   or `conversion`, when the query does none of that work.
  *
- * Implementation — a CTE chain using only `JOIN` / `min` / `max` / `avg` / `sum` / `count` /
- * `UNION ALL` (no ASOF functions). Every join keys on `session_id`
- * alone and keeps its ordered / relative guards (conversion after view, the
- * boundary rule) in `CASE` or `WHERE`, so no `ON` mixes left/right columns in an inequality — it
+ * Implementation — a CTE chain using only `JOIN` / `min` / `avg` / `count` /
+ * `UNION ALL` (no window or ASOF functions). Every join keys on `session_id`
+ * alone and keeps its ordered / relative guards (`c.ts >= fv.t0`, the boundary
+ * rule) in `WHERE`, so no `ON` mixes left/right columns in an inequality — it
  * renders identically on DuckDB (OSS) and ClickHouse (scale tier) and runs on
  * stock ClickHouse without the `allow_experimental_join_condition` flag
  * (ADR 0020). Injection-safe. Session scope (range / scene / camera-mode) applies
@@ -3627,31 +3612,33 @@ export function buildVariantLeaderboard(
       )`);
   }
 
+  // Per-view aggregates: total views and distinct sessions per variant.
+  ctes.push(`view_counts AS (
+        SELECT variant, count(*) AS views, count(DISTINCT session_id) AS sessions
+        FROM variant_views
+        GROUP BY variant
+      )`);
+
   // First time each session saw each variant — the ordered anchor for conversion.
   ctes.push(`first_view AS (
-        SELECT session_id, variant, min(ts) AS t0, count(*) AS views
+        SELECT session_id, variant, min(ts) AS t0
         FROM variant_views
         GROUP BY session_id, variant
       )`);
 
-  // Total views and distinct sessions per variant: `first_view` has one row per
-  // session, so counting its rows counts sessions.
-  ctes.push(`view_counts AS (
-        SELECT variant, sum(views) AS views, count(*) AS sessions
-        FROM first_view
-        GROUP BY variant
+  // Distinct sessions that converted at/after first seeing the variant (ordered).
+  // The join keys on `session_id` only and moves the ordered `c.ts >= fv.t0`
+  // guard to WHERE, so the emitted `ON` carries no mixed left/right inequality —
+  // it runs on stock ClickHouse without `allow_experimental_join_condition`.
+  if (hasConversion) {
+    ctes.push(`converted AS (
+        SELECT fv.variant AS variant, count(DISTINCT fv.session_id) AS conversions
+        FROM first_view fv
+        JOIN conversions c ON c.session_id = fv.session_id
+        WHERE c.ts >= fv.t0
+        GROUP BY fv.variant
       )`);
-
-  // Sessions that converted at/after first seeing the variant (ordered), and the
-  // two sides of the test. Every join keys on `session_id` only and leaves the
-  // ordered comparison to a CASE, so the emitted `ON` carries no mixed left/right
-  // inequality — it runs on stock ClickHouse without
-  // `allow_experimental_join_condition`.
-  const outcome =
-    opts.conversion != null
-      ? variantConversions(bag, opts.variant ?? { type: "custom" }, opts.conversion)
-      : null;
-  if (outcome != null) ctes.push(...outcome.ctes);
+  }
 
   // Boundaries for dwell: every variant view (carrying its variant, is_conv = 0)
   // plus every conversion event (is_conv = 1). A view's next boundary is the
@@ -3690,15 +3677,31 @@ export function buildVariantLeaderboard(
         GROUP BY variant
       )`);
 
-  const conversionsSelect = outcome != null ? `coalesce(vo.conversions, 0)` : `0`;
-  const testSelect =
-    outcome?.columns ??
+  // The test of the named variants. All of it is skipped when there is none.
+  const names = opts.testVariants ?? [];
+  const test =
+    hasConversion && names.length > 0
+      ? variantTest(
+          bag,
+          opts.variant ?? { type: "custom" },
+          names,
+          `project_id = ${pid}${range}${scene}${cameraMode}`,
+        )
+      : null;
+  if (test != null) ctes.push(...test.ctes);
+
+  const testColumns =
+    test?.columns ??
     `NULL AS started_sessions,
         NULL AS started_conversions,
         NULL AS rest_sessions,
         NULL AS rest_conversions`;
-  const outcomeJoin =
-    outcome != null ? "\n      LEFT JOIN variant_outcome vo ON vo.variant = vc.variant" : "";
+  const testJoin =
+    test != null
+      ? "\n      LEFT JOIN variant_test vt ON vt.variant = vc.variant\n      CROSS JOIN test_total tt"
+      : "";
+  const conversionsSelect = hasConversion ? `coalesce(cv.conversions, 0)` : `0`;
+  const convJoin = hasConversion ? `\n      LEFT JOIN converted cv ON cv.variant = vc.variant` : "";
 
   return {
     query: `
@@ -3709,9 +3712,9 @@ export function buildVariantLeaderboard(
         vc.sessions AS sessions,
         ${conversionsSelect} AS conversions,
         coalesce(dw.avg_dwell_ms, 0) AS avg_dwell_ms,
-        ${testSelect}
+        ${testColumns}
       FROM view_counts vc
-      LEFT JOIN dwell dw ON dw.variant = vc.variant${outcomeJoin}
+      LEFT JOIN dwell dw ON dw.variant = vc.variant${convJoin}${testJoin}
       ORDER BY vc.views DESC, vc.variant ASC
       LIMIT ${limit}
     `,

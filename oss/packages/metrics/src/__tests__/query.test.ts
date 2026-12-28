@@ -128,6 +128,34 @@ describe("nativeDimensions", () => {
   });
 });
 
+describe("testVariants (#365)", () => {
+  const order = { type: "custom", name: "order" };
+  const issues = (filters: Record<string, unknown>) =>
+    validateQuery(query("variant_leaderboard", { filters })).issues;
+
+  it("accepts names that a conversion can be tested on", () => {
+    expect(issues({ testVariants: ["red", "blue"], conversion: order })).toEqual([]);
+    // Another type or mesh than the variants', so no variant is the conversion.
+    const click = { type: "pointer_click", name: "red" };
+    expect(issues({ testVariants: ["red", "blue"], conversion: click })).toEqual([]);
+    const variant = { type: "mesh_interaction", mesh: "door" };
+    const pick = { type: "mesh_interaction", mesh: "till", name: "pick" };
+    expect(issues({ testVariants: ["pick", "drag"], variant, conversion: pick })).toEqual([]);
+  });
+
+  it("refuses a test that has no answer", () => {
+    const path = "filters.testVariants";
+    expect(issues({ testVariants: ["red", "blue"] })).toEqual([
+      expect.objectContaining({ code: "missing_filter", path }),
+    ]);
+    for (const conversion of [order, { type: "custom" }]) {
+      expect(issues({ testVariants: ["red", "order"], conversion })).toEqual([
+        expect.objectContaining({ code: "unsupported_filter", path }),
+      ]);
+    }
+  });
+});
+
 describe("validateQuery rejects", () => {
   it("an unknown metric, pointing at where the vocabulary lives", () => {
     const [issue] = validateQuery(query("not_a_metric")).issues;

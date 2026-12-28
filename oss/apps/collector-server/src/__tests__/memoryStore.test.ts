@@ -184,6 +184,7 @@ describe("memory store", () => {
     // `variantLeaderboard.test.ts` in `@uptimizr/db` gets from DuckDB.
     const rows = await store.variantLeaderboard("p1", {
       conversion: { type: "custom", name: "add_to_cart" },
+      testVariants: ["red", "blue", "green"],
       limit: 2,
     });
     expect(rows.map((r) => [r.variant, r.p])).toEqual([
@@ -210,9 +211,21 @@ describe("memory store", () => {
     const duckdb = await createDuckdbStore(":memory:");
     await memory.insertEvents(events);
     await duckdb.insertEvents(events);
-    const opts = { conversion: { type: "custom", name: "add_to_cart" } } as const;
-    const rows = await memory.variantLeaderboard("p1", opts);
-    expect(rows).toEqual(await duckdb.variantLeaderboard("p1", opts));
-    expect(rows.filter((row) => row.p != null).length).toBeGreaterThan(0);
+    const conversion = { type: "custom", name: "add_to_cart" };
+    // `green` is not named, so it plays the part of any other custom event.
+    const testVariants = ["red", "blue"];
+    for (const opts of [
+      { conversion, testVariants },
+      { conversion, testVariants, variant: { type: "custom", name: "red" } },
+      { conversion, testVariants, limit: 2 },
+      { conversion },
+      { testVariants },
+    ]) {
+      const rows = await memory.variantLeaderboard("p1", opts);
+      expect(rows).toEqual(await duckdb.variantLeaderboard("p1", opts));
+      const tested = rows.filter((row) => row.p != null).map((row) => row.variant);
+      if (opts.conversion && opts.testVariants) expect(tested.length).toBeGreaterThan(0);
+      else expect(tested).toEqual([]);
+    }
   });
 });

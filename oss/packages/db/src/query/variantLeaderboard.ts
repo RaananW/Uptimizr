@@ -1,5 +1,5 @@
 /**
- * Judging each variant against **the rest** (#365).
+ * Judging each named variant against **the rest** (#365).
  *
  * `buildVariantLeaderboard` (in `aggregations.ts`) does the counting: views,
  * sessions and conversions per variant, plus the two sides of the comparison.
@@ -13,17 +13,22 @@
  *
  * ## What is compared
  *
- * The sessions that **started** with the variant, against the sessions that
- * started with another one. A session that converted before its first variant is
- * on neither side, so the starting variant is always settled first. Which variants it views after that depends on whether it
- * converted, so "viewed it or not" is no basis for a test. The four counts are in
- * the row, because `conversions / sessions` is about everybody who viewed it.
+ * Of the variants named in `testVariants`: the sessions that **started** with this
+ * one, against the sessions that started with another. A session that converted before
+ * its first named variant is on neither side, so the starting variant is always
+ * settled first. Which variants a session views after that depends on whether it
+ * converted, so "viewed it or not" is no basis for a test. The four counts are in the row, because
+ * `conversions / sessions` is about everybody who viewed it.
+ *
+ * This is the effect of **starting** on a variant, not a verdict on the variant.
+ * Where visitors move through variants in a set order, it can credit one for the
+ * variant that follows it.
  *
  * ## When there is no number
  *
  * `p` is `null` and `ci95` is `[null, null]`, always together, when
  *
- * - no `conversion` predicate was given, or the row is the conversion event itself;
+ * - the row's variant is not in `testVariants`, or there is no `conversion`;
  * - one side is empty: nobody started with this variant, or everybody did;
  * - an expected count is below {@link VARIANT_TEST_MIN_EXPECTED}.
  *

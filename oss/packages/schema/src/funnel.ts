@@ -57,6 +57,20 @@ export type FunnelStep = z.infer<typeof funnelStepSchema>;
 export const funnelStepsSchema = z.array(funnelStepSchema).min(2).max(20);
 export type FunnelSteps = z.infer<typeof funnelStepsSchema>;
 
+/**
+ * The variants a caller wants tested against each other: the `name`s of the
+ * events that show them. A test needs two to compare, and naming one twice is a
+ * mistake worth reporting.
+ */
+export const testVariantsSchema = z
+  .array(z.string().min(1).max(LIMITS.maxCustomNameLength))
+  .min(2)
+  .max(50)
+  .refine((names) => new Set(names).size === names.length, {
+    message: "must name each variant once",
+  });
+export type TestVariants = z.infer<typeof testVariantsSchema>;
+
 /** Current funnel-config wire version (versioned like the scene proxy). */
 export const FUNNEL_CONFIG_VERSION = 1;
 

@@ -164,6 +164,24 @@ describe("registryToTools", () => {
     expect(outputSchema.safeParse({ rows: [{ variant: "red" }] }).success).toBe(false);
   });
 
+  it("says so when an older collector ignored testVariants (#365)", () => {
+    const { checkAnswer, buildRequest } = byName("variant_leaderboard");
+    const args = { testVariants: '["red","blue"]', conversion: '{"type":"custom"}' };
+    expect(buildRequest(args).params.testVariants).toBe(args.testVariants);
+    const old = { variant: "red", views: 3, sessions: 2, conversions: 1, avg_dwell_ms: 40 };
+    for (const answer of [[old], { meta: {}, rows: [old] }]) {
+      expect(() => checkAnswer!(args, answer)).toThrow(/too old.*not "no difference"/);
+      // Nobody asked for the test.
+      expect(() => checkAnswer!({}, answer)).not.toThrow();
+    }
+    // A current collector sends the column, with or without a result.
+    expect(() => checkAnswer!(args, { rows: [{ ...old, p: null }] })).not.toThrow();
+    expect(() => checkAnswer!(args, { rows: [] })).not.toThrow();
+    // The summary never has it.
+    expect(() => checkAnswer!(args, { kind: "ranked", top: [] })).toThrow(/`table` or `full`/);
+    expect(byName("top_meshes").checkAnswer).toBeUndefined();
+  });
+
   it("omits undefined params and forwards provided ones", () => {
     const { path, params } = byName("pointer_heatmap").buildRequest({ bins: 50, scene: "lobby" });
     expect(path).toBe("api/v1/heatmaps/pointer");

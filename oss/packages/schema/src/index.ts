@@ -182,10 +182,12 @@ export {
   funnelStepEventTypeSchema,
   funnelStepSchema,
   funnelStepsSchema,
+  testVariantsSchema,
   funnelConfigSchema,
   type FunnelStepEventType,
   type FunnelStep,
   type FunnelSteps,
+  type TestVariants,
   type FunnelConfig,
 } from "./funnel.js";
 

@@ -573,39 +573,41 @@ export function createMemoryStore({
       }));
       rows.sort((x, y) => y.views - x.views || (x.variant < y.variant ? -1 : 1));
 
-      // The two sides of the test, by the rules `buildVariantLeaderboard`
-      // documents: a session belongs to the first testable variant it saw, to none
-      // if it saw two at once or had converted before, and never to the conversion
-      // event itself.
-      const sameEvents =
-        conversionStep != null &&
-        conversionStep.type === variantStep.type &&
-        (!conversionStep.mesh || conversionStep.mesh === (variantStep.mesh ?? ""));
-      const isTestable = (variant: string): boolean =>
-        conversionStep != null &&
-        !(sameEvents && (!conversionStep.name || conversionStep.name === variant));
+      // The two sides of the test, by the rules `variantTest` in `@uptimizr/db`
+      // documents: a session belongs to the first named variant it saw, or to none if
+      // it saw two at once or had converted before.
+      const named = new Set(conversionStep != null ? opts.testVariants : []);
+      const startsBySession = new Map<string, { ts: number; variants: Set<string> }>();
       const started = new Map<string, { sessions: number; conversions: number }>();
       const total = { sessions: 0, conversions: 0 };
-      for (const [session, views] of viewsBySession) {
-        const testable = views.filter((view) => isTestable(view.variant));
-        const start = testable.reduce((first, { ts }) => Math.min(first, ts), Infinity);
-        const first = new Set(testable.filter(({ ts }) => ts === start).map((v) => v.variant));
-        if (first.size !== 1) continue;
-        const [variant] = first as unknown as [string];
+      for (const e of forProject()) {
+        const variant = nameOf(e);
+        // Whatever `variant.name` asks for: it picks the rows, not who is compared.
+        if (!named.has(variant) || !scoped(e)) continue;
+        if (!matches(e, { ...variantStep, name: undefined })) continue;
+        const start = startsBySession.get(e.sessionId);
+        if (start == null || e.ts < start.ts) {
+          startsBySession.set(e.sessionId, { ts: e.ts, variants: new Set([variant]) });
+        } else if (e.ts === start.ts) {
+          start.variants.add(variant);
+        }
+      }
+      for (const [session, start] of startsBySession) {
         const conversions = convBySession.get(session) ?? [];
-        if (conversions.some((ts) => ts < start)) continue;
-        const own = started.get(variant) ?? { sessions: 0, conversions: 0 };
-        started.set(variant, own);
-        const converted = conversions.length > 0;
-        for (const side of [own, total]) {
-          side.sessions += 1;
-          if (converted) side.conversions += 1;
+        if (start.variants.size > 1 || conversions.some((ts) => ts < start.ts)) continue;
+        for (const variant of start.variants) {
+          const own = started.get(variant) ?? { sessions: 0, conversions: 0 };
+          started.set(variant, own);
+          for (const side of [own, total]) {
+            side.sessions += 1;
+            if (conversions.length > 0) side.conversions += 1;
+          }
         }
       }
       return foldVariantLeaderboard(
         rows.slice(0, opts.limit ?? defaultLimit("variant_leaderboard")).map((row) => {
           const own = started.get(row.variant) ?? { sessions: 0, conversions: 0 };
-          const tested = isTestable(row.variant);
+          const tested = named.has(row.variant);
           return {
             ...row,
             started_sessions: tested ? own.sessions : null,

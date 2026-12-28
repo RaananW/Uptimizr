@@ -8,6 +8,7 @@ import {
   regionIdSchema,
   funnelStepsSchema,
   funnelStepSchema,
+  testVariantsSchema,
 } from "@uptimizr/schema";
 import {
   // The dashboard camera-mode toggle → the stored `cameraType` (ADR 0026).
@@ -25,7 +26,7 @@ import {
   type SummaryContext,
   type WorldAabb,
 } from "@uptimizr/db";
-import { allMetrics, type MetricDefinition } from "@uptimizr/metrics";
+import { allMetrics, testVariantsIssue, type MetricDefinition } from "@uptimizr/metrics";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
 import {
@@ -574,7 +575,8 @@ const loadBounceQueryParams = z.object({
  * Variant-leaderboard params (#150): a time range, optional scene/camera-mode
  * scope, an optional `variant` predicate (JSON funnel-step; defaults to every
  * `custom` event), an optional `conversion` predicate (JSON funnel-step — the
- * "success" event), and a result cap. Predicates are validated against the
+ * "success" event), the optional `testVariants` to test against each other (JSON
+ * array of names, #365), and a result cap. Predicates are validated against the
  * shared `funnelStepSchema` in the handler. Like the funnel, there is no
  * authoring surface — the caller supplies the predicates (ADR 0038).
  */
@@ -585,6 +587,7 @@ const variantLeaderboardQueryParams = z.object({
   cameraMode: cameraModeFilter,
   variant: z.string().min(1).max(2048).optional(),
   conversion: z.string().min(1).max(2048).optional(),
+  testVariants: z.string().min(1).max(8192).optional(),
   limit: z.coerce.number().int().positive().max(500).optional(),
   format: formatFilter,
 });
@@ -2312,7 +2315,8 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
     async (req, reply) => {
       const projectId = await authProject(req, reply, store);
       if (!projectId) return reply;
-      const { since, until, scene, cameraMode, variant, conversion, limit } = req.query;
+      const { since, until, scene, cameraMode, variant, conversion, testVariants, limit } =
+        req.query;
 
       const parsePredicate = (raw: string, field: string) => {
         let json: unknown;
@@ -2340,6 +2344,29 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
         if (p.error) return reply.code(400).send({ error: p.error, details: p.issues });
         conversionPred = p.data;
       }
+      let names;
+      if (testVariants != null) {
+        let json: unknown;
+        try {
+          json = JSON.parse(testVariants);
+        } catch {
+          return reply.code(400).send({ error: "testVariants must be a JSON array of names" });
+        }
+        const result = testVariantsSchema.safeParse(json);
+        if (!result.success) {
+          return reply.code(400).send({
+            error: "testVariants must be 2 to 50 different variant names",
+            details: result.error.issues,
+          });
+        }
+        names = result.data;
+        const issue = testVariantsIssue({
+          variant: variantPred,
+          conversion: conversionPred,
+          testVariants: names,
+        });
+        if (issue != null) return reply.code(400).send({ error: issue });
+      }
 
       return store.variantLeaderboard(projectId, {
         since,
@@ -2348,6 +2375,7 @@ export const queryRoutes: FastifyPluginAsync<Options> = async (app, { store, con
         cameraType: cameraTypeForMode(cameraMode),
         variant: variantPred,
         conversion: conversionPred,
+        testVariants: names,
         limit,
       });
     },

@@ -176,15 +176,17 @@ describe("POST /api/v1/query", () => {
     // `runMetric` runs the builder without the route, so the fold has to happen
     // behind it or the DSL would answer with the counts and no `p`.
     const conversion = { type: "custom", name: "level_complete" };
+    const testVariants = ["add_to_cart", "never_sent"];
     const res = await post(
-      query("variant_leaderboard", { format: "full", filters: { conversion } }),
+      query("variant_leaderboard", { format: "full", filters: { conversion, testVariants } }),
     );
     expect(res.statusCode).toBe(200);
     const canned = await app.inject({
       method: "GET",
       url:
         `/api/v1/variant-leaderboard?since=${PARITY_RANGE.since}&until=${PARITY_RANGE.until}` +
-        `&conversion=${encodeURIComponent(JSON.stringify(conversion))}`,
+        `&conversion=${encodeURIComponent(JSON.stringify(conversion))}` +
+        `&testVariants=${encodeURIComponent(JSON.stringify(testVariants))}`,
       headers: { "x-api-key": QUERY_KEY },
     });
     expect(canned.statusCode).toBe(200);
@@ -211,6 +213,18 @@ describe("POST /api/v1/query", () => {
       p: null,
       ci95: [null, null],
     });
+  });
+
+  it.each([
+    ["one name", { testVariants: ["red"] }],
+    ["the same name twice", { testVariants: ["red", "red"] }],
+    ["the conversion itself", { testVariants: ["red", "purchase"] }],
+    ["no conversion", { testVariants: ["red", "blue"], conversion: undefined }],
+  ])("refuses testVariants with %s (#365)", async (_, filters) => {
+    const conversion = { type: "custom", name: "purchase" };
+    const res = await post(query("variant_leaderboard", { filters: { conversion, ...filters } }));
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("testVariants");
   });
 
   it("honours the row cap", async () => {

@@ -102,9 +102,7 @@ test("variant leaderboard ranks variants and reveals conversion after picking a 
 /** Its own scene, so the events other specs leave behind are not part of the rest. */
 const SIGNIFICANCE_SCENE = "vlb-significance";
 
-test("the query API says whether a variant converts differently from the rest (#365)", async ({
-  request,
-}) => {
+test("the query API tests the variants it is asked to compare (#365)", async ({ request }) => {
   const base = Date.now() - 600_000;
   // 24 of 40 sessions convert after `oak`, 10 of 40 after `walnut`; `pine` is
   // seen by 2 sessions, too few to say anything about.
@@ -151,9 +149,9 @@ test("the query API says whether a variant converts differently from the rest (#
     return Object.fromEntries(rows.map((row) => [row.variant, row]));
   };
 
-  const judged = await leaderboard({
-    conversion: JSON.stringify({ type: "custom", name: "order" }),
-  });
+  const conversion = JSON.stringify({ type: "custom", name: "order" });
+  const testVariants = JSON.stringify(["oak", "walnut", "pine"]);
+  const judged = await leaderboard({ conversion, testVariants });
   expect(judged.oak).toMatchObject({ sessions: 40, conversions: 24 });
   // One variant per session here, so those are also the sessions that started with it.
   expect(judged.oak).toMatchObject({ started_sessions: 40, rest_sessions: 42 });
@@ -161,14 +159,20 @@ test("the query API says whether a variant converts differently from the rest (#
   expect(judged.oak!.ci95[0]).toBeGreaterThan(0);
   expect(judged.walnut!.p).toBeLessThan(0.05);
   expect(judged.walnut!.ci95[1]).toBeLessThan(0);
-  // A perfect rate from two sessions is not a finding, and the success event
-  // itself is not a variant.
+  // A perfect rate from two sessions is not a finding, and nobody named `order`.
   expect(judged.pine).toMatchObject({ conversions: 2, p: null, ci95: [null, null] });
-  expect(judged.order).toMatchObject({ p: null, ci95: [null, null] });
+  expect(judged.order).toMatchObject({ started_sessions: null, p: null, ci95: [null, null] });
 
-  // Nothing to test without a success event.
-  const unjudged = await leaderboard({});
-  expect(unjudged.oak).toMatchObject({ conversions: 0, p: null, ci95: [null, null] });
+  // Nobody asked for a test.
+  const unjudged = await leaderboard({ conversion });
+  expect(unjudged.oak).toMatchObject({ conversions: 24, started_sessions: null, p: null });
+
+  // A test without a success event has no answer.
+  const refused = await request.get(`${COLLECTOR_URL}/api/v1/variant-leaderboard`, {
+    headers: { "x-api-key": API_KEY },
+    params: { testVariants },
+  });
+  expect(refused.status()).toBe(400);
 });
 
 test("the chosen success event survives a live refresh", async ({ page, request }) => {

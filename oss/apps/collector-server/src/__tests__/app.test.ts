@@ -745,6 +745,47 @@ describe("collector app", () => {
     await app.close();
   });
 
+  it("forwards testVariants, and refuses a list that can't be tested (#365)", async () => {
+    const received: unknown[] = [];
+    const store = makeStore({
+      variantLeaderboard: async (_projectId, opts) => {
+        received.push(opts.testVariants);
+        return [];
+      },
+    });
+    const app = await buildApp({ store, config });
+    const get = (testVariants: string, conversion?: object) =>
+      app.inject({
+        method: "GET",
+        url:
+          `/api/v1/variant-leaderboard?testVariants=${encodeURIComponent(testVariants)}` +
+          (conversion ? `&conversion=${encodeURIComponent(JSON.stringify(conversion))}` : ""),
+        headers: { "x-api-key": "valid-key" },
+      });
+    const order = { type: "custom", name: "order" };
+    expect((await get('["red","blue, dark"]', order)).statusCode).toBe(200);
+    expect(received).toEqual([["red", "blue, dark"]]);
+
+    const many = JSON.stringify(Array.from({ length: 51 }, (_, i) => `v${i}`));
+    const refused: [string, object | undefined, string][] = [
+      ["red,blue", order, "must be a JSON array"],
+      ['["red"]', order, "2 to 50 different"],
+      ['["red","red"]', order, "2 to 50 different"],
+      [many, order, "2 to 50 different"],
+      ['{"red":1}', order, "2 to 50 different"],
+      ['["red","blue"]', undefined, "needs a `conversion`"],
+      ['["red","order"]', order, 'names "order"'],
+      ['["red","blue"]', { type: "custom" }, "matches every event"],
+    ];
+    for (const [list, conversion, message] of refused) {
+      const res = await get(list, conversion);
+      expect(res.statusCode, list).toBe(400);
+      expect((res.json() as { error: string }).error, list).toContain(message);
+    }
+    expect(received).toHaveLength(1);
+    await app.close();
+  });
+
   it("rejects a variant-leaderboard conversion that is not valid JSON with 400 (#150)", async () => {
     const app = await buildApp({ store: makeStore(), config });
     const res = await app.inject({

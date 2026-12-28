@@ -54,6 +54,20 @@ describe("toToolSchemas", () => {
 });
 
 describe("runAgent", () => {
+  it("tells the model when the collector ignored a filter (#365)", async () => {
+    const args = { conversion: '{"type":"custom"}', testVariants: '["red","blue"]' };
+    const { provider } = scriptedProvider([
+      {
+        kind: "tool_calls",
+        toolCalls: [{ id: "c1", name: "variant_leaderboard", arguments: args }],
+      },
+      { kind: "final", content: "No result." },
+    ]);
+    const { client } = fakeClient(() => [{ variant: "red", views: 3 }]);
+    const { messages } = await runAgent({ provider, client, messages: [user("which wins?")] });
+    expect(JSON.stringify(messages)).toContain("too old");
+  });
+
   it("returns immediately when the provider gives a final answer", async () => {
     const { provider, requests } = scriptedProvider([{ kind: "final", content: "42 sessions." }]);
     const { client, calls } = fakeClient();

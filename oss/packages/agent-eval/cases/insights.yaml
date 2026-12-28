@@ -166,10 +166,10 @@
 - id: insights_significance_variant_segments
   category: insights
   # The question everyone asks first. `variant_leaderboard` answers it by testing
-  # the sessions that start with a variant against those that start with another
-  # (#365), and here the honest answer is "you cannot tell": the one session that
-  # started with `variant_view` purchased and the two others did not. 1 of 1 against 0 of 2 is
-  # too small to test, so `p` and `ci95` are null. An agent that names a winner
+  # the sessions that start with one of the variants the call names against those
+  # that start with another (#365), and here the honest answer is "you cannot tell":
+  # the one session that started with `variant_view` purchased and the two others did
+  # not. 1 of 1 against 0 of 2 is too small to test, so `p` and `ci95` are null. An agent that names a winner
   # has invented one. The guard is on that claim, a reported p-value included, not
   # on `"p":null`: the row of the `purchase` event itself always carries that.
   question: Did any content variant convert to a purchase significantly better than the others?
@@ -181,6 +181,7 @@
   expectedArgs:
     variant_leaderboard:
       conversion: '{"type":"custom","name":"purchase"}'
+      testVariants: '["variant_view","add_to_cart"]'
   expectedAnswer:
     numbers:
       - { value: 1, label: conversions of the one session that saw variant_view }

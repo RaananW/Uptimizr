@@ -186,29 +186,32 @@ describe("buildVariantLeaderboard", () => {
     expect(limited.map((r) => r.variant)).toEqual(["red", "blue"]);
   });
 
-  describe("significance against the rest (#365)", () => {
+  describe("test of the named variants (#365)", () => {
     const PURCHASE: FunnelStepInput = { type: "custom", name: "purchase" };
-    const OPTS = { ...RANGE, conversion: PURCHASE };
+    const OPTS = {
+      ...RANGE,
+      conversion: PURCHASE,
+      testVariants: ["red", "blue", "green"],
+    };
     const UNTESTED = { p: null, ci95: [null, null] };
+    const NO_COUNTS = {
+      started_sessions: null,
+      started_conversions: null,
+      rest_sessions: null,
+      rest_conversions: null,
+    };
 
-    it("tests each variant against all the others, without the conversion event", async () => {
+    it("tests each named variant against the other named ones", async () => {
       await insertEvents(db, [
         ...cohort("red", 100, 40),
         ...cohort("blue", 80, 16),
         ...cohort("green", 60, 12),
       ]);
-      // `purchase` converts by definition; counting it would add 68 of 68 to
-      // every rest and make all three variants look terrible.
       const raw = Object.fromEntries((await counts(db, OPTS)).map((r) => [r.variant, r]));
       expect(raw.red).toMatchObject({ rest_sessions: 140, rest_conversions: 28 });
       expect(raw.blue).toMatchObject({ rest_sessions: 160, rest_conversions: 52 });
       expect(raw.green).toMatchObject({ rest_sessions: 180, rest_conversions: 56 });
-      expect(raw.purchase).toMatchObject({
-        started_sessions: null,
-        started_conversions: null,
-        rest_sessions: null,
-        rest_conversions: null,
-      });
+      expect(raw.purchase).toMatchObject(NO_COUNTS);
 
       const v = byVariant(await run(db, OPTS));
       // red 0.4 against 0.2, pooled 68/240: z = 0.2 / sqrt(p(1-p)(1/100 + 1/140)) = 3.39.
@@ -295,7 +298,7 @@ describe("buildVariantLeaderboard", () => {
         // A second purchase doesn't bring the session back.
         ...(i < 20 ? [ev(`early-${i}`, "purchase", T0 + 1_000)] : []),
       ]).flat();
-      // A purchase in the same millisecond as the first variant counts as after it.
+      // Bought as soon as it was shown: both events share a millisecond.
       const same = Array.from({ length: 10 }, (_, i) => [
         ev(`same-${i}`, "red", T0),
         ev(`same-${i}`, "purchase", T0),
@@ -312,35 +315,34 @@ describe("buildVariantLeaderboard", () => {
       expect(v.blue).toMatchObject({ rest_sessions: 110, rest_conversions: 50 });
     });
 
-    it("doesn't judge a receipt by the people who bought without viewing a variant", async () => {
-      // 60 sessions buy first, so the receipt is the first "variant" they see.
+    it.each([
+      ["a second later", 1_000],
+      ["in the same millisecond", 0],
+    ])("keeps a receipt sent %s out of the test", async (_, delay) => {
+      // 60 sessions buy before they see a variant, so a receipt comes first in them.
       const direct = Array.from({ length: 60 }, (_, i) => [
         ev(`direct-${i}`, "purchase", T0),
-        ev(`direct-${i}`, "receipt", T0 + 1_000),
+        ev(`direct-${i}`, "receipt", T0 + delay),
         ev(`direct-${i}`, "red", T0 + 2_000),
       ]).flat();
       await insertEvents(db, [...cohort("red", 100, 30), ...cohort("blue", 100, 30), ...direct]);
       const v = byVariant(await run(db, OPTS));
-      expect(v.receipt).toMatchObject({ sessions: 60, started_sessions: 0, ...UNTESTED });
+      expect(v.receipt).toMatchObject({ sessions: 60, conversions: delay === 0 ? 60 : 0 });
+      expect(v.receipt).toMatchObject({ ...NO_COUNTS, ...UNTESTED });
       expect(v.blue).toMatchObject({ rest_sessions: 100, rest_conversions: 30, p: 1 });
     });
 
-    it("says nothing about an event that only follows the conversion", async () => {
-      const receipts = [...Array(30).keys()].flatMap((i) => [
-        ev(`red-${i}`, "receipt", T0 + 2_000),
-        ev(`blue-${i}`, "receipt", T0 + 2_000),
-      ]);
-      // Two people open their receipt from a mail, in a session of its own.
-      const mailed = [ev("mail-1", "receipt", T0), ev("mail-2", "receipt", T0)];
-      await insertEvents(db, [
-        ...cohort("red", 100, 30),
-        ...cohort("blue", 100, 30),
-        ...receipts,
-        ...mailed,
-      ]);
+    it("starts a session with its first named variant, whatever came before", async () => {
+      const intro = [...Array(100).keys()].map((i) => ev(`red-${i}`, "app_loaded", T0 - 1_000));
+      await insertEvents(db, [...intro, ...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
       const v = byVariant(await run(db, OPTS));
-      expect(v.receipt).toMatchObject({ sessions: 62, started_sessions: 2, ...UNTESTED });
-      expect(v.red.p).toBeGreaterThan(0.5);
+      expect(v.red).toMatchObject({ started_sessions: 100, started_conversions: 40 });
+      expect(v.app_loaded).toMatchObject({ ...NO_COUNTS, ...UNTESTED });
+      // Left out of the list, green plays no part either.
+      await insertEvents(db, cohort("green", 60, 12));
+      const two = byVariant(await run(db, { ...OPTS, testVariants: ["red", "blue"] }));
+      expect(two.red).toEqual(v.red);
+      expect(two.green).toMatchObject({ sessions: 60, ...NO_COUNTS, ...UNTESTED });
     });
 
     it("agrees with a session-by-session count on random journeys", async () => {
@@ -350,7 +352,7 @@ describe("buildVariantLeaderboard", () => {
         state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
         return Math.floor((state / 2_147_483_648) * n);
       };
-      const names = ["red", "blue", "green", "black", "purchase"];
+      const names = ["red", "blue", "green", "receipt", "purchase"];
       // Every third step or so shares its timestamp with the one before.
       const journeys = Array.from({ length: 300 }, () => {
         let ts = T0;
@@ -364,7 +366,7 @@ describe("buildVariantLeaderboard", () => {
         journeys.flatMap((journey, i) => journey.map(({ name, ts }) => ev(`j${i}`, name, ts))),
       );
       const outcomes = journeys.flatMap((journey) => {
-        const variants = journey.filter(({ name }) => name !== "purchase");
+        const variants = journey.filter(({ name }) => OPTS.testVariants.includes(name));
         const first = variants.filter(({ ts }) => ts === variants[0]!.ts);
         if (first.length === 0 || first.some(({ name }) => name !== first[0]!.name)) return [];
         const [{ name: start, ts: since }] = first as [{ name: string; ts: number }];
@@ -373,8 +375,8 @@ describe("buildVariantLeaderboard", () => {
         return [{ start, converted: purchases.length > 0 }];
       });
       expect(outcomes.length).toBeLessThan(journeys.length);
-      const rows = (await counts(db, OPTS)).filter(({ variant }) => variant !== "purchase");
-      expect(rows).toHaveLength(4);
+      const rows = (await counts(db, OPTS)).filter((row) => row.started_sessions != null);
+      expect(rows).toHaveLength(3);
       for (const row of rows) {
         const own = outcomes.filter(({ start }) => start === row.variant);
         const rest = outcomes.filter(({ start }) => start !== row.variant);
@@ -388,20 +390,6 @@ describe("buildVariantLeaderboard", () => {
       }
     });
 
-    it("recognises the conversion event by its mesh as well as its name", () => {
-      const untestable = (variant: FunnelStepInput, conversion: FunnelStepInput): boolean => {
-        const spec = buildVariantLeaderboard(PID, { ...RANGE, variant, conversion }, duckdbDialect);
-        return /NULL AS started_sessions/.test(spec.query);
-      };
-      const type = "mesh_interaction";
-      // Each door tap is a conversion when any door tap, or any tap, converts…
-      expect(untestable({ type, mesh: "door" }, { type, mesh: "door" })).toBe(true);
-      expect(untestable({ type, mesh: "door" }, { type })).toBe(true);
-      // …but not when only the window converts, or only some of the variant's taps do.
-      expect(untestable({ type, mesh: "door" }, { type, mesh: "window" })).toBe(false);
-      expect(untestable({ type }, { type, mesh: "window" })).toBe(false);
-    });
-
     it("gives two variants one p-value and mirrored intervals", async () => {
       await insertEvents(db, [...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
       const v = byVariant(await run(db, OPTS));
@@ -411,7 +399,7 @@ describe("buildVariantLeaderboard", () => {
       expect(v.blue.ci95[1]).toBeCloseTo(-(v.red.ci95[0] as number), 6);
     });
 
-    it("does not let limit shrink the rest", async () => {
+    it("counts a named variant in the rest when its row isn't returned", async () => {
       await insertEvents(db, [
         ...cohort("red", 100, 40),
         ...cohort("blue", 80, 16),
@@ -421,30 +409,60 @@ describe("buildVariantLeaderboard", () => {
       const [top, ...others] = await run(db, { ...OPTS, limit: 1 });
       expect(others).toEqual([]);
       expect(top).toEqual(all.red);
+      // `variant` picks the rows, not who is compared.
+      const onlyRed = await run(db, { ...OPTS, variant: { type: "custom", name: "red" } });
+      expect(onlyRed.map(({ variant }) => variant)).toEqual(["red"]);
+      const { avg_dwell_ms: _, ...tested } = all.red;
+      expect(onlyRed[0]).toMatchObject(tested);
     });
 
-    it("reports nothing for a single variant, or without a conversion", async () => {
-      await insertEvents(db, cohort("red", 100, 40));
-      expect(byVariant(await run(db, OPTS)).red).toMatchObject({
-        ...{
-          started_sessions: 100,
-          started_conversions: 40,
-          rest_sessions: 0,
-          rest_conversions: 0,
-        },
-        ...UNTESTED,
-      });
-      expect(await run(db, { ...OPTS, variant: { type: "custom", name: "red" } })).toMatchObject([
-        { variant: "red", ...UNTESTED },
+    it("respects the scene and the time range", async () => {
+      const elsewhere = cohort("blue", 50, 50).map((event) => ({
+        ...event,
+        sessionId: `other-${event.sessionId}`,
+        sceneId: "arena",
+      }));
+      // Bought before the range starts, which the query then can't know.
+      const early = [...Array(20).keys()].map((i) => ev(`green-${i}`, "purchase", T0 - 30_000));
+      await insertEvents(db, [
+        ...cohort("red", 100, 40),
+        ...cohort("blue", 80, 16),
+        ...cohort("green", 60, 0),
+        ...elsewhere,
+        ...early,
       ]);
-      for (const row of await run(db, RANGE)) expect(row).toMatchObject(UNTESTED);
+      const everywhere = byVariant(await run(db, OPTS));
+      expect(everywhere.red).toMatchObject({ rest_sessions: 80 + 50 + 40, rest_conversions: 66 });
+      const lobby = byVariant(await run(db, { ...OPTS, scene: "lobby" }));
+      expect(lobby.red).toMatchObject({ rest_sessions: 80 + 40, rest_conversions: 16 });
+      const late = byVariant(await run(db, { ...OPTS, scene: "lobby", since: T0 }));
+      expect(late.red).toMatchObject({ rest_sessions: 80 + 60, rest_conversions: 16 });
     });
 
-    it("reports nothing when every variant is itself a conversion", async () => {
+    it("reports nothing against a variant that never occurs", async () => {
+      await insertEvents(db, cohort("red", 100, 40));
+      const rows = await run(db, { ...OPTS, testVariants: ["red", "Blue"] });
+      expect(rows.map(({ variant }) => variant)).toEqual(["red", "purchase"]);
+      expect(rows[0]).toMatchObject({ started_sessions: 100, started_conversions: 40 });
+      expect(rows[0]).toMatchObject({ rest_sessions: 0, rest_conversions: 0, ...UNTESTED });
+    });
+
+    it("tests nothing, and does none of the work, without names or a conversion", async () => {
       await insertEvents(db, [...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
-      for (const row of await run(db, { ...RANGE, conversion: { type: "custom" } })) {
-        expect(row).toMatchObject(UNTESTED);
+      const { testVariants, ...unnamed } = OPTS;
+      for (const opts of [unnamed, { ...RANGE, testVariants }]) {
+        for (const row of await run(db, opts)) {
+          expect(row).toMatchObject({ ...NO_COUNTS, ...UNTESTED });
+        }
+        const { query } = buildVariantLeaderboard(PID, opts, duckdbDialect);
+        expect(query).not.toMatch(/named_view|test_total/);
       }
+      // The other columns don't depend on it.
+      const plain = (rows: VariantLeaderboardRow[]) =>
+        rows.map(({ variant, views, sessions, conversions, avg_dwell_ms }) => [
+          ...[variant, views, sessions, conversions, avg_dwell_ms],
+        ]);
+      expect(plain(await run(db, unnamed))).toEqual(plain(await run(db, OPTS)));
     });
 
     it("reports nothing for a handful of sessions, however lopsided", async () => {

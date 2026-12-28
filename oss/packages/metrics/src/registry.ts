@@ -266,6 +266,7 @@ export type FilterId =
   | "bands"
   | "variant"
   | "conversion"
+  | "testVariants"
   // --- session narrative (ADR 0051 §7, design sketch §G.2) ---
   //
   // Two parameters that shape a *compaction* rather than an aggregation: they
@@ -530,6 +531,13 @@ export const FILTER_TARGETS: Readonly<Record<FilterId, FilterTarget>> = {
     option: "VariantLeaderboardOptions",
     field: "conversion",
     description: "JSON funnel-step predicate for the success event. Omit to report views only.",
+  },
+  testVariants: {
+    option: "VariantLeaderboardOptions",
+    field: "testVariants",
+    description:
+      "JSON array with the names of 2 to 50 variants to test against each other. Needs `conversion`. " +
+      "Omit to test nothing.",
   },
   minDwellMs: {
     option: "SessionNarrativeOptions",
@@ -4636,15 +4644,26 @@ export const METRIC_REGISTRY = {
     title: "Variant → conversion leaderboard",
     description:
       "For a product configurator (#150): per variant — a custom event grouped by its name — how " +
-      "often it was viewed, over how many sessions, how many of those converted, whether sessions " +
-      "that start with it convert differently from the others (`p` and `ci95`), and the mean " +
-      "dwell before the visitor switched or converted. One row per variant, ranked by views.",
+      "often it was viewed, over how many sessions, how many of those converted, and the mean " +
+      "dwell before the visitor switched or converted. With `testVariants`, also whether sessions " +
+      "that start with a named variant convert differently from those that start with another " +
+      "(`p` and `ci95`). One row per variant, ranked by views.",
     builder: "buildVariantLeaderboard",
     endpoint: { method: "GET", path: "/api/v1/variant-leaderboard" },
     grain: "row",
     dimensions: ["name", "scene", "cameraMode"],
     grainDimensions: [],
-    filters: ["since", "until", "scene", "cameraMode", "variant", "conversion", "limit", "format"],
+    filters: [
+      "since",
+      "until",
+      "scene",
+      "cameraMode",
+      "variant",
+      "conversion",
+      "testVariants",
+      "limit",
+      "format",
+    ],
     row: z.object({
       variant: text,
       views: int,
@@ -4679,26 +4698,27 @@ export const METRIC_REGISTRY = {
       },
       started_sessions: {
         description:
-          "Sessions whose first variant was this one, without those that had converted before it. `null` for a row that is not tested.",
+          "Sessions that started with this variant: of those in `testVariants`, it was the first they saw. Without sessions that converted before. `null` for a row that is not tested.",
         unit: "sessions",
       },
       started_conversions: {
-        description: "How many of those converted at or after that first view.",
+        description: "How many of those converted.",
         unit: "sessions",
         rateOf: "started_sessions",
       },
       rest_sessions: {
-        description: "The same for the rest: sessions whose first variant was another one.",
+        description:
+          "The same for the rest: sessions that started with another variant in `testVariants`.",
         unit: "sessions",
       },
       rest_conversions: {
-        description: "How many sessions of the rest converted at or after their first variant.",
+        description: "How many sessions of the rest converted.",
         unit: "sessions",
         rateOf: "rest_sessions",
       },
       p: {
         description:
-          "Two-sided p-value (pooled two-proportion z) for sessions that start with this variant converting at the same rate as sessions that start with another. `null` when that can't be told.",
+          "Two-sided p-value (pooled two-proportion z) for sessions that start with this variant converting at the same rate as sessions that start with another one in `testVariants`. `null` when that can't be told.",
         unit: "ratio",
       },
       ci95: {
@@ -4709,19 +4729,21 @@ export const METRIC_REGISTRY = {
     limits: { maxRows: 500, maxSummaryRows: 10, defaultLimit: 50 },
     interpretation:
       "The conversion rate of everyone who viewed a variant is `conversions / sessions`. `avg_dwell_ms` is considered time: a variant " +
-      "with high dwell and low conversion is attractive but not convincing. To judge a variant, " +
+      "with high dwell and low conversion is attractive but not convincing. For the effect of starting on a variant, name the variants in `testVariants`, " +
       "compare `started_conversions / started_sessions` with `rest_conversions / rest_sessions`, and " +
       "read `ci95` before `p`: an interval that contains 0 means the data doesn't separate the two, " +
       "and its width says how much the data could have missed.",
     caveats: [
-      "`p` and `ci95` are about the **starting** variant: sessions whose first variant was this one, against **the rest**, whose first variant was another. The four counts beside them are those two sides. `conversions / sessions` is about everyone who viewed the variant, so the two can differ, even in direction. Comparing viewers with non-viewers would mislead: whoever buys early never sees the other variants.",
-      "Sessions are left out of the test, on both sides, when they had already converted before their first variant, so repeat buyers from earlier in the same session don't count, or when they saw two variants first in the same millisecond. A conversion in the same millisecond as the first variant counts as after it.",
-      "If every session starts on the same default, every `p` is `null`: such data cannot say which variant converts better. Randomise the starting variant to find out.",
-      "By default every `custom` event counts as a variant, so whichever comes first in a session is its starting variant. Narrow `variant` to real variants when the project sends other custom events. The conversion event itself is never tested and never starts a session.",
-      "The rest is not one named rival: two variants that both beat the rest are not shown to differ from each other. It includes variants past `limit`. With exactly two variants, it is the sessions that started with the other one.",
-      "`p` and `ci95` are both `null` without a `conversion` predicate, when one side is empty, and when any expected count is below 5, where neither can be trusted. A `null` means 'cannot tell', not 'no difference'.",
-      "Unless the starting variant is assigned at random, a small `p` is no proof that the variant caused the difference: people who arrive on one variant, through an ad for instance, may differ from the others.",
-      "Every row is its own test, and the values are not corrected for that: where no variant matters, about 5% of the tested rows still show `p` < 0.05, which is one in twenty variants.",
+      "Without `testVariants`, `p`, `ci95` and the four counts beside them are `null`: nothing was tested. Name the 2 to 50 variants to compare, together with a `conversion`. Decide which before you look at the result.",
+      "Only name events that are sent when a variant is **shown**, to everyone who sees it. If one is sent only with a purchase, the test finds a winner that isn't there, and nothing in the data reveals it.",
+      "`p` and `ci95` are about the **starting** variant: sessions whose first named variant was this one, against **the rest**, whose first named variant was another. The four counts are those two sides, and other events play no part. `conversions / sessions` is about everyone who viewed the variant, so the two can differ, even in direction. Comparing viewers with non-viewers would mislead: whoever buys early never sees the other variants.",
+      "Sessions are left out of the test, on both sides, when they converted before their first named variant, or when they saw two named variants first in the same millisecond. A conversion in the same millisecond as the variant counts as after it. A time range that cuts into a session, or a `scene` or `cameraMode` filter, can hide an earlier conversion or an earlier variant.",
+      "This is the effect of **starting** on a variant, not a verdict on the variant itself. When visitors move through variants in a set order, a carousel for instance, the test can credit one variant for the variant that follows it. For a verdict on the variant itself, each session has to stay on one variant.",
+      "If every session starts on the same default, every `p` is `null`: such data cannot say which variant is better to start on. Randomise the starting variant to find out.",
+      "The rest is not one named rival: two variants that both beat the rest are not shown to differ from each other. It includes named variants whose row `variant.name` or `limit` leaves out. With two names, it is the sessions that started with the other one.",
+      "`p` and `ci95` are both `null` for a variant that is not named, when one side is empty, and when any expected count is below 5, where neither can be trusted. A name that never occurs has no row, so check the spelling. A `null` means 'cannot tell', not 'no difference'.",
+      "Unless the starting variant is assigned at random, a small `p` is no proof that starting there caused the difference: people who arrive on one variant, through an ad for instance, may differ from the others.",
+      "Every row is its own test, and the values are not corrected for that: where the starting variant makes no difference, about 5% of the tested rows still show `p` < 0.05, which is one in twenty variants.",
       "Variants are discriminated by the custom event's promoted `name` — payload `props` are not portably queryable (ADR 0038), so configurators must encode the variant in the name.",
       "`conversions` is 0 unless a `conversion` predicate is supplied; do not read that as a zero conversion rate.",
       "A re-view of the same variant is not a dwell boundary, and views with no later boundary are excluded from the average.",

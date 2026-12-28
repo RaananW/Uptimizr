@@ -259,6 +259,16 @@ const FILTER_FIELDS: Readonly<Record<Exclude<FilterId, "limit">, z.ZodType>> = {
     .max(2048)
     .optional()
     .describe("JSON funnel-step predicate for the success event. Omit to report views only."),
+  testVariants: z
+    .string()
+    .min(1)
+    .max(8192)
+    .optional()
+    .describe(
+      "JSON array naming the 2 to 50 variants to test against each other, e.g. " +
+        '`["red","blue"]`. Needs `conversion`, and `format` `table` or `full`. Only name events ' +
+        "that are sent when a variant is shown. Omit to test nothing.",
+    ),
   // --- session narrative (ADR 0051 §7) ---
   //
   // Bounds mirror `NARRATIVE_LIMITS` in `@uptimizr/metrics`, which is also what
@@ -515,6 +525,43 @@ const COLUMNS_ADDED_LATER: Readonly<Partial<Record<MetricId, readonly string[]>>
 };
 
 /**
+ * Filters a metric gained after its first release, with a column that is in every
+ * row once the collector knows the filter. An older collector drops a parameter it
+ * doesn't know and answers as if nobody had asked.
+ */
+const FILTERS_ADDED_LATER: Readonly<
+  Partial<Record<MetricId, Readonly<Partial<Record<FilterId, string>>>>>
+> = {
+  variant_leaderboard: { testVariants: "p" },
+};
+
+/**
+ * Throw when the answer shows that a filter in `args` was not applied, so that a
+ * missing result can't be read as "no difference".
+ */
+function checkFiltersApplied(
+  metric: MetricDefinition,
+  args: Record<string, unknown>,
+  data: unknown,
+): void {
+  for (const [filter, column] of Object.entries(FILTERS_ADDED_LATER[metric.id] ?? {})) {
+    if (args[filter] == null) continue;
+    const rows = Array.isArray(data) ? data : (data as { rows?: unknown } | null)?.rows;
+    if (!Array.isArray(rows)) {
+      throw new Error(
+        `the summary leaves out what \`${filter}\` asks for. Ask again with \`format\` \`table\` or \`full\`.`,
+      );
+    }
+    if (rows.some((row) => !(column in (row as object)))) {
+      throw new Error(
+        `this collector is too old for \`${filter}\` and ignored it, so there is no result: that is not ` +
+          `"no difference". Update the collector, or ask again without \`${filter}\`.`,
+      );
+    }
+  }
+}
+
+/**
  * The row schema a tool advertises, built from the registry's `row`.
  *
  * Two deliberate relaxations, both driven by what the collector really returns:
@@ -666,6 +713,10 @@ export function metricToTool(metric: MetricDefinition): ReadTool | undefined {
       if (acceptsFormat && params.format == null) params.format = DEFAULT_TOOL_FORMAT;
       return { path, params };
     },
+    ...(FILTERS_ADDED_LATER[metric.id] && {
+      checkAnswer: (args: Record<string, unknown>, data: unknown) =>
+        checkFiltersApplied(metric, args, data),
+    }),
   };
 }
 

@@ -374,6 +374,33 @@ export function segmentableDimensions(metric: MetricDefinition): readonly string
   return [...holdable].filter((id) => declared.has(id));
 }
 
+/** What {@link testVariantsIssue} looks at. Predicates as in `@uptimizr/schema`. */
+export type TestVariantsRequest = Pick<QueryFilters, "variant" | "conversion" | "testVariants">;
+
+/**
+ * Why `testVariants` can't be answered, or `undefined` when it can. The endpoint,
+ * the DSL and the in-browser demo refuse with this, because the rows would look as
+ * if a test had been made.
+ */
+export function testVariantsIssue(request: TestVariantsRequest): string | undefined {
+  const { variant = { type: "custom" }, conversion, testVariants } = request;
+  if (testVariants == null) return undefined;
+  if (conversion == null) {
+    return "`testVariants` needs a `conversion`: without a success event there is nothing to test";
+  }
+  // A named variant whose every event is itself a conversion "converts" at 100%.
+  const sameEvents =
+    conversion.type === variant.type &&
+    (!conversion.mesh || conversion.mesh === (variant.mesh ?? ""));
+  if (sameEvents && !conversion.name) {
+    return "`conversion` matches every event in `testVariants`: give it the `name` of the success event";
+  }
+  if (sameEvents && testVariants.includes(conversion.name ?? "")) {
+    return `\`testVariants\` names "${conversion.name}", which is the \`conversion\` itself`;
+  }
+  return undefined;
+}
+
 /** Validate one `segment` object — the query's own, or its `compare.segment`. */
 function checkSegment(
   metric: MetricDefinition,
@@ -557,6 +584,14 @@ export function validateQuery(query: QueryV1): QueryValidation {
       path: `filters.${id}`,
       message: `"${metric.id}" cannot be queried without the filter "${id}": ${FILTER_TARGETS[id].description}`,
     });
+  }
+
+  if (acceptedSet.has("testVariants")) {
+    const message = testVariantsIssue(query.filters ?? {});
+    if (message != null) {
+      const code = query.filters?.conversion == null ? "missing_filter" : "unsupported_filter";
+      issues.push({ code, path: "filters.testVariants", message });
+    }
   }
 
   // --- segment / compare --------------------------------------------------

@@ -950,6 +950,12 @@ export interface VariantLeaderboardOptions extends RangeOptions, SceneOptions, C
    * switch-boundary dwell are reported.
    */
   conversion?: FunnelStepInput;
+  /**
+   * The names of the variants to test against each other (#365). Only sessions that
+   * started with one of them are compared, and only their rows carry the test. The
+   * caller has checked them with `testVariantsIssue` (`@uptimizr/metrics`).
+   */
+  testVariants?: readonly string[];
   /** Max ranked variants returned (by view count). */
   limit?: number;
 }
@@ -969,19 +975,20 @@ export interface VariantLeaderboardRow {
   conversions: number;
   avg_dwell_ms: number;
   /**
-   * Sessions whose first variant was this one, without those that had converted
-   * before it. `null` for a row that is not tested (#365).
+   * Sessions that started with this variant: of those in `testVariants`, it was the
+   * first they saw. Without sessions that had converted before. `null` for a row that
+   * is not tested (#365).
    */
   started_sessions: number | null;
-  /** How many of those converted after it. */
+  /** How many of those converted. */
   started_conversions: number | null;
-  /** The same for sessions that started with another variant, returned or not. */
+  /** The same for sessions that started with another named variant, returned or not. */
   rest_sessions: number | null;
-  /** How many of those converted after it. */
+  /** How many of those converted. */
   rest_conversions: number | null;
   /**
-   * Two-sided p-value for "sessions that start with this variant convert like
-   * those that start with another", or `null` when that can't be told.
+   * Two-sided p-value for "sessions that start with this variant convert like those
+   * that start with another named one", or `null` when that can't be told.
    */
   p: number | null;
   /**

@@ -61,7 +61,8 @@ function ev(type: string, ts: number, extra: Record<string, unknown> = {}): AnyE
 /**
  * What each session of {@link PARITY_VARIANT_PROJECT_ID} did, one step a second
  * from T0. `order` is the conversion. `v3` orders *before* it looks at green,
- * `v6` before it looks at anything, and `v7` sees two variants at once.
+ * `v6` before it looks at anything, `v7` sees two variants at once, and `v8` orders
+ * what it is shown in the same millisecond.
  */
 const VARIANT_SESSIONS: Readonly<Record<string, readonly (string | readonly string[])[]>> = {
   v1: ["red", "order"],
@@ -71,6 +72,7 @@ const VARIANT_SESSIONS: Readonly<Record<string, readonly (string | readonly stri
   v5: ["blue"],
   v6: ["order", "red"],
   v7: [["blue", "red"], "order"],
+  v8: [["blue", "order"]],
 };
 
 /**

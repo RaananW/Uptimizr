@@ -89,8 +89,10 @@ import {
   savedAnalysisSchema,
   sceneProxySchema,
   sceneRegionsSchema,
+  testVariantsSchema,
   type AnyEvent,
 } from "@uptimizr/schema";
+import { testVariantsIssue, type TestVariantsRequest } from "@uptimizr/metrics";
 import { DEMO_PROJECT_ID } from "./constants.js";
 import { readProjectContext } from "./contextCache.js";
 import { DemoMetadataLimitError, type WasmDb } from "./db.js";
@@ -793,9 +795,33 @@ export async function handleRequest(db: WasmDb, req: DemoRequest): Promise<DemoR
         if (p.error) return { status: 400, body: { error: p.error } };
         conversion = p.data;
       }
+      let testVariants: string[] | undefined;
+      const testVariantsRaw = sp.get("testVariants");
+      if (testVariantsRaw != null) {
+        const refuse = (error: string) => ({ status: 400, body: { error } });
+        let json: unknown;
+        try {
+          json = JSON.parse(testVariantsRaw);
+        } catch {
+          return refuse("testVariants must be a JSON array of names");
+        }
+        const result = testVariantsSchema.safeParse(json);
+        if (!result.success) return refuse("testVariants must be 2 to 50 different variant names");
+        testVariants = result.data;
+        const issue = testVariantsIssue({
+          variant: variant as TestVariantsRequest["variant"],
+          conversion: conversion as TestVariantsRequest["conversion"],
+          testVariants,
+        });
+        if (issue != null) return refuse(issue);
+      }
 
       const rows = await db.all<VariantLeaderboardCountsRow>(
-        buildVariantLeaderboard(pid, { ...readOpts(sp), variant, conversion }, duckdbDialect),
+        buildVariantLeaderboard(
+          pid,
+          { ...readOpts(sp), variant, conversion, testVariants },
+          duckdbDialect,
+        ),
       );
       return ok(foldVariantLeaderboard(rows));
     }

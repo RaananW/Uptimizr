@@ -1058,9 +1058,8 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
     // Variant → conversion leaderboard (#150, #365), scored on one of its own
     // custom events. `add_to_cart` is viewed at T0+19s (s1) and T0+20s / +21s
     // (s2); only s1 reaches `level_complete` (T0+22s), 3 s after its view, which
-    // is also the only view with a later boundary. `level_complete` *is* the
-    // conversion, so it is not tested and nobody starts with it, which leaves
-    // `add_to_cart` nobody to be compared with. Hand-verified.
+    // is also the only view with a later boundary. Without `testVariants` nothing is
+    // tested. Hand-verified.
     name: "variantLeaderboard",
     build: (d) =>
       buildVariantLeaderboard(
@@ -1076,10 +1075,10 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         sessions: 2,
         conversions: 1,
         avg_dwell_ms: 3000,
-        started_sessions: 2,
-        started_conversions: 1,
-        rest_sessions: 0,
-        rest_conversions: 0,
+        started_sessions: null,
+        started_conversions: null,
+        rest_sessions: null,
+        rest_conversions: null,
       },
       {
         variant: "level_complete",
@@ -1096,27 +1095,32 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   },
   {
     // The rest itself (#365), on sessions that viewed several variants. Each
-    // belongs to the variant it saw first: v1 and v2 to red, v3 and v5 to blue, v4
+    // belongs to the variant it saw first: v1 and v2 to red, v3, v5 and v8 to blue, v4
     // to green. v6 ordered before it saw anything and v7 saw two at once, so they
-    // belong to none. Of the others, v1, v2 and v3 ordered. `limit` drops red's row
-    // and nobody's sessions. Hand-verified.
+    // belong to none. Of the others, v1, v2, v3 and v8 ordered. `limit` drops red's
+    // row and nobody's sessions. Hand-verified.
     name: "variantLeaderboardRest",
     build: (d) =>
       buildVariantLeaderboard(
         PARITY_VARIANT_PROJECT_ID,
-        { ...PARITY_RANGE, conversion: { type: "custom", name: "order" }, limit: 3 },
+        {
+          ...PARITY_RANGE,
+          conversion: { type: "custom", name: "order" },
+          testVariants: ["red", "blue", "green"],
+          limit: 3,
+        },
         d,
       ),
     sortKeys: ["variant"],
     golden: [
       {
         variant: "blue",
-        views: 4,
-        sessions: 4,
-        conversions: 3,
+        views: 5,
+        sessions: 5,
+        conversions: 4,
         avg_dwell_ms: 1000,
-        started_sessions: 2,
-        started_conversions: 1,
+        started_sessions: 3,
+        started_conversions: 2,
         rest_sessions: 3,
         rest_conversions: 2,
       },
@@ -1128,14 +1132,14 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         avg_dwell_ms: 0,
         started_sessions: 1,
         started_conversions: 0,
-        rest_sessions: 4,
-        rest_conversions: 3,
+        rest_sessions: 5,
+        rest_conversions: 4,
       },
       {
         variant: "order",
-        views: 5,
-        sessions: 5,
-        conversions: 5,
+        views: 6,
+        sessions: 6,
+        conversions: 6,
         avg_dwell_ms: 1000,
         started_sessions: null,
         started_conversions: null,

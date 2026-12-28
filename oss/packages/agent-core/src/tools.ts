@@ -51,6 +51,12 @@ export interface ReadTool {
    */
   structuredContent?: (data: unknown) => Record<string, unknown>;
   buildRequest: (args: Record<string, unknown>) => ReadToolRequest;
+  /**
+   * Throws when the collector's response doesn't answer `args`, with a message for
+   * the agent. An older collector ignores a parameter it doesn't know, for example.
+   * Call it before showing the response.
+   */
+  checkAnswer?: (args: Record<string, unknown>, data: unknown) => void;
 }
 
 /**
