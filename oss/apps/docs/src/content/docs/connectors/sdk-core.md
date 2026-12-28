@@ -165,6 +165,22 @@ canvas.addEventListener("click", (e) => {
 });
 ```
 
+A collector that calls code of the app, such as a raycast passed as an option, should keep its event when that
+code throws. `createPickGuard()` does this the way the built-in connectors do. `run` returns what the pick
+returned, or `PICK_FAILED` when it threw. That is not the same as a miss: what is under the pointer is
+unknown. The first failure of each guard is logged as a console warning, so make one per `start`:
+
+```ts
+import { createPickGuard, PICK_FAILED } from "@uptimizr/sdk-core";
+
+const guard = createPickGuard();
+canvas.addEventListener("click", (e) => {
+  const hit = guard.run(() => raycast(e)); // your option, returning { name } or undefined
+  const hitMesh = hit === PICK_FAILED ? undefined : hit?.name;
+  ctx.emit({ type: "pointer_click", screen: [0.5, 0.5], ...(hitMesh ? { hitMesh } : {}) });
+});
+```
+
 ## Worker offload (opt-in)
 
 `offload: "worker"` moves the SDK's **processing** phase off the render thread into a same-origin

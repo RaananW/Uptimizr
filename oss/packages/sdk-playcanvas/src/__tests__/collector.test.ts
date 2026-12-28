@@ -1958,4 +1958,58 @@ describe("playcanvasCollector when a custom raycast throws", () => {
     expect(warn.mock.calls).toEqual([warned]);
     h.handle.stop();
   });
+
+  it("starts and keeps every channel running when an `actors` resolver throws", () => {
+    const failed = new Error("not loaded yet");
+    let throws = true;
+    const resolver =
+      <Node>(node: Node) =>
+      () => {
+        if (throws) throw failed;
+        return node;
+      };
+    const vec = (x: number, y: number, z: number) => () => ({ x, y, z });
+    const rotation = () => ({ x: 0, y: 0, z: 0, w: 1 });
+    const lift = {
+      getPosition: vec(1, 2, 3),
+      getRotation: rotation,
+      getWorldTransform: () => ({ getScale: vec(1, 1, 1) }),
+    } as unknown as Entity;
+    const hand = {
+      name: "Hand",
+      getLocalPosition: vec(0, 1, 0),
+      getLocalRotation: rotation,
+      getLocalScale: vec(1, 1, 1),
+    };
+    const npc = {
+      render: { meshInstances: [{ skinInstance: { bones: [hand] } }] },
+    } as unknown as Entity;
+    const h = start({
+      capture: { perf: false },
+      suppressIdleSamples: false,
+      actors: { lift: resolver(lift), npc: resolver(npc) },
+      sampling: {
+        camera: "frame",
+        nodes: { lift: "frame" },
+        bones: { npc: { include: ["Hand"], hz: "frame" } },
+      },
+    });
+    h.frame();
+    expect(h.ofType("node_transform")).toEqual([]);
+    throws = false;
+    h.frame();
+    expect(h.ofType("node_transform")).toMatchObject([
+      { nodeId: "lift" },
+      { nodeId: "npc", boneId: "Hand" },
+    ]);
+    throws = true;
+    h.frame();
+    expect(h.ofType("camera_sample")).toHaveLength(4); // the start and three frames
+    const message = expect.stringMatching(/^\[uptimizr\] resolving actor "%s" failed/);
+    expect(warn.mock.calls).toEqual([
+      [message, "lift", failed],
+      [message, "npc", failed],
+    ]);
+    h.handle.stop();
+  });
 });

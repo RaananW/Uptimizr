@@ -2631,7 +2631,9 @@ describe("babylonCollector across client.pause() and resume()", () => {
 
 // The connector's picks run app code: `scene.pointerDownPredicate` and `gaze.predicate`.
 // Babylon notifies observers in a plain loop, so an exception here would also keep the
-// app's own observers from running.
+// app's own observers from running. This is about the connector's own picks only. Babylon
+// itself picks for a press or tap before it notifies anyone, so an exception there never
+// gets as far as the connector.
 describe("babylonCollector when a pick throws", () => {
   let warn: ReturnType<typeof vi.spyOn>;
   beforeEach(() => {
@@ -2676,6 +2678,8 @@ describe("babylonCollector when a pick throws", () => {
     const handle = babylonCollector({ scene, ...options }).start(ctx)!;
     const appObserver = vi.fn();
     onPointerObservable.add(appObserver);
+    const canvas = {};
+    Object.assign(scene.getEngine(), { getRenderingCanvas: () => canvas });
     return {
       now,
       scene,
@@ -2684,11 +2688,13 @@ describe("babylonCollector when a pick throws", () => {
       handle,
       appObserver,
       frame: () => onBeforeRenderObservable.trigger({}),
+      /** Run `body` while the scene's canvas holds the Pointer Lock. */
+      locked: (body: () => void) => withPointerLock(canvas, body),
       act: (type: number) =>
         onPointerObservable.trigger({
           type,
           event: { pointerType: "mouse", button: 0 },
-          // Babylon's `PointerInfo.pickInfo` is lazy too: reading it can run the pick.
+          // As for a move in Babylon, where reading it can run the pick.
           get pickInfo() {
             return run();
           },
@@ -2699,9 +2705,7 @@ describe("babylonCollector when a pick throws", () => {
 
   it.each([
     ["move", POINTER_MOVE, "pointer_move"],
-    ["press", POINTER_DOWN, "pointer_down"],
     ["release", POINTER_UP, "pointer_up"],
-    ["tap", POINTER_TAP, "pointer_click"],
   ])("sends the event of a %s without a hit, and the app's observers run", (_name, act, type) => {
     const h = start({ capture: { camera: false, perf: false, buttons: true } });
     h.act(act);
@@ -2715,12 +2719,16 @@ describe("babylonCollector when a pick throws", () => {
     h.handle.stop();
   });
 
-  it("sends the click aimed with the crosshair under Pointer Lock", () => {
-    const canvas = {};
-    const h = start({ capture: { camera: false, perf: false } });
-    Object.assign(h.scene.getEngine(), { getRenderingCanvas: () => canvas });
-    withPointerLock(canvas, () => h.act(POINTER_TAP));
-    expect(h.ofType("pointer_click")).toHaveLength(1);
+  // Under Pointer Lock the connector picks at the crosshair itself, also for these.
+  it.each([
+    ["press", POINTER_DOWN, "pointer_down"],
+    ["tap", POINTER_TAP, "pointer_click"],
+  ])("sends the event of a %s aimed with the crosshair", (_name, act, type) => {
+    const h = start({ capture: { camera: false, perf: false, buttons: true } });
+    h.locked(() => h.act(act));
+    expect(h.ofType(type)).toHaveLength(1);
+    expect(h.ofType(type)[0]).not.toHaveProperty("hitMesh");
+    expect(h.appObserver).toHaveBeenCalledTimes(1);
     h.handle.stop();
   });
 
@@ -2765,13 +2773,13 @@ describe("babylonCollector when a pick throws", () => {
     it.each([
       ["press", POINTER_DOWN],
       ["tap", POINTER_TAP],
-    ])("takes a failed %s for an action on the mesh", (_name, act) => {
+    ])("takes a failed %s with the crosshair for an action on the mesh", (_name, act) => {
       const h = start(hoverOnly);
       Object.assign(h.under, { throws: false, name: "Cube" });
       h.act(POINTER_MOVE); // 1000: on Cube
       h.under.throws = true;
       h.now.value = 1500;
-      h.act(act);
+      h.locked(() => h.act(act));
       h.now.value = 3000;
       h.handle.stop();
       expect(h.ofType("hover_dwell")).toEqual([]);
@@ -2794,6 +2802,52 @@ describe("babylonCollector when a pick throws", () => {
     expect(h.ofType("camera_sample")).toHaveLength(3);
     expect(h.ofType("camera_sample")[0]).not.toHaveProperty("hitPoint");
     expect(warn.mock.calls).toEqual([warned]);
+    h.handle.stop();
+  });
+
+  it("starts and keeps every channel running when an `actors` resolver throws", () => {
+    const failed = new Error("not loaded yet");
+    let throws = true;
+    const resolver =
+      <Node>(node: Node) =>
+      () => {
+        if (throws) throw failed;
+        return node;
+      };
+    const lift = {
+      computeWorldMatrix: () => {},
+      absolutePosition: { x: 1, y: 2, z: 3 },
+      absoluteRotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
+      absoluteScaling: { x: 1, y: 1, z: 1 },
+    };
+    const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1];
+    const npc = { skeleton: { bones: [{ name: "Hand", getLocalMatrix: () => ({ m }) }] } };
+    const h = start({
+      capture: { perf: false },
+      suppressIdleSamples: false,
+      actors: { lift: resolver(lift), npc: resolver(npc) },
+      sampling: {
+        camera: "frame",
+        nodes: { lift: "frame" },
+        bones: { npc: { include: ["Hand"], hz: "frame" } },
+      },
+    });
+    h.frame();
+    expect(h.ofType("node_transform")).toEqual([]);
+    throws = false;
+    h.frame();
+    expect(h.ofType("node_transform")).toMatchObject([
+      { nodeId: "lift" },
+      { nodeId: "npc", boneId: "Hand" },
+    ]);
+    throws = true;
+    h.frame();
+    expect(h.ofType("camera_sample")).toHaveLength(4); // the start and three frames
+    const message = expect.stringMatching(/^\[uptimizr\] resolving actor "%s" failed/);
+    expect(warn.mock.calls).toEqual([
+      [message, "lift", failed],
+      [message, "npc", failed],
+    ]);
     h.handle.stop();
   });
 });

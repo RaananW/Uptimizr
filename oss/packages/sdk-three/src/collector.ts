@@ -14,6 +14,7 @@ import type {
   VisibilityMeshObservation,
 } from "@uptimizr/sdk-core";
 import {
+  createActorGuard,
   createClickGuard,
   createHoverTracker,
   createPickGuard,
@@ -1067,6 +1068,7 @@ export function threeCollector(options: ThreeCollectorOptions): Collector {
       let rafId: number | undefined;
       let disposed = false;
       const pickGuard = createPickGuard();
+      const actorGuard = createActorGuard();
 
       let lastPointerMove = 0;
       let lastPose: CameraPose | undefined;
@@ -1206,7 +1208,9 @@ export function threeCollector(options: ThreeCollectorOptions): Collector {
           // is emitted with a `childPath` relative to the actor.
           const subtree = nodeSubtree(entry);
           const sampleNode = () => {
-            const node = resolveThreeActor(scene as unknown as ThreeLookupScene, actor);
+            const node = actorGuard.resolve(id, () =>
+              resolveThreeActor(scene as unknown as ThreeLookupScene, actor),
+            );
             if (!node) return;
             if (isThreeCameraNode(node)) {
               if (!refusedCamera.has(id)) {
@@ -1269,7 +1273,9 @@ export function threeCollector(options: ThreeCollectorOptions): Collector {
           const cadence = resolveCadence(cfg.hz, sampleCameraMs);
           if (cadence.mode === "off") continue;
           const sampleBones = () => {
-            const node = resolveThreeActor(scene as unknown as ThreeLookupScene, actor);
+            const node = actorGuard.resolve(id, () =>
+              resolveThreeActor(scene as unknown as ThreeLookupScene, actor),
+            );
             if (!node) return;
             const bones = resolveThreeBones(node as unknown as ThreeSkinnedView, cfg.include);
             if (bones.length === 0) {

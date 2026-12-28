@@ -89,6 +89,9 @@ failed raycast makes its length uncertain, or when a press or click during it co
 failure after each start is logged as a console warning, with the error, so check the console if clicks arrive
 without an entity.
 
+The exception does not reach `window.onerror`, so error monitoring and `runtime_error` events do not see it. To
+have it reported there, catch it in your own function.
+
 `trackScene` also takes `cameraType` to override the detected navigation model on `session_start`:
 PlayCanvas camera entities carry no orbit-vs-free-fly distinction, so pass
 `cameraType: "arc-rotate"` for orbit viewers.

@@ -70,7 +70,10 @@ export interface HoverTracker<Move> {
     source: InputSource | undefined,
     pick: HoverPick | typeof PICK_FAILED,
   ): void;
-  /** Use another pick, such as that of a press, for a move without a result. */
+  /**
+   * Use another pick, such as that of a press, for a move without a result. After a move
+   * by touch that failed it changes nothing.
+   */
   settle(pick: HoverPick | typeof PICK_FAILED): void;
   /** A press or click, and what it hit. */
   acted(pick: HoverPick | typeof PICK_FAILED): void;
@@ -78,6 +81,10 @@ export interface HoverTracker<Move> {
   stop(): void;
 }
 
+/**
+ * Create a tracker for one collector start.
+ * @internal Shared by the built-in connectors.
+ */
 export function createHoverTracker<Move>(options: HoverTrackerOptions<Move>): HoverTracker<Move> {
   const { now, minDwellMs, pickIntervalMs, meshes, pick: pickMove, report } = options;
 
@@ -140,6 +147,8 @@ export function createHoverTracker<Move>(options: HoverTrackerOptions<Move>): Ho
 
   const settle = (pick: HoverPick | typeof PICK_FAILED) => {
     if (!open || pick === PICK_FAILED) return;
+    // A finger lands somewhere new, so its press does not tell where the failed move ended.
+    if (open.failed && open.source === "touch") return;
     const { at, source, acted } = open;
     open = undefined;
     lastPick = now();

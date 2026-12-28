@@ -149,7 +149,10 @@ but without an object or a hit point, and the exception does not reach your page
 Such a click counts as a dead click, which also lowers the scene health score. A hover is left out when a
 failed raycast makes its length uncertain, or when a press or click during it could not be resolved. The first
 failure after each start is logged as a console warning, with the error, so check the console if clicks arrive
-without an object.
+without an object. WebXR capture logs its own first failure.
+
+The exception does not reach `window.onerror`, so error monitoring and `runtime_error` events do not see it. To
+have it reported there, catch it in your own function.
 
 ## Replay and heatmaps in your own scene
 

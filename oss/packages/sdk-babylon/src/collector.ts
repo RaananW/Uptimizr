@@ -23,6 +23,7 @@ import type {
   VisibilityMeshObservation,
 } from "@uptimizr/sdk-core";
 import {
+  createActorGuard,
   createHoverTracker,
   createPickGuard,
   createWheelGestureBracket,
@@ -1096,6 +1097,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
       // lets us suppress a late-resolving emit after the collector has stopped.
       let stopped = false;
       const pickGuard = createPickGuard();
+      const actorGuard = createActorGuard();
       // Flushes the WebGPU uncapturederror rollup; no-op until wired (or off).
       let flushUncapturedErrors: () => void = () => {};
       let lastPointerMove = 0;
@@ -1231,7 +1233,9 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           // is emitted with a `childPath` relative to the actor.
           const subtree = nodeSubtree(entry);
           const sampleNode = () => {
-            const node = resolveActorNode(scene as unknown as ActorLookupScene, actor);
+            const node = actorGuard.resolve(id, () =>
+              resolveActorNode(scene as unknown as ActorLookupScene, actor),
+            );
             if (!node) return;
             if (isCameraNode(node)) {
               if (!refusedCamera.has(id)) {
@@ -1289,7 +1293,9 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
           if (cadence.mode === "off") continue;
           const include = cfg.include;
           const sampleBones = () => {
-            const node = resolveActorNode(scene as unknown as ActorLookupScene, actor);
+            const node = actorGuard.resolve(id, () =>
+              resolveActorNode(scene as unknown as ActorLookupScene, actor),
+            );
             if (!node) return;
             const bones = resolveBones(node as unknown as SkinnedNode, include);
             if (bones.length === 0) {
@@ -1647,7 +1653,7 @@ export function babylonCollector(options: BabylonCollectorOptions): Collector {
             // with `scene.skipPointerDownPicking` a press comes with an empty one.
             hover.resolve();
             const hoverPick = hoverPickOf(picked);
-            // If that failed, what the press hit tells where the move ended.
+            // If that failed, what the press hit tells where the move ended (not on touch).
             if (hitMesh !== undefined) hover.settle(hoverPick);
             hover.acted(hoverPick);
           }

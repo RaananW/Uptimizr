@@ -14,6 +14,7 @@ import type {
   VisibilityMeshObservation,
 } from "@uptimizr/sdk-core";
 import {
+  createActorGuard,
   createClickGuard,
   createHoverTracker,
   createPickGuard,
@@ -902,6 +903,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       let frameendBound = false;
       let disposed = false;
       const pickGuard = createPickGuard();
+      const actorGuard = createActorGuard();
 
       let lastPointerMove = 0;
       let lastPose: CameraPose | undefined;
@@ -1056,7 +1058,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
           // is emitted with a `childPath` relative to the actor.
           const subtree = nodeSubtree(entry);
           const sampleNode = () => {
-            const node = resolveActorNode(root, actor);
+            const node = actorGuard.resolve(id, () => resolveActorNode(root, actor));
             if (!node) return;
             if (isCameraEntity(node)) {
               if (!refusedCamera.has(id)) {
@@ -1116,7 +1118,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
           const cadence = resolveCadence(cfg.hz, sampleCameraMs);
           if (cadence.mode === "off") continue;
           const sampleBones = () => {
-            const node = resolveActorNode(root, actor);
+            const node = actorGuard.resolve(id, () => resolveActorNode(root, actor));
             if (!node) return;
             const bones = resolvePlayCanvasBones(node as unknown as SkinnedNodeView, cfg.include);
             if (bones.length === 0) {

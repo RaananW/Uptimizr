@@ -146,7 +146,14 @@ with its position, but without a mesh or a hit point, and the exception does not
 Such a click counts as a dead click, which also lowers the scene health score. A hover is left out when a
 failed pick makes its length uncertain, or when a press or click during it could not be picked. The first
 failure after each start is logged as a console warning, with the error, so check the console if clicks arrive
-without a mesh.
+without a mesh. WebXR capture logs its own first failure.
+
+Babylon also calls `scene.pointerDownPredicate` itself on a press, before any observer runs. If it throws there,
+Babylon stops handling the press: the exception reaches your page, and there is no `pointer_down`. In the same
+way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`.
+
+An exception during one of the connector's own picks does not reach `window.onerror`, so error monitoring and
+`runtime_error` events do not see it. To have it reported there, catch it in your own function.
 
 ## Opt-in channels
 

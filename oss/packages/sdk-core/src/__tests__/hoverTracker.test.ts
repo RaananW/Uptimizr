@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { InputSource } from "@uptimizr/schema";
 import { createHoverTracker } from "../hoverTracker.js";
 import type { HoverEpisode, HoverPick } from "../hoverTracker.js";
 import { createPickGuard, PICK_FAILED } from "../pickGuard.js";
@@ -56,9 +57,9 @@ describe("createHoverTracker", () => {
       next,
       pick,
       /** A move at `at` that is picked right away. */
-      move(at: number, found: HoverPick | typeof PICK_FAILED) {
+      move(at: number, found: HoverPick | typeof PICK_FAILED, source: InputSource = "mouse") {
         clock.value = at;
-        tracker.moved(at, "move", "mouse", found);
+        tracker.moved(at, "move", source, found);
       },
       /** A move at `at` that waits for its pick. */
       wait(at: number) {
@@ -165,6 +166,16 @@ describe("createHoverTracker", () => {
       h.press(1850, on("Cube"));
       // The sphere's hover ends when the pointer left it; the cube was acted on.
       expect(h.stop(3000)).toMatchObject([{ mesh: "Sphere", dwellMs: 800 }]);
+    });
+
+    it("does not let a tap settle a move by touch, because a finger lands somewhere new", () => {
+      const h = start();
+      h.move(1000, on("Sphere"), "touch");
+      h.move(1800, PICK_FAILED, "touch");
+      h.press(4000, on("Cube"));
+      h.move(4100, on("Cube"), "touch");
+      expect(h.reported).toEqual([]); // nobody knows when the finger left the sphere
+      expect(h.stop(4900)).toMatchObject([{ mesh: "Cube", dwellMs: 800 }]);
     });
 
     it("leaves out the hover when only the last of two failed moves is settled", () => {

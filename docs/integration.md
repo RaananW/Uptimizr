@@ -1137,9 +1137,21 @@ opt-in instead: it has no scene-global XR handle, so you pass the experience.
 
 Your own code can run inside a pick: `raycast` on `threeCollector` / `playcanvasCollector`, `gaze.probe`,
 `xr.raycast`, a `predicate`, Babylon's `scene.pointerDownPredicate`, or `picker` on Babylon Lite. If it
-throws, the event is still sent with its position but without `hitPoint` / `hitMesh`, and the exception does
-not reach your page. A `hover_dwell` whose length or outcome that makes uncertain is left out. The first
-failure after each start is logged with `console.warn`, whether `debug` is on or not.
+throws during one of the connector's picks, the event is still sent with its position but without
+`hitPoint` / `hitMesh`, and the exception does not reach your page. On Babylon Lite a `camera_sample` keeps
+the gaze hit of the last pick that worked. A `hover_dwell` whose length or outcome a failed pick makes
+uncertain is left out.
+
+Babylon.js also calls `scene.pointerDownPredicate` itself on a press, before any observer runs. If it throws
+there, Babylon stops handling the press: the exception reaches your page, and there is no `pointer_down`. In
+the same way, a `scene.pointerUpPredicate` that throws costs the `pointer_up` and the `pointer_click`.
+
+The first failure after each start is logged with `console.warn`, whether `debug` is on or not (WebXR capture
+counts separately). `window.onerror` does not see it, so neither does error monitoring or `runtime_error`.
+To have it reported there, catch it in your own function.
+
+A resolver in `actors` that throws costs only that actor that sample. The first failure of each actor is
+logged in the same way.
 
 ### Frame performance (`frame_perf`) fields
 
