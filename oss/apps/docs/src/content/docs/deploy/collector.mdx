@@ -259,7 +259,8 @@ empty and the build takes no time. Otherwise, plan a short pause:
   - **On SQL Server,** the collector gives up after 15 seconds, stores nothing of the batch and answers
     `500`. `@uptimizr/sdk-core` 1.5.0 and later sends the batch again. Earlier versions don't notice, and the
     batch is lost, unless they use `offload: "worker"`.
-  - **On Postgres,** the batch is stored when the build is done. `@uptimizr/sdk-core` 1.5.0 and later stops
+  - **On Postgres,** the batch is stored when the build is done, unless a `statement_timeout` is set on the
+    role or database. Then it fails at that limit, as on SQL Server. `@uptimizr/sdk-core` 1.5.0 and later stops
     waiting after 45 seconds and sends the batch again, so a longer build can store it more than once.
 - **A second collector that starts during the build waits for it**, and prints a line that says so. On
   SQL Server it stops with an error after two minutes, so start it again when the build is done.

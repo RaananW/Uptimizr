@@ -143,8 +143,9 @@ outage, counts can now be slightly too high. Before, they were too low, and noth
   batch wait with them. (`@uptimizr/collector-server` 2.6.0)
   - **On SQL Server,** the collector gives up on a batch after 15 seconds. `sdk-core` 1.5.0 sends it again; with
     earlier versions it is lost, unless you use `offload: "worker"`.
-  - **On Postgres,** batches wait until the build is done. If that takes more than 45 seconds, `sdk-core` 1.5.0
-    sends them again, and they can be stored twice.
+  - **On Postgres,** batches wait until the build is done, unless your database limits how long a statement may
+    run; then it's as on SQL Server. If the build takes more than 45 seconds, `sdk-core` 1.5.0 sends them again,
+    and they can be stored more than once.
 
   See [upgrades that build an index](/docs/deploy/collector/#upgrades-that-build-an-index).
 
