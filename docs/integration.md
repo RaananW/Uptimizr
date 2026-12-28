@@ -391,7 +391,8 @@ the page.
 `stop()` sends what is queued at once, then waits up to 3 seconds for the workers: for a batch
 that is still being sent, and for the last events of the connectors. Await it before you tear the
 page down. If the server has not answered a batch by then, its events are not sent again, because
-they may have arrived; only what was never posted still goes out. You can call `start()` at any
+they may have arrived; only what was never posted still goes out. A connector's last events, such
+as an open hover, are lost if its worker has not answered by then. You can call `start()` at any
 time after `stop()`, without awaiting it. It opens new workers.
 
 When `sendBeacon` refuses a batch outside the page-exit flush (beacons still in flight

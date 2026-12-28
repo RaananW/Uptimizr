@@ -102,6 +102,15 @@ interface FlushRun {
   /** Set by each `flush()` call; the run does another round while it is set. */
   requested: boolean;
   done: Promise<void>;
+  /** Where its current batch went. */
+  processor?: Processor;
+}
+
+/** What every event of a run is stamped with. */
+interface RunStamp {
+  scene: string;
+  url?: string;
+  pageMeta?: AnyEvent["pageMeta"];
 }
 
 /** A collector that is running, with the handle that tears it down. */
@@ -132,6 +141,8 @@ export class UptimizrClient {
   private readonly collectors: Collector[] = [];
   private readonly running: RunningCollector[] = [];
   private readonly aggSinks = new Set<AggregationSink>();
+  /** The sinks that have a worker, so that {@link stop} may have to wait for them. */
+  private readonly workerSinks = new WeakSet<AggregationSink>();
   /** Sinks closed by {@link pause} that may still owe events captured before it. */
   private readonly drainingSinks = new Set<AggregationSink>();
   /** Set when a custom transport disables worker offload (main-thread closure). */
@@ -146,9 +157,11 @@ export class UptimizrClient {
   /** The scene set while paused; it takes over when capture does. */
   private pendingScene: string | undefined;
   private startedAt = 0;
-  private url?: string;
-  private currentScene: string = DEFAULT_SCENE_ID;
-  private pageMeta?: AnyEvent["pageMeta"];
+  /**
+   * {@link stop} replaces it with a copy. The workers it still waits for keep the old
+   * one, so a `start()` made meanwhile does not move their events to its scene or page.
+   */
+  private stamp: RunStamp = { scene: DEFAULT_SCENE_ID };
   private flushTimer: ReturnType<typeof setInterval> | undefined;
   /**
    * The running steady-state flush, if any. At most one runs at a time, except that
@@ -234,14 +247,14 @@ export class UptimizrClient {
       this.processor = this.createProcessor();
     }
     this.startedAt = this.now();
-    this.url = meta.url ?? this.defaultUrl();
-    this.pageMeta = meta.pageMeta;
+    this.stamp.url = meta.url ?? this.defaultUrl();
+    this.stamp.pageMeta = meta.pageMeta;
 
     // Apply the initial scene (if any) before session_start so it is stamped.
     if (meta.sceneId != null) {
       const parsed = sceneIdSchema.safeParse(meta.sceneId);
       if (parsed.success) {
-        this.currentScene = parsed.data;
+        this.stamp.scene = parsed.data;
       } else {
         this.log(`ignoring invalid initial sceneId: ${String(meta.sceneId)}`);
       }
@@ -361,14 +374,14 @@ export class UptimizrClient {
       return;
     }
     if (this.paused && this.started) {
-      // Not `currentScene` yet: a worker may still return events from before the pause.
+      // Not stamped yet: a worker may still return events from before the pause.
       this.pendingScene = parsed.data;
       return;
     }
-    if (parsed.data === this.currentScene) {
+    if (parsed.data === this.stamp.scene) {
       return;
     }
-    this.currentScene = parsed.data;
+    this.stamp.scene = parsed.data;
     if (this.started) {
       this.emit({ type: "scene_change" } as EventInput);
     }
@@ -402,7 +415,7 @@ export class UptimizrClient {
    * §5) and just after a pause. The `ts` is the snapshot's page-stamped capture time,
    * so worker round-trip latency does not skew timestamps.
    */
-  private emitInternal(input: EventInput, ts: number): void {
+  private emitInternal(input: EventInput, ts: number, stamp = this.stamp): void {
     if (this.config.disabled) {
       return;
     }
@@ -412,9 +425,9 @@ export class UptimizrClient {
       sessionId: this.sessionId,
       ts,
       sdkVersion: this.config.sdkVersion,
-      ...(this.url ? { url: this.url } : {}),
-      ...(this.currentScene !== DEFAULT_SCENE_ID ? { sceneId: this.currentScene } : {}),
-      ...(this.pageMeta ? { pageMeta: this.pageMeta } : {}),
+      ...(stamp.url ? { url: stamp.url } : {}),
+      ...(stamp.scene !== DEFAULT_SCENE_ID ? { sceneId: stamp.scene } : {}),
+      ...(stamp.pageMeta ? { pageMeta: stamp.pageMeta } : {}),
     } as AnyEvent;
 
     this.enrichPosition(event);
@@ -612,7 +625,8 @@ export class UptimizrClient {
       );
       remaining -= taken.events.length;
       let handled = 0;
-      const ok = await this.processor.process(
+      run.processor = this.processor;
+      const ok = await run.processor.process(
         { schemaVersion: SCHEMA_VERSION, events: taken.events },
         (count) => {
           handled = count;
@@ -734,7 +748,7 @@ export class UptimizrClient {
 
   private async endSession(reason: "manual" | "hidden" | "unload" | "timeout"): Promise<void> {
     this.resumers.length = 0; // a `resume()` from here on must not capture again
-    this.currentScene = this.takePendingScene() ?? this.currentScene;
+    this.stamp.scene = this.takePendingScene() ?? this.stamp.scene;
     const now = this.now();
     this.emitInternal(
       { type: "session_end", durationMs: now - this.startedAt, reason } as EventInput,
@@ -757,13 +771,16 @@ export class UptimizrClient {
     // right after `stop()` finds a stopped client, with nothing of this run left in it.
     this.started = false;
     this.paused = false;
+    this.stamp = { ...this.stamp };
     this.clearRetryTimer();
     const worker = this.workerProcessor;
     if (worker) {
       this.useMainProcessor();
       this.workerReleased = true;
     }
-    const sending = worker ? this.flushRun?.done : undefined;
+    // A request on the main thread is not waited for, and may never end: a `flush()` made
+    // while the client was stopped can still be running here.
+    const sending = worker && this.flushRun?.processor === worker ? this.flushRun.done : undefined;
     this.flushRun = undefined;
     const sinks = [...this.aggSinks, ...this.drainingSinks];
     this.aggSinks.clear();
@@ -773,7 +790,10 @@ export class UptimizrClient {
     // `postMessage` ordering puts them before the answer to `drain()`), and the outcome of
     // a batch being sent, which terminating the worker would cut off. All of it shares one
     // deadline, because a worker that hangs never answers.
-    const owed = [...sinks.map((sink) => sink.drain()), ...(sending ? [sending] : [])];
+    const owed = sinks.filter((sink) => this.workerSinks.has(sink)).map((sink) => sink.drain());
+    if (sending) {
+      owed.push(sending);
+    }
     const settled = owed.length > 0 && settlesWithin(Promise.allSettled(owed), STOP_WAIT_MS);
     try {
       // First, on the main thread (beacon-reliable, ADR 0031), in case the page is closing.
@@ -867,11 +887,12 @@ export class UptimizrClient {
 
   private openAggregationSink(config: AggregatorConfig): AggregationSink {
     if (this.config.offload === "worker" && !this.customTransport && !this.workerFailed) {
+      const { stamp } = this;
       const sink = createWorkerAggregationSink({
         config,
         onEvents: (events, capturedAt) => {
           for (const event of events) {
-            this.emitInternal(event, capturedAt);
+            this.emitInternal(event, capturedAt, stamp);
           }
         },
         onFailure: () => {
@@ -883,6 +904,7 @@ export class UptimizrClient {
           : {}),
       });
       if (sink) {
+        this.workerSinks.add(sink);
         this.aggSinks.add(sink);
         return sink;
       }
