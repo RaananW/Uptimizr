@@ -3754,7 +3754,7 @@ methods, `CollectorApi` exposes two seams for session replay:
 A `CollectorApi` shares a GET that is already in flight: panels that ask for the same URL on
 the same refresh get one request, each with its own copy of the result. It also keeps each
 scene's representation (`sceneRepresentation`, the 3D backdrop) for 60 s, and a missing one
-for 5 s, because every 3D panel asks for every scene's on each refresh. Build one client per
+for 30 s, because every 3D panel asks for every scene's on each refresh. Build one client per
 connection and share it, as the provider does, so panels share these too.
 
 Every read method takes `{ signal }` as its last argument, after the query params:
@@ -3787,7 +3787,7 @@ per surface in `localStorage` by default; embeds can plug in their own `PanelSta
 
 Under live traffic, the visible panels with a `load()` auto-refetch on the **overview** surface as
 events arrive, at most every 5 seconds. In the **session** drill-down of a session that is still live,
-the visible panels refetch when new events for that session arrive, at most every 2 seconds. A panel
+the visible panels refetch when new events for that session arrive, at most every 5 seconds. A panel
 that needs each event as it happens subscribes via `ctx.live.subscribe(...)` and, in a session, reacts
 to events where `event.sessionId === ctx.sessionId`.
 

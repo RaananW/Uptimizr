@@ -16,6 +16,24 @@ const RESOLUTIONS = [
   { buckets: 8, maxPages: 10 },
 ] as const;
 
+const DAY_SECONDS = 86_400;
+const WEEK_SECONDS = 604_800;
+
+/**
+ * The bucket width at each of {@link RESOLUTIONS}, in seconds.
+ *
+ * `pickInterval` goes from a day straight to a week. For a range of 8 to 24 days,
+ * that makes the coarse buckets so wide that often fewer than two whole ones fit,
+ * which leaves nothing to compare. Those ranges get buckets of a few days instead.
+ */
+function bucketSeconds(spanMs: number): number[] {
+  const widths = RESOLUTIONS.map(({ buckets }) => pickInterval(spanMs, buckets));
+  const [fine, coarse] = widths as [number, number];
+  if (fine === WEEK_SECONDS || coarse !== WEEK_SECONDS) return widths;
+  const days = Math.ceil(spanMs / RESOLUTIONS[1].buckets / 1000 / DAY_SECONDS);
+  return [fine, days * DAY_SECONDS];
+}
+
 /** Width of the bucket that finds the oldest interaction of an "all time" range. */
 const PROBE_SECONDS = 3600;
 
@@ -101,12 +119,12 @@ export async function loadMeshTrend(
     since = oldest.bucket + PROBE_SECONDS * 1000;
   }
 
-  for (const [i, { buckets, maxPages }] of RESOLUTIONS.entries()) {
-    const interval = pickInterval(until - start, buckets);
-    const coarser = RESOLUTIONS[i + 1];
+  const widths = bucketSeconds(until - start);
+  for (const [i, { maxPages }] of RESOLUTIONS.entries()) {
+    const interval = widths[i]!;
     // Long ranges get the widest bucket at every resolution: read that only once.
-    if (coarser && pickInterval(until - start, coarser.buckets) === interval) continue;
-    const giveUpEarly = coarser != null;
+    if (widths[i + 1] === interval) continue;
+    const giveUpEarly = i + 1 < widths.length;
     const points = await readPages(api, params, { interval, until, maxPages, giveUpEarly }, signal);
     if (points) return { points, window: { since, until, intervalMs: interval * 1000 } };
     if (signal?.aborted) break;

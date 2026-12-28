@@ -184,6 +184,7 @@ import {
   MeshLeaderboardView,
   MESH_LEADERBOARD_TITLE,
   MESH_LEADERBOARD_SUBTITLE,
+  MESH_LEADERBOARD_SESSION_SUBTITLE,
   MESH_LEADERBOARD_HELP,
 } from "./views/MeshLeaderboard";
 import {
@@ -1094,7 +1095,8 @@ const MESH_SOURCE_ROWS = 1000;
 /** Part-popularity leaderboard (#74) data: per-mesh source split + trend buckets. */
 interface MeshLeaderboardData {
   sources: MeshSourceCount[];
-  trend: MeshTrendPoint[];
+  /** Missing for a single session, which has no trend to show. */
+  trend?: MeshTrendPoint[];
   trendWindow?: MeshTrendWindow;
 }
 
@@ -1104,11 +1106,15 @@ interface MeshLeaderboardData {
  * split. The total/rank derive from summing the source split, so two reads — the
  * per-(mesh,source) split and the per-(mesh,bucket) trend, which is read in pages —
  * power the whole panel.
+ *
+ * A session has no trend: the range is the one chosen for the overview, so
+ * comparing its halves would only tell when in that range the visit took place.
  */
 export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
   id: "mesh-leaderboard",
   title: MESH_LEADERBOARD_TITLE,
-  subtitle: MESH_LEADERBOARD_SUBTITLE,
+  subtitle: (ctx) =>
+    ctx.surface === "session" ? MESH_LEADERBOARD_SESSION_SUBTITLE : MESH_LEADERBOARD_SUBTITLE,
   help: MESH_LEADERBOARD_HELP,
   span: 1,
   surfaces: ["overview", "session"],
@@ -1118,14 +1124,16 @@ export const meshLeaderboardPanel = definePanel<MeshLeaderboardData>({
         { ...scoped(ctx), source: undefined, limit: MESH_SOURCE_ROWS },
         { signal: ctx.signal },
       ),
-      loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
+      ctx.surface === "session"
+        ? undefined
+        : loadMeshTrend(ctx.api, { ...scoped(ctx), source: undefined }, ctx.signal),
     ]);
-    return { sources, trend: trend.points, trendWindow: trend.window };
+    return { sources, trend: trend?.points, trendWindow: trend?.window };
   },
   render: ({ data }) => (
     <MeshLeaderboardView
       sources={data.sources ?? []}
-      trend={data.trend ?? []}
+      trend={data.trend}
       trendWindow={data.trendWindow}
       incomplete={(data.sources ?? []).length >= MESH_SOURCE_ROWS}
     />
@@ -1836,7 +1844,12 @@ export const variantLeaderboardPanel = definePanel<VariantLeaderboardRow[]>({
   surfaces: ["overview"],
   load: (ctx) => ctx.api.variantLeaderboard({}, scoped(ctx), { signal: ctx.signal }),
   render: ({ data, ctx }) => (
-    <VariantLeaderboardView initialRows={data ?? []} api={ctx.api} params={scoped(ctx)} />
+    <VariantLeaderboardView
+      initialRows={data ?? []}
+      api={ctx.api}
+      params={scoped(ctx)}
+      scope={panelScope(ctx)}
+    />
   ),
 });
 
