@@ -13,7 +13,10 @@ import { PerfSummaryStats } from "./views";
 export function PerformanceSummaryPanel({ params }: { params?: QueryParams }) {
   const api = useCollectorApi();
   const key = JSON.stringify(params ?? {});
-  const { data, loading, error } = useAsync<PerfSummary>(() => api.perf(params), [api, key]);
+  const { data, loading, error } = useAsync<PerfSummary>(
+    (signal) => api.perf(params, { signal }),
+    [api, key],
+  );
 
   return (
     <PanelCard title="Rendering performance" subtitle="frame_perf samples">

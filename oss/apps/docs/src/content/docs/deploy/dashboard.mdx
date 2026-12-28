@@ -116,10 +116,22 @@ Every 3D panel, session replay included, renders with WebGPU through Babylon Lit
 supports it, and falls back to WebGL through Babylon core when it doesn't. Panels on WebGPU don't
 count toward the WebGL context limit.
 
+### When panels load
+
+A panel queries the collector when it is about to scroll into view, so opening the dashboard costs a
+handful of requests, not one or more for every panel. A collapsed panel loads when you open it.
+While events are arriving, the overview refetches the panels on screen at most every 5 seconds. The
+others keep what they last showed and catch up when you scroll back to them. When you change a filter,
+queries that are still running for the old one are cancelled, and a panel that still shows the old data
+is dimmed and marked **Updating…** until the new data arrives.
+
+A new collector URL or API key takes effect when you press **Load**, for the whole page at once. The
+scene filter goes back to **All scenes**, because the new project has scenes of its own.
+
 ### Live session refresh
 
 Open a session that is still live and its panels follow it: when new events for that session arrive
-on the live stream, the panels refetch (at most every 2 seconds), and the time window moves forward
+on the live stream, the panels on screen refetch (at most every 2 seconds), and the time window moves forward
 with them, so a relative window such as **Last hour** keeps including the newest events. A session
 with no new events sends no queries. If a refresh is still loading when the next one is due, the
 panel lets it finish and then fetches once more, so a slow collector never piles up requests.

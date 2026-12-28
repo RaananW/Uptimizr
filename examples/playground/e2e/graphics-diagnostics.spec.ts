@@ -119,6 +119,8 @@ test("engine-diagnostics panel shows the opt-in empty state when capture is off"
   await expect(panel.getByRole("heading", { name: "Engine diagnostics" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
   // The empty state makes the opt-in nature explicit so it doesn't read as broken.
   await expect(panel.getByText("No engine diagnostics in range.")).toBeVisible();
   await expect(panel.getByText(/opt-in and off by default/i)).toBeVisible();
@@ -147,6 +149,8 @@ test("engine-diagnostics panel renders counts by severity/category/backend when 
   await expect(panel.getByRole("heading", { name: "Engine diagnostics" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
   // The three breakdown groups render with the seeded categories/backends.
   await expect(panel.getByText("By severity", { exact: true })).toBeVisible();
   await expect(panel.getByText("By category", { exact: true })).toBeVisible();

@@ -17,6 +17,9 @@
  * does not distinguish where a route is *implemented*, so the contract has to be
  * checked against the whole read surface the collector mounts.
  *
+ * It also holds every agent tool to its route's largest `limit`, because the tools
+ * read theirs from the registry and a model believes what the schema says.
+ *
  * No request is ever made, so no store is needed: the plugins are registered
  * with a stub and only their route tables are inspected.
  */
@@ -25,9 +28,12 @@ import { describe, expect, it, beforeAll } from "vitest";
 import Fastify from "fastify";
 import { serializerCompiler, validatorCompiler } from "fastify-type-provider-zod";
 import { z } from "zod";
-import { allMetrics, type MetricDefinition } from "@uptimizr/metrics";
+import { rawTools, readTools, writeTools, type ReadTool } from "@uptimizr/agent-core";
+import { allMetrics, maxLimit, type MetricDefinition } from "@uptimizr/metrics";
+import { metadataRoutes } from "../routes/metadata.js";
 import { narrativeRoutes } from "../routes/narrative.js";
 import { insightRoutes } from "../routes/insights.js";
+import { panelRoutes } from "../routes/panels.js";
 import { queryRoutes } from "../routes/query.js";
 import type { CollectorConfig } from "../config.js";
 import type { CollectorStore } from "../store.js";
@@ -72,8 +78,17 @@ function querystringOf(schema: unknown): z.ZodObject | null {
   return querystring;
 }
 
-/** Boot the read-route plugins in-process and capture their route table. */
-async function collectRoutes(): Promise<RegisteredRoute[]> {
+/** The largest number a `limit` schema accepts, on either side of the wire. */
+function largestLimit(schema: z.ZodType): number | undefined {
+  return z.toJSONSchema(schema, { io: "output" }).maximum;
+}
+
+/**
+ * Boot the read-route plugins in-process and capture their route table. The
+ * metadata and panel routes are not metrics; they are only in the table when
+ * `metadata` asks for them, for the tools that read them.
+ */
+async function collectRoutes({ metadata = false } = {}): Promise<RegisteredRoute[]> {
   const routes: RegisteredRoute[] = [];
   const app = Fastify();
   app.setValidatorCompiler(validatorCompiler);
@@ -103,6 +118,10 @@ async function collectRoutes(): Promise<RegisteredRoute[]> {
     config: {} as CollectorConfig,
   });
   await app.register(insightRoutes, { store: {} as CollectorStore });
+  if (metadata) {
+    await app.register(metadataRoutes, { store: {} as CollectorStore });
+    await app.register(panelRoutes, { store: {} as CollectorStore });
+  }
   await app.ready();
   await app.close();
   return routes;
@@ -165,6 +184,63 @@ describe("metric registry ↔ collector query routes", () => {
       })
       .map((metric) => `${metric.id} (${metric.endpoint!.path}): ${metric.limits.maxRows}`);
     expect(refused, `routes capped below the registry: ${refused.join(", ")}`).toEqual([]);
+  });
+
+  it("declares each route's largest `limit` in the registry, no more and no less", () => {
+    const limited = metricsWithEndpoint.filter((metric) => metric.filters.includes("limit"));
+    expect(limited.length).toBeGreaterThan(0);
+    const actual = limited.map((metric) => {
+      const { path } = metric.endpoint!;
+      return [metric.id, largestLimit(getRoutes.get(path)!.querystring!.shape.limit as z.ZodType)];
+    });
+    expect(actual).toEqual(limited.map((metric) => [metric.id, maxLimit(metric)]));
+  });
+
+  // A tool that states too much sends a model into a 400; one that states too
+  // little hides rows the route would return. The `query` tool is left out: its
+  // schema *is* the route's, `queryV1Schema`, and it posts a body.
+  it("gives every agent tool the largest `limit` its route accepts", async () => {
+    const served = await collectRoutes({ metadata: true });
+    const routeFor = (path: string): RegisteredRoute | undefined =>
+      served.find(
+        (route) =>
+          route.method === "GET" &&
+          new RegExp(`^${route.path.replace(/:[^/]+/g, "[^/]+")}$`).test(`/${path}`),
+      );
+
+    const paths = new Map<string, string>();
+    const args = { sessionId: "s", sceneId: "s" };
+    for (const tool of [...readTools, ...rawTools] as ReadTool[]) {
+      if ("limit" in tool.inputSchema && tool.name !== "query") {
+        paths.set(tool.name, tool.buildRequest(args).path);
+      }
+    }
+    for (const tool of writeTools.filter((candidate) => "limit" in candidate.inputSchema)) {
+      await tool.execute(
+        {
+          get: async (path: string) => {
+            paths.set(tool.name, path.replace(/^\//, ""));
+            return [];
+          },
+        } as unknown as Parameters<typeof tool.execute>[0],
+        {},
+      );
+    }
+    // Every metric that takes a `limit`, and the four metadata lists.
+    expect(paths.size).toBe(
+      metricsWithEndpoint.filter((metric) => metric.filters.includes("limit")).length + 4,
+    );
+
+    const tools = [...readTools, ...rawTools, ...writeTools];
+    const stated: Record<string, number | undefined> = {};
+    const accepted: Record<string, number | undefined> = {};
+    for (const [name, path] of paths) {
+      const { limit } = tools.find((tool) => tool.name === name)!.inputSchema;
+      stated[name] = largestLimit(limit as z.ZodType);
+      accepted[name] = largestLimit(routeFor(path)?.querystring?.shape.limit as z.ZodType);
+    }
+    expect(stated).toEqual(accepted);
+    expect(Object.values(stated)).not.toContain(undefined);
   });
 
   it("declares one pathParam per `:` segment of each endpoint", () => {

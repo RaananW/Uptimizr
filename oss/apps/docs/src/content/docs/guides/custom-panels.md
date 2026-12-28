@@ -1,7 +1,7 @@
 ---
 title: Custom dashboard panels
 description: Write your own dashboard panels with the @uptimizr/react panel contract and register them in the dashboard.
-lastUpdated: 2026-12-07
+lastUpdated: 2026-12-27
 ---
 
 The dashboard is built from **panels** — self-contained widgets like the pointer heatmap, the
@@ -27,7 +27,7 @@ export const myPanel = definePanel<MyData>({
   surfaces: ["overview", "session"], // where it appears; default ["overview"]
   clientOnly: false, // true to skip SSR (canvas / Babylon panels)
   enabled: (ctx) => ctx.capabilities.hasFirstPerson, // optional gate
-  load: (ctx) => ctx.api.topMeshes({ ...ctx.params, limit: 25 }),
+  load: (ctx) => ctx.api.topMeshes({ ...ctx.params, limit: 25 }, { signal: ctx.signal }),
   render: ({ data, ctx }) => <MyView rows={data} />,
 });
 ```
@@ -38,10 +38,20 @@ panel card, title, and grid cell.
 
 ### Loading data
 
-Give the panel a `load(ctx)` that returns a promise. The host runs it whenever the filters, the
-surface, or the inspected session change, cancels superseded requests via an `AbortSignal`
-(`ctx.signal`), and tracks `loading` / `error` for you. Panels that self-fetch inside `render`
-(e.g. a Babylon scene managing its own requests) simply omit `load`.
+Give the panel a `load(ctx)` that returns a promise. The host runs it when the panel is about to
+scroll into view for the first time, and again whenever the filters, the surface, or the inspected session change. It tracks
+`loading` / `error` for you, and aborts `ctx.signal` when a load is superseded. Pass that signal to
+every read, as above, so the request is cancelled too.
+
+A panel that is off screen or collapsed doesn't load. It keeps what it last showed and catches up
+when it is visible again. If that was for other filters or another session, the host dims it and
+marks it **Updating…** until the new data is in. While a panel has no data yet, the host holds space
+for it: 16:9 for a full-width `clientOnly` panel, a square map's height for a half-width one, and a
+short table's height for the others.
+
+Panels that self-fetch inside `render` (e.g. a Babylon scene managing its own requests) simply omit
+`load`. The host first renders them when they scroll into view, and gives them no new `ctx` while they
+are off screen.
 
 Everything you need arrives through the `PanelContext`:
 
@@ -83,8 +93,8 @@ render: ({ data, ctx }) => (
 Panels stay current under realtime traffic (ADR 0032) in two ways.
 
 **Automatic refetch (no code).** On the **overview** surface, an arriving live event throttle-bumps
-a host revision, so any panel with a `load()` re-runs and the body repaints. The built-in heatmaps
-and lists rely on this — you get live-updating aggregates for free.
+a host revision (at most every 5 seconds), so every visible panel with a `load()` re-runs and the body
+repaints. The built-in heatmaps and lists rely on this — you get live-updating aggregates for free.
 
 **Push subscription (opt-in).** For incremental updates, or to drive a panel from the live event
 stream, use `ctx.live.subscribe(handler)`. It returns an unsubscribe function, so wire it up
@@ -463,8 +473,8 @@ The key reaches the browser, so give an embed a read-only `query` key of its own
 | `useCollectorApi()`                                  | The shared `CollectorApi`. Throws outside a provider.                                    |
 | `useUptimizr()`                                      | `{ api, endpoint }`. Throws outside a provider.                                          |
 | `useOptionalUptimizr()`                              | The same, or `null` without a provider.                                                  |
-| `useAsync(loader, deps)`                             | `{ data, loading, error }` for a promise-returning loader.                               |
-| `usePanelData(panel, ctx, revision?)`                | Run a `PanelDefinition`'s `load()` with cancellation.                                    |
+| `useAsync(loader, deps)`                             | `{ data, loading, error }` for a promise-returning loader, which gets an `AbortSignal`.  |
+| `usePanelData(panel, ctx, revision?, options?)`      | Run a `PanelDefinition`'s `load()` with cancellation.                                    |
 | `useSessionTail(api, id, enabled, onEvent, onReset)` | Follow one session's live tail through a `CollectorApi`.                                 |
 | `new CollectorApi(baseUrl, apiKey, client?)`         | The typed query client. `client` is `"dashboard"` (default), `"assistant"` or `"agent"`. |
 
@@ -476,6 +486,19 @@ the same refresh get one request, each with its own copy of the result. It also 
 scene's representation (`sceneRepresentation`, the 3D backdrop) for 60 s, and a missing one
 for 5 s, because every 3D panel asks for every scene's on each refresh. Build one client per
 connection and share it, as the provider does, so panels share these too.
+
+Every read method takes `{ signal }` as its last argument, after the query params:
+`api.sessions(params, { signal })`, `api.sessionMeta(id, { signal })`. When the signal aborts, the
+call rejects at once and the HTTP request is cancelled, unless another caller is still waiting for
+the same one.
+
+In your own host, pass `usePanelData` the option `{ active: false }` while a panel is off screen or
+collapsed. It then starts no load, and catches up when `active` turns `true`. The default is
+`true`, so a host that doesn't pass it loads every panel at once.
+
+`usePanelData` returns `{ data, loading, error, outdated }`. `outdated` is `true` while `data` still
+belongs to other filters, another session, other settings or another collector than `ctx` has now, so
+mark it in your host. It stays `false` during a live refresh, which only moves the time window along.
 
 To render the whole set, iterate `ossPanelCatalog` with your own chrome: each entry has `id`, `title`,
 `span` and `surfaces`, and you call `panel.load(ctx)` and `panel.render({ data, ctx })` with a

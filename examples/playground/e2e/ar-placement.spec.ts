@@ -114,6 +114,8 @@ test("AR placement funnel panel renders the seeded placement friction", async ({
   await expect(panel.getByRole("heading", { name: "AR placement funnel" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   // All three sub-sections render (not the empty state).
   await expect(panel.getByText("Time to place", { exact: true })).toBeVisible();

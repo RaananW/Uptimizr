@@ -42,6 +42,7 @@ export function FlowSankey3DView({
   maxLinks = 80,
   api,
   flowQuery,
+  scope = "",
   hasFirstPerson = false,
 }: {
   links: FlowLink[];
@@ -52,6 +53,8 @@ export function FlowSankey3DView({
   api?: CollectorApi;
   /** Resolved base query (range/scene/source) the panel re-issues per camera mode. */
   flowQuery?: QueryParams | null;
+  /** Names the filters `flowQuery` is for. It stays the same across a live refresh. */
+  scope?: string;
   /** Whether the active scene(s) report first-person samples — drives walk defaulting + the hint. */
   hasFirstPerson?: boolean;
 }) {
@@ -68,6 +71,12 @@ export function FlowSankey3DView({
   const [rows, setRows] = useState<FlowLink[]>(links);
   const selfFetch = Boolean(api && flowQuery);
   const flowQueryKey = useMemo(() => (flowQuery ? JSON.stringify(flowQuery) : ""), [flowQuery]);
+  /** The query and the filters `rows` came from. `links` seeds them for the first query. */
+  const [rowsFor, setRowsFor] = useState({ query: flowQueryKey, scope });
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  // A query for other filters is on its way. A live refresh repaints in place instead.
+  const pending = selfFetch && rowsFor.query !== flowQueryKey && rowsFor.scope !== scope;
   const didDefaultMode = useRef(false);
 
   // Auto-default to walk once we learn the scene has first-person samples — but
@@ -95,25 +104,28 @@ export function FlowSankey3DView({
   // Re-issue the flow query per camera mode when self-fetch is available.
   useEffect(() => {
     if (!api || !flowQuery) return;
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const asked = { query: flowQueryKey, scope: scopeRef.current };
+    const answer = (next: FlowLink[]) => {
+      if (signal.aborted) return;
+      setRows(next);
+      setRowsFor(asked);
+    };
     const mode = cameraMode === "all" ? undefined : cameraMode;
     api
-      .flowHeatmap({
-        ...flowQuery,
-        bins: gridSize,
-        limit: 400,
-        groupByOrigin: true,
-        cameraMode: mode,
-      })
-      .then((res) => {
-        if (!cancelled) setRows(res);
-      })
-      .catch(() => {
-        if (!cancelled) setRows([]);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .flowHeatmap(
+        {
+          ...flowQuery,
+          bins: gridSize,
+          limit: 400,
+          groupByOrigin: true,
+          cameraMode: mode,
+        },
+        { signal },
+      )
+      .then(answer, () => answer([]));
+    return () => controller.abort();
     // flowQueryKey captures flowQuery contents; the listed primitives keep the
     // fetch stable across renders without re-running on every new object identity.
   }, [api, flowQueryKey, cameraMode, gridSize]);
@@ -421,6 +433,12 @@ export function FlowSankey3DView({
           style={{ left: tip.x + 12, top: tip.y + 12 }}
         >
           {tip.label}
+        </div>
+      ) : null}
+      {pending ? (
+        // Covers the canvas and its controls, and keeps the scene and the camera.
+        <div className="absolute inset-0 z-20 grid place-items-center rounded-lg bg-ink text-sm text-fg-muted">
+          Loading…
         </div>
       ) : null}
       {phase === "ready" ? (

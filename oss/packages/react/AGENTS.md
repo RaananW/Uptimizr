@@ -109,6 +109,13 @@ import type { PanelDefinition, PanelContext } from "@uptimizr/react";
   **same** `PanelDefinition` interface. `PANEL_CONTRACT_VERSION` bumps only on a breaking contract
   change — check compatibility, never assume it.
 
+**Loading.** Pass `ctx.signal` to every read in `load`: `ctx.api.topMeshes(params, { signal: ctx.signal })`.
+Every `CollectorApi` read takes `{ signal }` (`ReadOptions`) as its last argument, and
+`ossPanelCatalog.test.tsx` fails on a catalog panel that drops it. A shared GET is cancelled only when
+every caller has aborted. A host runs `load` with `usePanelData(panel, ctx, revision, { active })` and
+passes `active: false` while the panel is off screen or collapsed. The hook keeps the previous data until
+the new data is in; mark it while `outdated` is `true` (it is for other filters, session, settings or collector).
+
 ### Pinned panel specs (ADR 0051 §7)
 
 A `panelSpecV1` is a panel an agent pinned to the project: a title, a query, a chart name, an

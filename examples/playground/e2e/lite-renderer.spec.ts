@@ -378,6 +378,8 @@ async function seedReplaySession(request: APIRequestContext, sessionId: string):
 /** Open `sessionId` from the Sessions table and return its replay panel. */
 async function openReplay(page: Page, sessionId: string) {
   await openDashboard(page);
+  // The sessions table loads once it is scrolled into view (#408).
+  await findPanel(page, "Sessions");
   const row = page.locator("tr", { hasText: sessionId.slice(0, 12) });
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
@@ -389,6 +391,8 @@ for (const backend of ["lite", "core"] as const) {
     page,
     request,
   }) => {
+    // Renders in software on CI, where a passing run takes up to 35 s.
+    test.setTimeout(120_000);
     if (backend === "core") {
       await page.addInitScript(() => {
         (globalThis as { __UPTIMIZR_RENDERER__?: string }).__UPTIMIZR_RENDERER__ = "core";
@@ -431,7 +435,7 @@ for (const backend of ["lite", "core"] as const) {
     // Load a glTF model as the backdrop, then remove it.
     await panel.locator('input[type="file"]').setInputFiles(fileURLToPath(FOX_GLB));
     await expect(panel.getByRole("status")).toHaveText(/Loaded Fox\.glb \([1-9]\d* meshes\)/, {
-      timeout: 20_000,
+      timeout: 60_000,
     });
     await panel.getByRole("button", { name: "Remove model" }).click();
     await expect(panel.getByRole("button", { name: "Load model (.glb)" })).toBeVisible();

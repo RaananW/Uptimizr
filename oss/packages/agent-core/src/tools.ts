@@ -73,7 +73,7 @@ export interface ReadTool {
  * silently mixed in — see {@link rawTools}.
  *
  * The 20 tool names the hand-written catalog shipped are registry ids verbatim
- * and their argument schemas are unchanged — `__tests__/shippedToolCompat.test.ts`
+ * and their argument schemas have only widened — `__tests__/shippedToolCompat.test.ts`
  * pins that against a frozen fixture, so an MCP client written against the old
  * catalog keeps working.
  *

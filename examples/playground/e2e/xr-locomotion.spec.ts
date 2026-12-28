@@ -93,6 +93,8 @@ test("VR comfort & locomotion panel renders the XR locomotion-style mix", async 
   await expect(panel.getByRole("heading", { name: "VR comfort & locomotion" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   // The seeded XR sessions populate the style-mix breakdown (not the empty state).
   await expect(panel.getByText("Smooth locomotion", { exact: true })).toBeVisible();

@@ -21,7 +21,7 @@ export function PointerHeatmapPanel({
   const api = useCollectorApi();
   const key = JSON.stringify(params ?? {});
   const { data, loading, error } = useAsync<HeatmapBin[]>(
-    () => api.pointerHeatmap({ bins: gridSize, ...params }),
+    (signal) => api.pointerHeatmap({ bins: gridSize, ...params }, { signal }),
     [api, key, gridSize],
   );
 

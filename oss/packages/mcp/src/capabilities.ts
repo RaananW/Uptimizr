@@ -14,6 +14,7 @@ import {
   type MetricComparison,
   type MetricDefinition,
   type MetricGrain,
+  type MetricLimits,
 } from "@uptimizr/metrics";
 import { NON_REGISTRY_READ_TOOLS } from "@uptimizr/agent-core";
 
@@ -74,7 +75,7 @@ export interface CapabilityMetricDescriptor {
   /** Per-column semantics: description, unit, which column is the measure/label. */
   columns: Readonly<Record<string, ColumnSemantics>>;
   /** Registry-declared caps, so no consumer asks for an unbounded payload. */
-  limits: { maxRows: number; maxSummaryRows: number };
+  limits: MetricLimits;
   /** How to read the result. */
   interpretation: string;
   /** Small-sample, capture-gating and sampling-rate warnings. */

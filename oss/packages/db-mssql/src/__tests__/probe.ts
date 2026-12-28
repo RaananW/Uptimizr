@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { MssqlSettings } from "@uptimizr/db";
 import {
   createMssqlClient,
@@ -33,6 +34,19 @@ export async function mssqlReachable(settings: MssqlSettings): Promise<boolean> 
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+/**
+ * Name of the throwaway database for one suite. It is unique per run, so that runs which
+ * share a server never drop each other's tables. It holds the start time (UTC) and the
+ * process id, to tell what a killed run left behind (see the contributing guide).
+ *
+ * `MSSQL_TEST_DATABASE` replaces the unique part. Runs with the same value do collide.
+ */
+export function testDatabaseName(suite: string): string {
+  const started = new Date().toISOString().slice(0, 16).replace(/\D/g, "");
+  const unique = `uptimizr_run_${started}_${process.pid}_${randomBytes(4).toString("hex")}`;
+  return `${process.env.MSSQL_TEST_DATABASE || unique}_${suite}_test`;
 }
 
 /**

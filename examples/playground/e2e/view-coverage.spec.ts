@@ -65,6 +65,8 @@ test("view-coverage panel renders the per-session coverage histogram", async ({
   await expect(panel.getByRole("heading", { name: "View coverage" })).toBeVisible({
     timeout: 20_000,
   });
+  // A panel loads once it is scrolled into view (#408).
+  await panel.scrollIntoViewIfNeeded();
 
   // The headline stat and the four fixed coverage bands are present with data,
   // not the empty state.
