@@ -32,6 +32,13 @@ export const PARITY_CHANNELS_PROJECT_ID = "parity-channels";
  */
 export const PARITY_VARIANT_PROJECT_ID = "parity-variants";
 
+/**
+ * A fourth project with one session that walks back to where it started. The camera
+ * stands on the ground axis in the main project, so its `y` and `z` are 0 there, and a
+ * swapped or dropped axis would not show. Here all three differ and some are negative.
+ */
+export const PARITY_WALK_PROJECT_ID = "parity-walk";
+
 /** Base timestamp: a whole-minute boundary so the 60 s time bucket is exact. */
 export const PARITY_T0 = Date.UTC(2024, 5, 16, 10, 0, 0);
 
@@ -293,6 +300,61 @@ const CHANNEL_EVENTS: readonly AnyEvent[] = [
   ch("a1", "session_end", 4),
 ];
 
+/** An event of {@link PARITY_WALK_PROJECT_ID}, `seconds` after T0, in scene `court`. */
+function walk(type: string, seconds: number, extra: Record<string, unknown> = {}): AnyEvent {
+  return ev(type, PARITY_T0 + seconds * 1_000, {
+    projectId: PARITY_WALK_PROJECT_ID,
+    sessionId: "w1",
+    visitorId: "visitor-w1",
+    sceneId: "court",
+    ...extra,
+  });
+}
+
+/**
+ * The session of {@link PARITY_WALK_PROJECT_ID}. Two durations are extreme: a load
+ * over 2^63, which no signed 64-bit integer holds, and the smallest number there is. The
+ * load stays below 2^64, because ClickHouse can't read any field of a payload that has a
+ * larger integer in it.
+ */
+const WALK_EVENTS: readonly AnyEvent[] = [
+  walk("session_start", 0, { device: { engine: "webgpu" } }),
+  walk("asset_load", 0.5, { name: "court.glb", loadMs: 1e19 }),
+  walk("camera_sample", 1, { position: [1.5, 1.75, -3.25], direction: [1, 2, 2] }),
+  walk("frame_perf", 2, { fps: 50, frameTimeMs: 20, position: [-2.5, -0.5, 5.25] }),
+  walk("camera_sample", 3, { position: [-2.5, -0.5, 5.25], direction: [-1, -2, -2] }),
+  // Seen from the second position, as it says nothing about its own ray.
+  walk("pointer_click", 4, {
+    screen: [0.5, 0.5],
+    hitPoint: [-4.5, -1.5, 2.25],
+    hitMesh: "gate",
+    button: 0,
+    source: "mouse",
+  }),
+  // Back in the first cell, where the last sample stays.
+  walk("camera_sample", 5, { position: [1.25, 2.25, -3.75], direction: [1, 2, 2] }),
+  walk("camera_sample", 6, { position: [1.75, 2, -3.5], direction: [2, 2, -1] }),
+  walk("frame_perf", 6.2, { fps: 40, frameTimeMs: 25, position: [1.25, 2.25, -3.75] }),
+  walk("frame_perf", 6.4, { fps: 30, frameTimeMs: 33, position: [1.75, 2, -3.5] }),
+  walk("pointer_click", 7, {
+    ray: { origin: [2.5, 1.25, -1.5], direction: [2, 2, -1] },
+    hitPoint: [6.5, -0.75, -2.25],
+    hitMesh: "bell",
+    source: "xr-controller",
+  }),
+  walk("xr_boundary_proximity", 8, { position: [-2.25, -1.5, 3.5], durationMs: 200 }),
+  walk("runtime_error", 9, { kind: "error", message: "boom", position: [2.5, -1.25, -4.5] }),
+  walk("ar_placement", 10, {
+    mesh: "statue",
+    position: [1, 0, 1],
+    surface: "floor",
+    attempts: 1,
+    timeToPlaceMs: Number.MIN_VALUE,
+    scale: 1,
+    final: true,
+  }),
+];
+
 /**
  * What each session of {@link PARITY_VARIANT_PROJECT_ID} did, one step a second
  * from T0. `order` is the conversion. `v3` orders *before* it looks at green,
@@ -311,7 +373,7 @@ const VARIANT_SESSIONS: Readonly<Record<string, readonly (string | readonly stri
 };
 
 /**
- * Two sessions across two scenes, followed by the sessions of the other two projects.
+ * Two sessions across two scenes, followed by the sessions of the other projects.
  * Together they hold every event type, which `parityCoverage.test.ts` checks.
  *
  * Session `s1` (scene `lobby`): two camera samples and two clicks that ASOF-join
@@ -507,6 +569,7 @@ export const PARITY_EVENTS: AnyEvent[] = [
     props: { level: 3 },
   }),
   ...CHANNEL_EVENTS,
+  ...WALK_EVENTS,
   ...Object.entries(VARIANT_SESSIONS).flatMap(([sessionId, steps]) =>
     steps.flatMap((step, second) =>
       [step].flat().map((name) =>

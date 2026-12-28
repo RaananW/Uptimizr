@@ -99,7 +99,7 @@ going. They are for a Bash shell and the containers of `pnpm stack:up`:
 # Postgres
 docker exec -i uptimizr-oss-postgres psql -U uptimizr <<'SQL'
 SELECT format('DROP SCHEMA %I CASCADE', nspname) FROM pg_namespace
-WHERE nspname ~ '^uptimizr_run_[0-9]{12}_'
+WHERE nspname ~ '^uptimizr_run_[0-9]{12}_.*_test$'
   AND substr(nspname, 14, 12) < to_char(now() AT TIME ZONE 'UTC' - interval '1 day', 'YYYYMMDDHH24MI')
 \gexec
 SQL
@@ -109,7 +109,7 @@ docker exec -i uptimizr-oss-mssql bash -c \
   'exec /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD"' <<'SQL'
 DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'DROP DATABASE ' + QUOTENAME(name) + N';' FROM sys.databases
-WHERE name LIKE 'uptimizr[_]run[_]' + REPLICATE('[0-9]', 12) + '[_]%'
+WHERE name LIKE 'uptimizr[_]run[_]' + REPLICATE('[0-9]', 12) + '[_]%[_]test'
   AND SUBSTRING(name, 14, 12) < FORMAT(DATEADD(day, -1, SYSUTCDATETIME()), 'yyyyMMddHHmm');
 EXEC (@sql);
 GO
@@ -118,7 +118,7 @@ SQL
 # ClickHouse
 docker exec -i uptimizr-oss-clickhouse sh -c 'clickhouse-client -q "$(cat)" | clickhouse-client -n' <<'SQL'
 SELECT 'DROP DATABASE ' || name || ';' FROM system.databases
-WHERE match(name, '^uptimizr_run_[0-9]{12}_')
+WHERE match(name, '^uptimizr_run_[0-9]{12}_.*_test$')
   AND substring(name, 14, 12) < formatDateTime(now('UTC') - INTERVAL 1 DAY, '%Y%m%d%H%i')
 SQL
 ```

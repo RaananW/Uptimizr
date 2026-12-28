@@ -99,6 +99,7 @@ import {
   PARITY_RANGE,
   PARITY_T0,
   PARITY_VARIANT_PROJECT_ID,
+  PARITY_WALK_PROJECT_ID,
 } from "./fixtures.js";
 
 export interface ParityCase {
@@ -117,6 +118,8 @@ export interface ParityCase {
 const PID = PARITY_PROJECT_ID;
 /** Holds the channels {@link PID} leaves empty. */
 const CHANNELS = PARITY_CHANNELS_PROJECT_ID;
+/** Has a camera path off the axes. */
+const WALK = PARITY_WALK_PROJECT_ID;
 
 const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
   {
@@ -1399,6 +1402,183 @@ const DELEGATED_PARITY_CASES: readonly ParityCase[] = [
         rest_conversions: null,
       },
     ],
+  },
+
+  // --- The walk of PARITY_WALK_PROJECT_ID ----------------------------------
+  //
+  // One session, w1, whose camera stands at [1.5, 1.75, -3.25], [-2.5, -0.5, 5.25],
+  // [1.25, 2.25, -3.75] and [1.75, 2, -3.5]. A bin is floor(value / cellSize), so a
+  // negative value goes down: -3.25 is in cell -4 at size 1.
+  {
+    name: "listSessionsWalk",
+    build: (d) => buildListSessions(WALK, PARITY_RANGE, d),
+    sortKeys: ["session_id"],
+    ignoreColumns: ["started_at", "ended_at"],
+    golden: [{ session_id: "w1", visitor_id: "visitor-w1", events: 14 }],
+  },
+  {
+    name: "sessionTrajectoryWalk",
+    build: (d) => buildSessionTrajectory(WALK, { ...PARITY_RANGE, session: "w1" }, d),
+    sortKeys: ["x"],
+    ignoreColumns: ["ts"],
+    golden: [
+      { x: 1.5, y: 1.75, z: -3.25 },
+      { x: -2.5, y: -0.5, z: 5.25 },
+      { x: 1.25, y: 2.25, z: -3.75 },
+      { x: 1.75, y: 2, z: -3.5 },
+    ],
+  },
+  {
+    name: "aggregateTrajectoriesWalk",
+    build: (d) => buildAggregateTrajectories(WALK, { ...PARITY_RANGE, cellSize: 1 }, d),
+    sortKeys: ["session_id", "gx", "gz"],
+    ignoreColumns: ["ts"],
+    golden: [
+      { session_id: "w1", gx: 1, gz: -4 },
+      { session_id: "w1", gx: -3, gz: 5 },
+      { session_id: "w1", gx: 1, gz: -4 },
+      { session_id: "w1", gx: 1, gz: -4 },
+    ],
+  },
+  {
+    name: "cameraPositionHeatmapWalk",
+    build: (d) => buildCameraPositionHeatmap(WALK, { ...PARITY_RANGE, cellSize: 1 }, d),
+    sortKeys: ["gx", "gz"],
+    // Three samples share a cell, at heights 1.75, 2.25 and 2.
+    golden: [
+      { gx: 1, gz: -4, avg_y: 2, count: 3 },
+      { gx: -3, gz: 5, avg_y: -0.5, count: 1 },
+    ],
+  },
+  {
+    name: "sceneCoverageWalk",
+    build: (d) => buildSceneCoverage(WALK, { ...PARITY_RANGE, cellSize: 1 }, d),
+    sortKeys: ["vx", "vy", "vz"],
+    golden: [
+      { vx: 1, vy: 1, vz: -4, count: 1 },
+      { vx: -3, vy: -1, vz: 5, count: 1 },
+      { vx: 1, vy: 2, vz: -4, count: 2 },
+    ],
+  },
+  {
+    name: "backtrackRatioWalk",
+    build: (d) => buildBacktrackRatio(WALK, PARITY_RANGE, d),
+    sortKeys: ["scene"],
+    // Cells of 2 units: (0,-2), (-2,2), (0,-2) again, and the last sample stays there.
+    // So 3 entries into 2 cells, of which 1 is a return.
+    golden: [{ scene: "court", sessions: 1, entries: 3, revisits: 1, backtrack_ratio: 1 / 3 }],
+  },
+  {
+    name: "perfHeatmapWalk",
+    build: (d) => buildPerfHeatmap(WALK, { ...PARITY_RANGE, cellSize: 1 }, d),
+    sortKeys: ["vx", "vy", "vz"],
+    // 50 fps at the second position, 40 and 30 at the last two.
+    golden: [
+      { vx: -3, vy: -1, vz: 5, samples: 1, avg_fps: 50, min_fps: 50 },
+      { vx: 1, vy: 2, vz: -4, samples: 2, avg_fps: 35, min_fps: 30 },
+    ],
+  },
+  {
+    name: "boundaryHeatmapWalk",
+    build: (d) => buildBoundaryHeatmap(WALK, { ...PARITY_RANGE, cellSize: 1 }, d),
+    sortKeys: ["vx", "vy", "vz"],
+    golden: [{ vx: -3, vy: -2, vz: 3, count: 1 }],
+  },
+  {
+    name: "errorHeatmapWalk",
+    build: (d) => buildErrorHeatmap(WALK, PARITY_RANGE, d),
+    sortKeys: ["vx", "vy", "vz"],
+    golden: [{ vx: 2, vy: -2, vz: -5, count: 1 }],
+  },
+  {
+    name: "clickGazeRayWalk",
+    build: (d) => buildClickGazeRay(WALK, { ...PARITY_RANGE, cellSize: 1 }, d),
+    sortKeys: ["mesh"],
+    // The gate was clicked from the camera's second position, the bell along a
+    // controller ray, which starts at [2.5, 1.25, -1.5] and not at the camera.
+    golden: [
+      {
+        cam_vx: 2,
+        cam_vy: 1,
+        cam_vz: -2,
+        origin_x: 2.5,
+        origin_y: 1.25,
+        origin_z: -1.5,
+        hit_vx: 6,
+        hit_vy: -1,
+        hit_vz: -3,
+        hit_x: 6.5,
+        hit_y: -0.75,
+        hit_z: -2.25,
+        mesh: "bell",
+        count: 1,
+      },
+      {
+        cam_vx: -3,
+        cam_vy: -1,
+        cam_vz: 5,
+        origin_x: -2.5,
+        origin_y: -0.5,
+        origin_z: 5.25,
+        hit_vx: -5,
+        hit_vy: -2,
+        hit_vz: 2,
+        hit_x: -4.5,
+        hit_y: -1.5,
+        hit_z: 2.25,
+        mesh: "gate",
+        count: 1,
+      },
+    ],
+  },
+  {
+    name: "flowHeatmapByStandpointWalk",
+    build: (d) =>
+      buildFlowHeatmap(WALK, { ...PARITY_RANGE, bins: 24, cellSize: 1, groupByOrigin: true }, d),
+    sortKeys: ["mesh"],
+    // Bins of 15 degrees around and 7.5 up, counted from -180 and -90. Looking along
+    // [2,2,-1] is -26.6 around and 41.8 up: (153.4 / 15, 131.8 / 7.5) = (10.2, 17.6).
+    // Along [-1,-2,-2] it is -116.6 and -41.8: (63.4 / 15, 48.2 / 7.5) = (4.2, 6.4).
+    golden: [
+      {
+        azimuth_bin: 10,
+        elevation_bin: 17,
+        origin_vx: 2,
+        origin_vy: 1,
+        origin_vz: -2,
+        origin_x: 2.5,
+        origin_y: 1.25,
+        origin_z: -1.5,
+        mesh: "bell",
+        count: 1,
+      },
+      {
+        azimuth_bin: 4,
+        elevation_bin: 6,
+        origin_vx: -3,
+        origin_vy: -1,
+        origin_vz: 5,
+        origin_x: -2.5,
+        origin_y: -0.5,
+        origin_z: 5.25,
+        mesh: "gate",
+        count: 1,
+      },
+    ],
+  },
+  {
+    name: "arPlacementTimeToPlaceTiny",
+    build: (d) => buildArPlacementTimeToPlace(WALK, PARITY_RANGE, d),
+    sortKeys: ["bucket"],
+    // The smallest number there is. Postgres raises an error when it divides that.
+    golden: [{ bucket: 0, placements: 1 }],
+  },
+  {
+    name: "loadBounceFunnelHuge",
+    build: (d) => buildLoadBounceFunnel(WALK, PARITY_RANGE, d),
+    sortKeys: ["band"],
+    // 1e19 ms does not fit a signed 64-bit integer. It is over the last edge, and w1 clicked.
+    golden: [{ band: 3, sessions: 1, bounced: 0 }],
   },
 
   // --- Query DSL v1 (ADR 0051 §3) ----------------------------------------

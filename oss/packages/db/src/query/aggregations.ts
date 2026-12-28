@@ -3135,8 +3135,10 @@ function funnelStepPredicate(bag: ParamBag, step: FunnelStepInput, i: number): s
  * visitors struggled to place, the AR analogue of a slow add-to-cart.
  *
  * `timeToPlaceMs` rides in the JSON `payload` (no promoted column, ADR 0048), so
- * it is read via the dialect's nullable JSON accessor and `coalesce`d to 0. It may
- * have a fraction, on which the engines' integer casts disagree, so not `jsonInt`.
+ * it is read via the dialect's nullable JSON accessor. It may have a fraction, on
+ * which the engines' integer casts disagree, so not `jsonInt`. An absent value and
+ * one below 1 ms go into the first bin without a division: Postgres raises an
+ * underflow error when it divides the smallest numbers a client can send.
  */
 export function buildArPlacementTimeToPlace(
   projectId: string,
@@ -3153,7 +3155,8 @@ export function buildArPlacementTimeToPlace(
   return {
     query: `
       SELECT
-        floor(coalesce(${timeToPlace}, 0) / ${bucket}) * ${bucket} AS bucket,
+        CASE WHEN ${timeToPlace} >= 1
+          THEN floor(${timeToPlace} / ${bucket}) * ${bucket} ELSE 0 END AS bucket,
         count(*) AS placements
       FROM events
       WHERE project_id = ${pid} AND event_type = 'ar_placement'${range}${scene}${session}

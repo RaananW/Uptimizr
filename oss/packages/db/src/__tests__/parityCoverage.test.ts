@@ -3,7 +3,7 @@
  *
  * The parity suites compare the engines only on what the shared fixtures and cases
  * reach. A builder without a case, a case over no events or a column that is always
- * NULL would go unnoticed there, because every engine agrees about nothing.
+ * NULL, 0 or empty would go unnoticed there, because every engine agrees about nothing.
  *
  * To fix a failure, add the event to `CHANNEL_EVENTS` in `parity/fixtures.ts` or a
  * case to `parity/cases.ts`, with a golden worked out by hand from the fixtures.
@@ -26,6 +26,9 @@ const FOLDED_COLUMNS: Partial<Record<MetricId, readonly string[]>> = {
   custom_event_vocabulary: ["props"],
   variant_leaderboard: ["p", "ci95"],
 };
+
+/** Whether a golden value shows that an engine read something. A count of nothing is 0. */
+const isValue = (value: unknown) => value != null && value !== 0 && value !== "";
 
 /** The cases that run a builder and find something, by the metric of that builder. */
 function casesWithRows(builder: AggregationBuilderName) {
@@ -70,7 +73,8 @@ describe("parity coverage", () => {
         // Left out of the comparison on purpose, each with its reason.
         for (const column of parityCase.ignoreColumns ?? []) covered.add(column);
         for (const row of parityCase.golden) {
-          for (const [column, value] of Object.entries(row)) if (value != null) covered.add(column);
+          for (const [column, value] of Object.entries(row))
+            if (isValue(value)) covered.add(column);
         }
       }
       for (const column of Object.keys(metric.row.shape)) {

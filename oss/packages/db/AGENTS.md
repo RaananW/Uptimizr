@@ -408,8 +408,9 @@ proves the engines produce equal analytics:
 
 - `PARITY_EVENTS` — one deterministic fixture event set exercising every aggregation (2D/3D
   heatmaps, the camera-direction gaze heatmap, the ASOF click↔gaze ray and flow joins, quantile
-  perf, the daily rollups, and the scene/session dimensions). It has three projects: other suites
-  count the events of `PARITY_PROJECT_ID`, so seed a new channel in `PARITY_CHANNELS_PROJECT_ID`.
+  perf, the daily rollups, and the scene/session dimensions). It has four projects: other suites
+  count the events of `PARITY_PROJECT_ID`, so seed a new channel in `PARITY_CHANNELS_PROJECT_ID`,
+  and anything with coordinates in `PARITY_WALK_PROJECT_ID`, where no axis is 0.
 - `PARITY_CASES` — each aggregation paired with its engine-independent **golden** output (authored
   as truth, hand-verified from the fixtures).
 - `diffParity(actual, golden, { sortKeys, ignoreColumns })` — compares under the tolerance rules
