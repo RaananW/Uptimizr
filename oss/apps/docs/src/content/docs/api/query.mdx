@@ -1,7 +1,7 @@
 ---
 title: Query endpoints
 description: The collector's read API — sessions, heatmaps, mesh and performance aggregates, and replay.
-lastUpdated: 2026-12-28
+lastUpdated: 2026-12-29
 ---
 
 All read endpoints take `x-api-key` and the [shared parameters](/docs/api/overview/). Reads are
@@ -346,6 +346,9 @@ tier, which recomputes them at any grain they declare:
 
 `device.isMobile` is never a group-by — a boolean would key rows as `true`/`false` on one engine and
 `1`/`0` on another. Filter by it, or group by `device.os`.
+
+A session that doesn't report `cameraMode` or a `device.*` value is counted under `null`, on every
+store. In a comparison, that row has an empty name.
 
 ### Comparing, explaining, drilling
 

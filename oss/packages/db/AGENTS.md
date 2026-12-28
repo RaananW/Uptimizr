@@ -410,11 +410,15 @@ proves the engines produce equal analytics:
 
 - `PARITY_EVENTS` — one deterministic fixture event set exercising every aggregation (2D/3D
   heatmaps, the camera-direction gaze heatmap, the ASOF click↔gaze ray and flow joins, quantile
-  perf, the daily rollups, and the scene/session dimensions).
+  perf, the daily rollups, and the scene/session dimensions). It has four projects: other suites
+  count the events of `PARITY_PROJECT_ID`, so seed a new channel in `PARITY_CHANNELS_PROJECT_ID`,
+  and anything with coordinates in `PARITY_WALK_PROJECT_ID`, where no axis is 0.
 - `PARITY_CASES` — each aggregation paired with its engine-independent **golden** output (authored
   as truth, hand-verified from the fixtures).
 - `diffParity(actual, golden, { sortKeys, ignoreColumns })` — compares under the tolerance rules
   below and returns a list of differences (empty = parity).
+- `diffRowSchema(parityCase, spec, rows)` — compares the rows with the metric's registry `row`
+  schema, on every engine.
 
 OSS ships the **DuckDB-vs-golden** suite (`src/__tests__/duckdbParity.test.ts`, CI-runnable, no
 service). The optional store packages reuse the same exported `PARITY_CASES`/golden in their own
@@ -432,8 +436,9 @@ parity suites; two engines that both match the golden are in parity by transitiv
    `last_seen`) render differently per engine and are listed in `ignoreColumns`; date-granular
    `day` strings (`YYYY-MM-DD`) render identically and are compared.
 
-When adding an aggregation or event type, extend `PARITY_EVENTS`/`PARITY_CASES` with golden so both
-engines stay covered. The `metricBuckets:*` cases cover the insight bucket series — one per aggregate
+When adding an aggregation or event type, extend `PARITY_EVENTS`/`PARITY_CASES` with golden so all
+engines stay covered. `src/__tests__/parityCoverage.test.ts` fails for an event type without a
+fixture, and for a builder or a result column without a value in any golden. The `metricBuckets:*` cases cover the insight bucket series — one per aggregate
 shape its measure catalog can render, which is what makes `baseline`/`movers` portable.
 
 ## More

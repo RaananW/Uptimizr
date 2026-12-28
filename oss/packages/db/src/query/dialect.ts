@@ -111,7 +111,8 @@ export interface Dialect {
    * Extract a nested string value from a JSON text column by key path, e.g.
    * `jsonText("payload", "scene", "cameraType")`. Used to filter on fields that
    * are not promoted to dedicated columns (they live only in the `payload` JSON).
-   * Path components are trusted compile-time constants, never user input.
+   * Returns NULL when the key is absent, never `''`. Path components are trusted
+   * compile-time constants, never user input.
    */
   jsonText(column: string, ...path: string[]): string;
   /**
@@ -119,7 +120,8 @@ export interface Dialect {
    * path, e.g. `jsonInt("payload", "count")`. Returns NULL when the key is absent
    * or not integer-coercible, so callers can `coalesce(..., default)`. Used for
    * numeric fields that are not promoted to dedicated columns (they live only in
-   * the `payload` JSON). Path components are trusted compile-time constants.
+   * the `payload` JSON). Only for fields the schema declares an integer: the engines
+   * disagree about a fraction, so read anything else with {@link jsonFloat}. Path components are trusted compile-time constants.
    */
   jsonInt(column: string, ...path: string[]): string;
   /**

@@ -135,7 +135,7 @@ describe("buildLoadBounceFunnel (load-time bands × bounce rate)", () => {
 
   it("renders on the ClickHouse dialect (dialect-agnostic)", () => {
     const spec = buildLoadBounceFunnel(PID, { ...RANGE, bands: [1_000, 3_000] }, clickhouseDialect);
-    expect(spec.query).toContain("JSONExtract(payload, 'loadMs', 'Nullable(Int64)')");
+    expect(spec.query).toContain("JSONExtract(payload, 'loadMs', 'Nullable(Float64)')");
     expect(spec.query).toContain("asset_load");
     expect(spec.query).not.toContain("json_extract_string");
   });

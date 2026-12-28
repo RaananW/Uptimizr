@@ -32,7 +32,6 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AnyEvent } from "@uptimizr/schema";
 import {
   AGGREGATION_BUILDER_NAMES,
   METRIC_BY_BUILDER,
@@ -43,18 +42,14 @@ import {
   type MetricId,
 } from "@uptimizr/metrics";
 import { coerceRows, numericColumns } from "../query/coerce.js";
-import {
-  foldCustomEventVocabulary,
-  type CustomEventVocabularySampleRow,
-} from "../query/customEventVocabulary.js";
-import { foldMetricRows } from "../query/variantLeaderboard.js";
 import * as aggregations from "../query/aggregations.js";
 import { duckdbDialect } from "../query/duckdbDialect.js";
 import type { Dialect } from "../query/dialect.js";
 import type { QuerySpec } from "../query/types.js";
 import { GENERIC_PARITY_CASE_NAMES, PARITY_CASES } from "../parity/cases.js";
 import { genericResultColumns } from "../query/dsl/index.js";
-import { PARITY_PROJECT_ID, PARITY_EVENTS, PARITY_RANGE, PARITY_T0 } from "../parity/fixtures.js";
+import { PARITY_PROJECT_ID, PARITY_EVENTS, PARITY_RANGE } from "../parity/fixtures.js";
+import { parityApiRows } from "../parity/rowSchema.js";
 import { createDuckdbClient, type DuckdbClient } from "../duckdb/client.js";
 import { migrateDuckdb } from "../duckdb/migrations.js";
 import { insertEvents } from "../duckdb/events.js";
@@ -184,6 +179,8 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   gazeHeatmap: "gaze_heatmap",
   gazeHeatmapStats: "gaze_heatmap_stats",
   cameraDirectionHeatmap: "camera_heatmap",
+  viewCoverageHistogram: "view_coverage_histogram",
+  viewCoverageHistogramFull: "view_coverage_histogram",
   cameraPositionHeatmap: "position_heatmap",
   sessionTrajectory: "session_trajectory",
   aggregateTrajectories: "aggregate_paths",
@@ -195,6 +192,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   topMeshesCapped: "top_meshes",
   meshDwell: "mesh_dwell",
   meshBlindSpots: "mesh_blind_spots",
+  meshBlindSpotsEngaged: "mesh_blind_spots",
   topMeshesBySource: "mesh_sources",
   topMeshesTrend: "mesh_trend",
   meshInteractionKinds: "mesh_interaction_kinds",
@@ -207,10 +205,15 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   fpsHistogram: "fps_histogram",
   frameTimePercentiles: "frame_time_percentiles",
   jankRate: "jank_rate",
+  perfChurn: "perf_churn",
+  perfChurnEmpty: "perf_churn",
   perfByDevice: "perf_by_device",
+  perfByDeviceDetails: "perf_by_device",
   perfByScene: "perf_by_scene",
   resourcePercentiles: "resource_percentiles",
+  resourcePercentilesEmpty: "resource_percentiles",
   stabilityCounts: "stability_counts",
+  stabilityCountsEmpty: "stability_counts",
   graphicsDiagnosticCounts: "graphics_diagnostics",
   errorHeatmap: "error_heatmap",
   boundaryHeatmap: "boundary_heatmap",
@@ -218,6 +221,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   boundaryContacts: "xr_boundary_contacts",
   renderingTechnology: "rendering_technology",
   deadClicks: "dead_clicks",
+  deadClicksMissed: "dead_clicks",
   rageClicks: "rage_clicks",
   hoverDwell: "hover_dwell",
   compileStalls: "compile_stalls",
@@ -225,6 +229,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   arPlacementAttempts: "ar_placement_attempts",
   arPlacementSurfaces: "ar_placement_surfaces",
   resourceSummary: "resource_summary",
+  resourceSummaryEmpty: "resource_summary",
   capabilityChanges: "capability_changes",
   cameraGestures: "camera_gestures",
   perfDaily: "perf_daily",
@@ -232,6 +237,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   distinctScenes: "list_scenes",
   timeseries: "timeseries",
   eventTypeCounts: "event_counts",
+  eventTypeCountsChannels: "event_counts",
   sceneCoverage: "scene_coverage",
   perfHeatmap: "perf_heatmap",
   cameraDistance: "camera_distance",
@@ -243,10 +249,25 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   xrLocomotion: "xr_locomotion",
   trackingQuality: "xr_tracking_quality",
   interactionsBySource: "interaction_sources",
+  interactionsBySourceChannels: "interaction_sources",
   funnel: "funnel",
+  sceneRetention: "scene_retention",
   loadBounceFunnel: "load_bounce_funnel",
   variantLeaderboard: "variant_leaderboard",
   variantLeaderboardRest: "variant_leaderboard",
+  listSessionsWalk: "list_sessions",
+  sessionTrajectoryWalk: "session_trajectory",
+  aggregateTrajectoriesWalk: "aggregate_paths",
+  cameraPositionHeatmapWalk: "position_heatmap",
+  sceneCoverageWalk: "scene_coverage",
+  backtrackRatioWalk: "backtrack_ratio",
+  perfHeatmapWalk: "perf_heatmap",
+  boundaryHeatmapWalk: "boundary_heatmap",
+  errorHeatmapWalk: "error_heatmap",
+  clickGazeRayWalk: "click_rays",
+  flowHeatmapByStandpointWalk: "flow_links",
+  arPlacementTimeToPlaceTiny: "ar_placement_time_to_place",
+  loadBounceFunnelHuge: "load_bounce_funnel",
   // The query DSL (ADR 0051 §3) compiles onto the metric's own builder, so a
   // DSL case exercises exactly that metric's row schema.
   "dsl:topMeshes": "top_meshes",
@@ -262,6 +283,7 @@ const PARITY_CASE_METRIC: Readonly<Record<string, MetricId | null>> = {
   "dsl:genericMeshesByScene": "top_meshes",
   "dsl:genericEventCountsByScene": "event_counts",
   "dsl:genericEventCountsByEngine": "event_counts",
+  "dsl:genericEventCountsByOs": "event_counts",
   "dsl:genericMeshSourcesByScene": "mesh_sources",
   "dsl:genericInteractionsByCameraMode": "interaction_sources",
   // The shared insight bucket series — an input, not a metric's output row.
@@ -288,219 +310,10 @@ const GENERIC_CASE_DIMENSIONS: Readonly<Record<string, readonly DimensionId[]>> 
   "dsl:genericMeshesByScene": ["scene"],
   "dsl:genericEventCountsByScene": ["event_type", "scene"],
   "dsl:genericEventCountsByEngine": ["device.engine"],
+  "dsl:genericEventCountsByOs": ["device.os"],
   "dsl:genericMeshSourcesByScene": ["scene", "source"],
   "dsl:genericInteractionsByCameraMode": ["cameraMode"],
 };
-
-/**
- * The three aggregations the parity harness does not cover yet. They are run
- * directly against the same in-memory DuckDB fixtures so the row-schema check
- * stays 69/69 rather than 66/69.
- */
-const EXTRA_METRIC_QUERIES: ReadonlyArray<{
-  metric: MetricId;
-  build: (dialect: Dialect) => QuerySpec;
-}> = [
-  {
-    metric: "view_coverage_histogram",
-    build: (d) =>
-      aggregations.buildViewCoverageHistogram(PARITY_PROJECT_ID, { ...PARITY_RANGE, bins: 8 }, d),
-  },
-  {
-    metric: "perf_churn",
-    build: (d) => aggregations.buildPerfChurn(PARITY_PROJECT_ID, PARITY_RANGE, d),
-  },
-  {
-    metric: "scene_retention",
-    build: (d) => aggregations.buildSceneRetention(PARITY_PROJECT_ID, PARITY_RANGE, d),
-  },
-];
-
-/**
- * Extra fixture events, local to this suite.
- *
- * The shared `PARITY_EVENTS` set deliberately leaves eighteen channels empty
- * (their parity goldens are `[]` — they prove the SQL renders identically on
- * both engines, not that it groups). An empty result would let those metrics'
- * row schemas pass vacuously here, so this suite seeds the missing channels on
- * top of the shared fixtures: XR interactions and locomotion, tracking and
- * capability transitions, input actions, hover and compile stalls, AR
- * placements, a rage-click burst, scene changes, custom variants and asset
- * loads.
- *
- * These events are **not** added to `PARITY_EVENTS`: the goldens in
- * `parity/cases.ts` are hand-verified against that exact event set and every
- * engine's parity suite compares against them.
- */
-const T = PARITY_T0 + 20_000;
-
-function extra(type: string, ts: number, extras: Record<string, unknown> = {}): AnyEvent {
-  return {
-    type,
-    projectId: PARITY_PROJECT_ID,
-    sessionId: "s1",
-    ts,
-    sdkVersion: "0.1.0",
-    sceneId: "lobby",
-    ...extras,
-  } as AnyEvent;
-}
-
-/** Session `s3` is an XR session; `s1` / `s2` gain the flat-screen channels. */
-const REGISTRY_EXTRA_EVENTS: readonly AnyEvent[] = [
-  // --- s3: an XR session (scene `lobby`) ---
-  extra("session_start", T, {
-    sessionId: "s3",
-    scene: { cameraType: "free", cameraName: "cam3", meshCount: 4 },
-    device: { engine: "webgpu" },
-    graphics: { api: "webgpu", backend: "vulkan", apiVersion: "1.0", shadingLanguage: "wgsl" },
-  }),
-  extra("asset_load", T + 500, { sessionId: "s3", name: "scene.glb", loadMs: 2400 }),
-  extra("camera_sample", T + 1_000, {
-    sessionId: "s3",
-    position: [1, 0, 1],
-    direction: [1, 0, 0],
-    hitPoint: [2, 0, 1],
-  }),
-  extra("mesh_interaction", T + 2_000, {
-    sessionId: "s3",
-    kind: "pick",
-    mesh: "lever",
-    point: [3, 0, 1],
-    source: "xr-controller",
-  }),
-  extra("mesh_interaction", T + 2_500, {
-    sessionId: "s3",
-    kind: "teleport",
-    mesh: "floor",
-    point: [4, 0, 1],
-    source: "xr-controller",
-  }),
-  extra("camera_gesture", T + 3_000, {
-    sessionId: "s3",
-    kind: "fly",
-    durationMs: 1_200,
-    source: "xr-controller",
-  }),
-  extra("camera_gesture", T + 3_500, {
-    sessionId: "s3",
-    kind: "navigate",
-    durationMs: 800,
-    source: "xr-controller",
-  }),
-  extra("capability_change", T + 4_000, {
-    sessionId: "s3",
-    kind: "tracking",
-    from: "tracked",
-    to: "degraded",
-    source: "hand",
-    durationMs: 400,
-  }),
-
-  // --- s1: flat-screen channels ---
-  extra("capability_change", T + 4_500, {
-    kind: "graphics-backend",
-    from: "webgpu",
-    to: "webgl2",
-  }),
-  extra("input_action", T + 5_000, { action: "rotate-left", source: "keyboard" }),
-  extra("hover_dwell", T + 5_500, { mesh: "box", dwellMs: 900 }),
-  extra("compile_stall", T + 6_000, { phase: "shader", durationMs: 120 }),
-  // Two ordered scene markers, so the retention funnel has one directed link.
-  extra("scene_change", T + 9_000, { sceneId: "hall" }),
-  extra("scene_change", T + 9_500, { sceneId: "arena" }),
-
-  // --- s2: AR placements, a rage burst, and configurator variants ---
-  extra("asset_load", T + 6_450, {
-    sessionId: "s2",
-    sceneId: "arena",
-    name: "arena.glb",
-    loadMs: 6_000,
-  }),
-  extra("ar_placement", T + 6_500, {
-    sessionId: "s2",
-    sceneId: "arena",
-    mesh: "chair",
-    timeToPlaceMs: 3_200,
-    attempts: 2,
-    surface: "floor",
-    scale: 1.1,
-  }),
-  extra("ar_placement", T + 7_000, {
-    sessionId: "s2",
-    sceneId: "arena",
-    mesh: "chair",
-    timeToPlaceMs: 1_500,
-    attempts: 1,
-    surface: "wall",
-    scale: 0.9,
-  }),
-  // Three clicks on one mesh inside a single 2 s window — a rage cluster.
-  extra("pointer_click", T + 8_000, {
-    sessionId: "s2",
-    sceneId: "arena",
-    screen: [0.5, 0.5],
-    hitPoint: [1, 1, 1],
-    hitMesh: "button",
-    uv: [0.5, 0.5],
-    button: 0,
-    source: "mouse",
-  }),
-  extra("pointer_click", T + 8_200, {
-    sessionId: "s2",
-    sceneId: "arena",
-    screen: [0.5, 0.5],
-    hitPoint: [1, 1, 1],
-    hitMesh: "button",
-    uv: [0.5, 0.5],
-    button: 0,
-    source: "mouse",
-  }),
-  extra("pointer_click", T + 8_400, {
-    sessionId: "s2",
-    sceneId: "arena",
-    screen: [0.5, 0.5],
-    hitPoint: [1, 1, 1],
-    hitMesh: "button",
-    uv: [0.5, 0.5],
-    button: 0,
-    source: "mouse",
-  }),
-  extra("custom", T + 10_000, { sessionId: "s2", sceneId: "arena", name: "red" }),
-  extra("custom", T + 10_500, { sessionId: "s2", sceneId: "arena", name: "blue" }),
-];
-
-/**
- * Metrics whose result is still empty even with the extra channels seeded, so
- * their row schema is asserted structurally rather than against real rows.
- * Pinned so a fixture change that silently empties a metric surfaces here
- * instead of passing vacuously.
- */
-
-/**
- * The rows the **API** serves for a metric, given the rows its builder produced.
- *
- * For all but one metric these are the same thing, and the registry `row` schema
- * describes the builder output directly. `custom_event_vocabulary` is the
- * exception (ADR 0051 §5): its SQL emits the per-name totals repeated across the
- * sampled raw payloads, and `foldCustomEventVocabulary` — a pure function, not a
- * query — turns those into the one-row-per-name result with discovered prop
- * types. The raw payload is an intermediate that never leaves the store layer,
- * so it is the *folded* rows the registry schema must describe, and the folded
- * rows this suite checks. `variant_leaderboard` is folded for the same reason:
- * the query counts and `foldMetricRows` adds the statistics (#365).
- */
-function apiRows(
-  metric: MetricId,
-  rows: readonly Record<string, unknown>[],
-): Record<string, unknown>[] {
-  if (metric !== "custom_event_vocabulary") return foldMetricRows(metric, [...rows]);
-  return foldCustomEventVocabulary(
-    rows as unknown as readonly CustomEventVocabularySampleRow[],
-  ) as unknown as Record<string, unknown>[];
-}
-
-const EMPTY_AGAINST_FIXTURES: readonly MetricId[] = [];
 
 /** Render every JSON number in a row as a string — the ClickHouse HTTP shape. */
 function stringifyNumbers(row: Record<string, unknown>): Record<string, unknown> {
@@ -521,7 +334,7 @@ describe("metric registry — row schemas against real DuckDB output", () => {
   beforeAll(async () => {
     db = await createDuckdbClient(":memory:");
     await migrateDuckdb(db);
-    await insertEvents(db, [...PARITY_EVENTS, ...REGISTRY_EXTRA_EVENTS]);
+    await insertEvents(db, PARITY_EVENTS);
 
     const queries: ReadonlyArray<{ metric: MetricId; build: (d: Dialect) => QuerySpec }> = [
       // Generic group-by rows are keyed by the dimensions that were asked for
@@ -535,7 +348,6 @@ describe("metric registry — row schemas against real DuckDB output", () => {
         metric: PARITY_CASE_METRIC[parityCase.name] as MetricId,
         build: parityCase.build.bind(parityCase),
       })),
-      ...EXTRA_METRIC_QUERIES,
     ];
 
     for (const parityCase of PARITY_CASES) {
@@ -548,7 +360,7 @@ describe("metric registry — row schemas against real DuckDB output", () => {
 
     for (const query of queries) {
       const raw = await runDuckdbQuery<Record<string, unknown>>(db, query.build(duckdbDialect));
-      const rows = apiRows(query.metric, raw);
+      const rows = parityApiRows(query.metric, raw);
       const existing = produced.get(query.metric) ?? [];
       produced.set(query.metric, [...existing, ...rows]);
     }
@@ -574,14 +386,18 @@ describe("metric registry — row schemas against real DuckDB output", () => {
     for (const [name, dimensions] of Object.entries(GENERIC_CASE_DIMENSIONS)) {
       const metric = getMetric(PARITY_CASE_METRIC[name] as MetricId)!;
       const measures = (metric.genericGroupBy?.measures ?? []).map((measure) => measure.column);
-      const keys = genericResultColumns(metric, dimensions).filter(
-        (column) => !measures.includes(column),
+      const keysOf = (ids: readonly DimensionId[]) =>
+        genericResultColumns(metric, ids).filter((column) => !measures.includes(column));
+      // A session attribute is null for a session that doesn't report it.
+      const nullable = keysOf(
+        dimensions.filter((id) => id === "cameraMode" || id.startsWith("device.")),
       );
       for (const row of genericRows.get(name) ?? []) {
         for (const column of measures) {
           expect(typeof row[column], `${name}.${column}`).toBe("number");
         }
-        for (const column of keys) {
+        for (const column of keysOf(dimensions)) {
+          if (row[column] === null && nullable.includes(column)) continue;
           expect(typeof row[column], `${name}.${column}`).toBe("string");
         }
       }
@@ -605,12 +421,12 @@ describe("metric registry — row schemas against real DuckDB output", () => {
     );
   });
 
-  it("produces rows for every aggregation except the pinned empty ones", () => {
+  it("produces rows for every aggregation", () => {
     const empty = [...produced.entries()]
       .filter(([, rows]) => rows.length === 0)
       .map(([id]) => id)
       .sort();
-    expect(empty).toEqual([...EMPTY_AGAINST_FIXTURES].sort());
+    expect(empty).toEqual([]);
   });
 
   for (const metric of allMetrics()) {

@@ -12,14 +12,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PARITY_CASES,
+  PARITY_CHANNELS_PROJECT_ID,
   PARITY_EVENTS,
   diffParity,
+  diffRowSchema,
   duckdbDialect,
   numericColumnsForSpec,
 } from "../index.js";
 import { createDuckdbClient, type DuckdbClient } from "../duckdb/client.js";
 import { migrateDuckdb } from "../duckdb/migrations.js";
-import { insertEvents } from "../duckdb/events.js";
+import { getSessionEvents, insertEvents } from "../duckdb/events.js";
 import { runDuckdbQuery } from "../duckdb/queries.js";
 
 describe("duckdb parity (vs golden)", () => {
@@ -35,7 +37,7 @@ describe("duckdb parity (vs golden)", () => {
     await db.close();
   });
 
-  it("covers all 69 aggregations, plus the query DSL and the insight bucket series", () => {
+  it("covers every aggregation, plus the query DSL and the insight bucket series", () => {
     expect(PARITY_CASES.map((c) => c.name)).toEqual([
       "listSessions",
       "pointerHeatmap",
@@ -47,6 +49,8 @@ describe("duckdb parity (vs golden)", () => {
       "gazeHeatmap",
       "gazeHeatmapStats",
       "cameraDirectionHeatmap",
+      "viewCoverageHistogram",
+      "viewCoverageHistogramFull",
       "cameraPositionHeatmap",
       "sessionTrajectory",
       "aggregateTrajectories",
@@ -58,6 +62,7 @@ describe("duckdb parity (vs golden)", () => {
       "topMeshesCapped",
       "meshDwell",
       "meshBlindSpots",
+      "meshBlindSpotsEngaged",
       "topMeshesBySource",
       "topMeshesTrend",
       "meshInteractionKinds",
@@ -70,10 +75,15 @@ describe("duckdb parity (vs golden)", () => {
       "fpsHistogram",
       "frameTimePercentiles",
       "jankRate",
+      "perfChurn",
+      "perfChurnEmpty",
       "perfByDevice",
+      "perfByDeviceDetails",
       "perfByScene",
       "resourcePercentiles",
+      "resourcePercentilesEmpty",
       "stabilityCounts",
+      "stabilityCountsEmpty",
       "graphicsDiagnosticCounts",
       "errorHeatmap",
       "boundaryHeatmap",
@@ -81,6 +91,7 @@ describe("duckdb parity (vs golden)", () => {
       "boundaryContacts",
       "renderingTechnology",
       "deadClicks",
+      "deadClicksMissed",
       "rageClicks",
       "hoverDwell",
       "compileStalls",
@@ -88,6 +99,7 @@ describe("duckdb parity (vs golden)", () => {
       "arPlacementAttempts",
       "arPlacementSurfaces",
       "resourceSummary",
+      "resourceSummaryEmpty",
       "capabilityChanges",
       "cameraGestures",
       "perfDaily",
@@ -95,6 +107,7 @@ describe("duckdb parity (vs golden)", () => {
       "distinctScenes",
       "timeseries",
       "eventTypeCounts",
+      "eventTypeCountsChannels",
       "sceneCoverage",
       "perfHeatmap",
       "cameraDistance",
@@ -106,10 +119,25 @@ describe("duckdb parity (vs golden)", () => {
       "xrLocomotion",
       "trackingQuality",
       "interactionsBySource",
+      "interactionsBySourceChannels",
       "funnel",
+      "sceneRetention",
       "loadBounceFunnel",
       "variantLeaderboard",
       "variantLeaderboardRest",
+      "listSessionsWalk",
+      "sessionTrajectoryWalk",
+      "aggregateTrajectoriesWalk",
+      "cameraPositionHeatmapWalk",
+      "sceneCoverageWalk",
+      "backtrackRatioWalk",
+      "perfHeatmapWalk",
+      "boundaryHeatmapWalk",
+      "errorHeatmapWalk",
+      "clickGazeRayWalk",
+      "flowHeatmapByStandpointWalk",
+      "arPlacementTimeToPlaceTiny",
+      "loadBounceFunnelHuge",
       // Compiled through the query DSL rather than called directly (ADR 0051 §3).
       "dsl:topMeshes",
       "dsl:meshSourcesFiltered",
@@ -121,6 +149,7 @@ describe("duckdb parity (vs golden)", () => {
       "dsl:genericMeshesByScene",
       "dsl:genericEventCountsByScene",
       "dsl:genericEventCountsByEngine",
+      "dsl:genericEventCountsByOs",
       "dsl:genericMeshSourcesByScene",
       "dsl:genericInteractionsByCameraMode",
       // The one query behind both insight primitives (ADR 0051 §4), one case per
@@ -143,6 +172,15 @@ describe("duckdb parity (vs golden)", () => {
     ]);
   });
 
+  it("reads every channel back as it was sent", async () => {
+    const events = PARITY_EVENTS.filter((e) => e.projectId === PARITY_CHANNELS_PROJECT_ID);
+    for (const session of new Set(events.map((e) => e.sessionId))) {
+      expect(await getSessionEvents(db, PARITY_CHANNELS_PROJECT_ID, session)).toEqual(
+        events.filter((e) => e.sessionId === session),
+      );
+    }
+  });
+
   for (const parityCase of PARITY_CASES) {
     it(`matches golden: ${parityCase.name}`, async () => {
       const spec = parityCase.build(duckdbDialect);
@@ -155,6 +193,7 @@ describe("duckdb parity (vs golden)", () => {
         // responsible for that, and this is where it is proven per engine.
         numericColumns: numericColumnsForSpec(spec),
       });
+      errors.push(...diffRowSchema(parityCase, spec, rows));
       expect(errors, errors.join("\n")).toEqual([]);
     });
   }
