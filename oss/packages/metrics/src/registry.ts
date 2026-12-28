@@ -23,7 +23,7 @@
  * `row` schema describes exactly what the collector emits. The engines that
  * string-encode 64-bit integers or decimals (ClickHouse over HTTP) are
  * normalised by `coerceRows` in every store's query runner, at the one point
- * rows leave the driver (ADR 0051 §2, `query/coerce.ts`) — the schema is the
+ * rows leave the driver (ADR 0051 §2, `coerce.ts`) — the schema is the
  * contract, the store edge is what upholds it.
  *
  * The invariant this file exists to enforce: **a new aggregation is not done

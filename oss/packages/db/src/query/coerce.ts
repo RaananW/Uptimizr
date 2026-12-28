@@ -16,12 +16,9 @@
  * schemas can be strict `z.number()` — describing what the API actually emits
  * rather than what it might emit.
  *
- * ## What is coerced
- *
- * Only columns the registry's `row` schema declares as numbers (through any
- * combination of `.nullable()`, `.optional()` and `.default()`). `null` and
- * `undefined` pass through untouched — a metric an engine or connector does not
- * report must stay absent, never become `0`.
+ * The repair itself is `coerceRows` in `@uptimizr/metrics`, which says what is
+ * coerced and is shared with the agent clients. This module adds what a store does
+ * with a value that can't be repaired.
  *
  * ## Junk policy (deliberate, and asymmetric)
  *
@@ -41,16 +38,20 @@
  *
  * Callers can pin either behaviour explicitly with `{ strict }`.
  *
- * ## Cost
- *
- * Zero-allocation when there is nothing to do. Rows are copied lazily: the input
- * array is returned as-is unless some cell actually changes, and only rows that
- * change are cloned. The engines that already return numbers therefore pay one
- * `typeof` per numeric cell and allocate nothing.
+ * Integers beyond the safe range are rounded, as every driver here rounds the ones
+ * it reads as numbers.
  */
 
-import type { z } from "zod";
-import { getMetric, type MetricDefinition, type MetricId } from "@uptimizr/metrics";
+import {
+  coerceRows as repairRows,
+  numericColumns,
+  numericColumnsOfMetric,
+  type MetricDefinition,
+  type MetricId,
+  type UnreadableNumber,
+} from "@uptimizr/metrics";
+
+export { numericColumns, numericColumnsOfMetric };
 
 /** Options for {@link coerceRows}. */
 export interface CoerceRowsOptions {
@@ -70,67 +71,6 @@ export interface CoerceRowsOptions {
 /** Columns already warned about, so the log line is emitted once per column. */
 const warned = new Set<string>();
 
-/** Memoised numeric-column lists, keyed by the row schema object itself. */
-const numericColumnCache = new WeakMap<z.ZodObject, readonly string[]>();
-
-/**
- * Whether a Zod schema ultimately describes a number, looking through the
- * wrappers the registry uses (`.nullable()`, `.optional()`, `.default()`).
- */
-function isNumericSchema(schema: unknown): boolean {
-  let node = schema as { def?: { type?: string; innerType?: unknown } } | undefined;
-  for (let depth = 0; node?.def != null && depth < 8; depth++) {
-    const { type, innerType } = node.def;
-    if (type === "number") return true;
-    if (innerType == null) return false;
-    node = innerType as { def?: { type?: string; innerType?: unknown } };
-  }
-  return false;
-}
-
-/**
- * The columns of a registry `row` schema whose values must be numbers. Memoised
- * per schema object — the registry is a module-level constant, so every metric's
- * list is computed at most once per process.
- */
-export function numericColumns(row: z.ZodObject): readonly string[] {
-  const cached = numericColumnCache.get(row);
-  if (cached) return cached;
-  const columns = Object.entries(row.shape)
-    .filter(([, schema]) => isNumericSchema(schema))
-    .map(([name]) => name);
-  numericColumnCache.set(row, columns);
-  return columns;
-}
-
-/** The numeric columns of a metric, by id or definition; `[]` when unknown. */
-export function numericColumnsOfMetric(
-  metric: MetricId | MetricDefinition | undefined,
-): readonly string[] {
-  const definition = resolveMetric(metric);
-  return definition ? numericColumns(definition.row) : [];
-}
-
-function resolveMetric(
-  metric: MetricId | MetricDefinition | undefined,
-): MetricDefinition | undefined {
-  if (metric == null) return undefined;
-  return typeof metric === "string" ? getMetric(metric) : metric;
-}
-
-/**
- * Parse a string that a driver used to encode a number. Returns `undefined` when
- * the string is not a finite number — JSON cannot carry `Infinity`/`NaN`, so a
- * string that parses to one is a driver artefact, not a value, and is treated as
- * junk rather than silently becoming a non-finite number.
- */
-function parseNumericString(value: string): number | undefined {
-  const trimmed = value.trim();
-  if (trimmed === "") return undefined;
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 /** True under Vitest or an explicit `NODE_ENV=test`; see the junk policy. */
 function inTestEnvironment(): boolean {
   const env = typeof process === "undefined" ? undefined : process.env;
@@ -138,20 +78,15 @@ function inTestEnvironment(): boolean {
   return env.VITEST === "true" || env.VITEST_WORKER_ID != null || env.NODE_ENV === "test";
 }
 
-function reportJunk(
-  metricId: string,
-  column: string,
-  value: unknown,
-  options: CoerceRowsOptions,
-): void {
+function reportJunk({ metric, column, value }: UnreadableNumber, options: CoerceRowsOptions): void {
   const rendered = typeof value === "string" ? JSON.stringify(value) : String(value);
   const message =
-    `coerceRows: ${metricId}.${column} is declared numeric but received ${rendered} ` +
+    `coerceRows: ${metric}.${column} is declared numeric but received ${rendered} ` +
     `(${typeof value}); leaving it untouched`;
   if (options.strict ?? inTestEnvironment()) {
     throw new TypeError(message.replace("; leaving it untouched", ""));
   }
-  const key = `${metricId}.${column}`;
+  const key = `${metric}.${column}`;
   if (warned.has(key)) return;
   warned.add(key);
   (options.onWarn ?? ((text: string) => console.warn(text)))(message);
@@ -175,42 +110,10 @@ export function coerceRows<T>(
   rows: readonly T[],
   options: CoerceRowsOptions = {},
 ): T[] {
-  const definition = resolveMetric(metric);
-  if (definition == null || rows.length === 0) return rows as T[];
-  const columns = numericColumns(definition.row);
-  if (columns.length === 0) return rows as T[];
-
-  let out: T[] | undefined;
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i] as Record<string, unknown>;
-    if (row == null || typeof row !== "object") {
-      out?.push(rows[i] as T);
-      continue;
-    }
-    let copy: Record<string, unknown> | undefined;
-    for (const column of columns) {
-      const value = row[column];
-      if (value == null || typeof value === "number") continue;
-      if (typeof value === "string") {
-        const parsed = parseNumericString(value);
-        if (parsed === undefined) {
-          reportJunk(definition.id, column, value, options);
-          continue;
-        }
-        copy ??= { ...row };
-        copy[column] = parsed;
-        continue;
-      }
-      reportJunk(definition.id, column, value, options);
-    }
-    if (copy != null) {
-      out ??= rows.slice(0, i) as T[];
-      out.push(copy as T);
-    } else {
-      out?.push(rows[i] as T);
-    }
-  }
-  return out ?? (rows as T[]);
+  return repairRows(metric, rows, {
+    roundLargeIntegers: true,
+    onUnreadable: (found) => reportJunk(found, options),
+  });
 }
 
 /**

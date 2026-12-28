@@ -73,6 +73,12 @@ export type {
   TestVariantsRequest,
 } from "./query.js";
 
+// --- Numbers that arrived as strings (ADR 0051 §2) ---
+// `coerceRows` for the rows of one metric, `coerceAnswer` for whatever shape a
+// collector answered in.
+export { coerceAnswer, coerceRows, numericColumns, numericColumnsOfMetric } from "./coerce.js";
+export type { CoerceRowsOptions, UnreadableNumber } from "./coerce.js";
+
 // --- Declarative panel specs (ADR 0051 §7 / sketch §G.3) -------------------
 // The registry half of validating a `panelSpecV1`: its query through
 // `validateQuery`, then the two questions only the registry can answer — does
@@ -129,6 +135,9 @@ export type {
 // same three shapes without any of them depending on the others. The summariser
 // that *builds* an envelope stays in `@uptimizr/db/summary` (#337).
 export {
+  comparisonResultSchema,
+  moversSummarySchema,
+  queryPlanSchema,
   resultEnvelopeSchema,
   resultFormatSchema,
   structuredEnvelopeSchema,

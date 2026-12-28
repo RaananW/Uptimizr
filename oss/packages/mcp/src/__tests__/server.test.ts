@@ -152,18 +152,79 @@ describe("tools/call", () => {
     expect((result.content as { text: string }[])[0]?.text).toBe('[{"mesh":"buy","count":12}]');
   });
 
-  it("reports a string-encoded number rather than silently repairing it", async () => {
-    // ClickHouse renders 64-bit integers as strings over HTTP, but since
-    // ADR 0051 §2 every store coerces at its own edge (`coerceRows`), so the
-    // collector's contract is that a numeric column *is* a number. The registry
-    // row schemas are strict `z.number()` accordingly, and they are what this
-    // server advertises as each tool's `outputSchema`. A collector that still
-    // string-encodes is therefore out of contract, and the SDK's output
-    // validation says so by name instead of the edge quietly papering over it.
-    respond = () => [{ mesh: "buy", count: "12" }];
-    const result = await client.callTool({ name: "top_meshes", arguments: {} });
-    expect(result.isError).toBe(true);
-    expect((result.content as { text: string }[])[0]?.text).toContain("rows[0].count");
+  // A collector whose store sends 64-bit integers as strings (#338). Each answer is
+  // read twice: as it should be, and with every number in it as a string.
+  const quoted = (value: unknown): unknown =>
+    JSON.parse(JSON.stringify(value), (_, v: unknown) => (typeof v === "number" ? String(v) : v));
+  const range = { since: 1, until: 2 };
+  const sampleSize = { sessions: null, events: 12 };
+  const rows = [{ mesh: "42", count: 12 }];
+  const meta = {
+    metric: "top_meshes",
+    range,
+    filters: {},
+    sampleSize,
+    rows: 1,
+    truncated: false,
+    limits: { maxRows: 1000, maxSummaryRows: 10 },
+  };
+  const summary = {
+    kind: "ranked",
+    metric: "top_meshes",
+    range,
+    filters: {},
+    sampleSize,
+    total: 12,
+    measure: { column: "count", unit: "count", additive: true },
+    top: [{ label: "42", value: 12, share: 1, drill: { mesh: "42" } }],
+    rest: { rows: 0, value: 0, share: 0 },
+    reading: "42 leads.",
+    caveats: [],
+  };
+  const side = { range, segment: {}, rows: 1, total: 12, sampleSize };
+  const comparison = {
+    meta: {
+      metric: "top_meshes",
+      basis: "range",
+      keys: ["mesh"],
+      measure: summary.measure,
+      current: side,
+      previous: side,
+      rows: 1,
+      truncated: false,
+      caveats: [],
+    },
+    rows: [
+      { key: { mesh: "42" }, label: "42", current: 12, previous: 10, delta: 2, deltaPct: 0.2 },
+    ],
+  };
+  const compare = { range };
+
+  it.each([
+    ["top_meshes", { format: "full" }, rows],
+    ["top_meshes", { format: "table" }, { meta, rows }],
+    ["top_meshes", { format: "table" }, rows],
+    ["top_meshes", { format: "summary" }, summary],
+    ["query", { v: 1, metric: "top_meshes", range, format: "full" }, rows],
+    ["query", { v: 1, metric: "top_meshes", range }, { meta, rows }],
+    ["query", { v: 1, metric: "top_meshes", range, format: "summary" }, summary],
+    ["query", { v: 1, metric: "top_meshes", range, compare }, comparison],
+    ["query", { v: 1, metric: "top_meshes", range, compare, format: "full" }, comparison.rows],
+  ])("repairs string-encoded numbers from an old collector: %s %o", async (name, args, answer) => {
+    respond = () => answer;
+    const expected = await client.callTool({ name, arguments: args });
+    expect(expected.isError, JSON.stringify(expected.content)).toBeFalsy();
+    respond = () => quoted(answer);
+    expect(await client.callTool({ name, arguments: args })).toEqual(expected);
+  });
+
+  it("still reports a value that is no number, by its column", async () => {
+    for (const count of ["many", "", "9007199254740993"]) {
+      respond = () => [{ mesh: "buy", count }];
+      const result = await client.callTool({ name: "top_meshes", arguments: {} });
+      expect(result.isError).toBe(true);
+      expect((result.content as { text: string }[])[0]?.text).toContain("rows[0].count");
+    }
   });
 
   it("fails when an older collector ignored testVariants (#365)", async () => {

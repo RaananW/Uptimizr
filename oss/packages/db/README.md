@@ -115,7 +115,8 @@ declaration from `@uptimizr/schema`, so it is pure data with no I/O.
 Every numeric column in a `row` schema is a strict `z.number()`, because that is what the collector
 actually emits. Engines disagree about the wire — ClickHouse renders 64-bit integers and decimals
 as JSON **strings** over HTTP, `pg` returns `int8`/`numeric` as strings without a type parser — so
-each store's query runner normalises them at the single point rows leave its driver:
+each store's query runner normalises them at the single point rows leave its driver. The parsing is
+`coerceRows` from `@uptimizr/metrics`; this package adds what to do with junk:
 
 ```ts
 import { coerceRows, numericColumns } from "@uptimizr/db";

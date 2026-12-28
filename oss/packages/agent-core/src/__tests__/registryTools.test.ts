@@ -136,8 +136,8 @@ describe("registryToTools", () => {
     });
     // Registry row schemas are strict `z.number()` (ADR 0051 §2): the collector
     // coerces at the store edge, so the advertised schema describes the API, not
-    // a dialect's wire format. A string-encoded count is a contract violation
-    // and must be rejected rather than silently repaired here.
+    // a dialect's wire format. An old collector's string is repaired before it
+    // gets here (`repairAnswer`), never by the schema.
     expect(schema.safeParse({ rows: [{ mesh: "buy", count: "12" }] }).success).toBe(false);
   });
 

@@ -1,5 +1,6 @@
 /**
- * Zod mirrors of the three result envelopes (ADR 0051 §2, design sketch §B.1).
+ * Zod mirrors of the three result envelopes (ADR 0051 §2, design sketch §B.1), and
+ * of the ones only the query DSL answers with: a comparison and a plan (§3).
  *
  * `format=full | table | summary` is the shared querystring of every
  * registry-served aggregate endpoint, and the same three shapes are what an
@@ -323,3 +324,104 @@ export function structuredEnvelopeSchema(row: z.ZodType, metric?: string): z.Zod
     rates: ratesSchema.optional(),
   });
 }
+
+// --- compare / explain (ADR 0051 §3, #304) --------------------------------
+
+const proportionSignificanceSchema = z.object({
+  test: z.literal("two-proportion-z"),
+  current: z.number(),
+  previous: z.number(),
+  diff: z.number(),
+  z: z.number(),
+  pValue: z.number(),
+  significant: z.boolean(),
+  currentInterval: shareIntervalSchema,
+  previousInterval: shareIntervalSchema,
+});
+
+const meanSignificanceSchema = z.object({
+  test: z.literal("welch-t"),
+  current: z.number(),
+  previous: z.number(),
+  diff: z.number(),
+  t: z.number(),
+  df: z.number(),
+  pValue: z.number(),
+  significant: z.boolean(),
+  currentSamples: z.number().int(),
+  previousSamples: z.number().int(),
+});
+
+const significanceSchema = z.discriminatedUnion("test", [
+  proportionSignificanceSchema,
+  meanSignificanceSchema,
+]);
+
+const comparisonSideSchema = z.object({
+  range: rangeSchema,
+  segment: filtersSchema,
+  rows: z.number().int(),
+  total: z.number().nullable(),
+  sampleSize: sampleSizeSchema,
+});
+
+/** One joined row of a comparison. */
+export const comparisonRowSchema = z.object({
+  key: z.record(z.string(), z.string()),
+  label: z.string(),
+  current: z.number().nullable(),
+  previous: z.number().nullable(),
+  delta: z.number().nullable(),
+  deltaPct: z.number().nullable(),
+  significance: significanceSchema.optional(),
+});
+
+/** `format=full | table` on a `compare` query: the envelope plus joined rows. */
+export const comparisonResultSchema = z.object({
+  meta: z.object({
+    metric: metricIdSchema,
+    basis: z.enum(["range", "segment"]),
+    keys: z.array(z.string()),
+    measure: measureSchema,
+    current: comparisonSideSchema,
+    previous: comparisonSideSchema,
+    rows: z.number().int(),
+    truncated: z.boolean(),
+    overall: meanSignificanceSchema.optional(),
+    caveats: z.array(z.string()),
+  }),
+  rows: z.array(comparisonRowSchema),
+});
+
+/** `format=summary` on a `compare` query: the biggest movers, with a reading. */
+export const moversSummarySchema = z.object({
+  kind: z.literal("movers"),
+  metric: metricIdSchema,
+  basis: z.enum(["range", "segment"]),
+  measure: measureSchema,
+  current: comparisonSideSchema,
+  previous: comparisonSideSchema,
+  top: z.array(comparisonRowSchema),
+  rest: z.object({ rows: z.number().int(), delta: z.number().nullable() }),
+  overall: meanSignificanceSchema.optional(),
+  reading: z.string(),
+  caveats: z.array(z.string()),
+});
+
+/**
+ * `explain: true`: the plan instead of the rows.
+ *
+ * `params` carries names and logical types only — never values. That is not a
+ * redaction step applied afterwards; the DSL binds every caller-supplied value,
+ * so there is nothing in `sql` to redact and nothing in `params` worth echoing.
+ */
+export const queryPlanSchema = z.object({
+  metric: metricIdSchema,
+  tier: z.enum(["delegated", "generic"]),
+  dialect: z.string(),
+  sql: z.string(),
+  params: z.array(z.object({ name: z.string(), type: z.string() })),
+  rowsScanned: z.number().nullable(),
+  sampleSize: sampleSizeSchema,
+  warnings: z.array(z.string()),
+});

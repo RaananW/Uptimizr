@@ -3003,7 +3003,8 @@ curl -H "x-api-key: $KEY" \
 > from every store. Each store coerces its driver's output at the single point
 > rows leave it, and every query route serialises through the metric registry's
 > row schema (ADR 0051 §2), so DuckDB, ClickHouse, Postgres and SQL Server return
-> the same types — no client-side coercion is needed.
+> the same types — no client-side coercion is needed. The MCP server and the agent tools
+> still parse string-encoded numbers, in case they are pointed at a collector that doesn't.
 >
 > A `null` is not a `0`: a single-row summary is still returned over a range that
 > matched no samples, with its aggregate columns `null`. Read that as "no data",

@@ -102,6 +102,26 @@ those may depend on the others. The summariser that _builds_ an envelope stays i
 - `structuredEnvelopeSchema(row)` — the same union merged into **one loose object**, every key
   optional. An MCP `outputSchema` must be an object schema: the SDK drops anything else, a
   top-level union included, and then advertises no schema at all.
+- `comparisonResultSchema`, `moversSummarySchema`, `queryPlanSchema` — what only the query DSL
+  answers with: `compare`, `compare` with `format=summary`, and `explain`.
+
+**Numbers that arrive as strings** (ADR 0051 §2)
+
+A collector sends numbers. Should one send some of them as strings, as a database driver can, the
+registry knows which are numbers:
+
+- `coerceRows(metric, rows)` — the rows of one metric. Every store in `@uptimizr/db` uses it too.
+- `coerceAnswer(metric, answer)` — whatever shape the collector answered in: rows, one record, a
+  `table` or `summary` envelope, a comparison, a plan. The agent tools use it.
+
+```ts
+coerceRows("top_meshes", [{ mesh: "42", count: "12" }]); // [{ mesh: "42", count: 12 }]
+```
+
+Only a column the registry declares a number is parsed, and only from a plain decimal. Names that
+look like numbers, `null`, unknown columns and integers beyond the safe range stay as they are.
+Neither function logs, throws or changes its input, and both return the input itself when there is
+nothing to repair.
 
 **Types**
 
