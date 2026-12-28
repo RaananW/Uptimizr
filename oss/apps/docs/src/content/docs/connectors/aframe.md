@@ -1,7 +1,7 @@
 ---
 title: A-Frame analytics
 description: Add heatmaps, object tracking and WebXR controller capture to an A-Frame scene with the @uptimizr/aframe connector.
-lastUpdated: 2026-11-06
+lastUpdated: 2026-12-28
 ---
 
 The A-Frame (WebXR) connector. A-Frame renders three.js under the hood, so this package is a thin
@@ -74,7 +74,9 @@ pose keeps flowing as `camera_sample`.
 
 In-scene hit resolution is on by default: the component builds a raycast probe over the live
 three.js scene graph, so ray samples carry `hitPoint`/`hitMesh` and select/squeeze attach to the
-object actually hit. Name your entities' meshes (`object3D.name`) to make `hitMesh` meaningful.
+object actually hit. Name your entities' meshes (`object3D.name`) to make `hitMesh` meaningful. If an
+object's own `raycast` method throws, the event is still sent without a hit; see
+[three.js → if a raycast throws](/docs/connectors/three/#if-a-raycast-throws).
 
 | Attribute    | Meaning                                           |
 | ------------ | ------------------------------------------------- |

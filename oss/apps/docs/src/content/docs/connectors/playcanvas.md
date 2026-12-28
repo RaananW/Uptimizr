@@ -1,7 +1,7 @@
 ---
 title: PlayCanvas analytics
 description: Add heatmaps, entity tracking, real-user FPS and session replay to a PlayCanvas app with the @uptimizr/playcanvas connector.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-28
 ---
 
 The PlayCanvas connector. `playcanvas` is a peer dependency — the connector reads your existing
@@ -81,6 +81,16 @@ for locked scenes. Read the cursor-independent gaze / floor-plan heatmaps instea
 | `createGazeRaycaster(app, cameraEntity, options?)` | `() => { point, name } \| undefined`. Options: `maxDistance`, `meshes`, `predicate`. |
 
 `playcanvasCollector` takes a `raycast` option to replace the pointer probe. `trackScene` does not.
+
+If that `raycast`, `gaze.probe` or `gaze.predicate` throws, the event it belongs to is still sent with its
+position, but without an entity or a hit point, and the exception does not reach your page.
+Such a click counts as a dead click, which also lowers the scene health score. A hover is left out when a
+failed raycast makes its length uncertain, or when a press or click during it could not be resolved. The first
+failure after each start is logged as a console warning, with the error, so check the console if clicks arrive
+without an entity.
+
+The exception does not reach `window.onerror`, so error monitoring and `runtime_error` events do not see it. To
+have it reported there, catch it in your own function and report it, for example with `reportError()`.
 
 `trackScene` also takes `cameraType` to override the detected navigation model on `session_start`:
 PlayCanvas camera entities carry no orbit-vs-free-fly distinction, so pass

@@ -20,6 +20,7 @@ import type {
   VisibilityMeshObservation,
 } from "@uptimizr/sdk-core";
 import {
+  createActorGuard,
   createClickGuard,
   createWheelGestureBracket,
   poseUnchanged,
@@ -891,6 +892,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
         // and hand it to the aggregator, which owns the idle-diff so a static
         // actor still costs nothing on the wire (#10).
         const lookupScene = scene as unknown as ActorLookupScene;
+        const actorGuard = createActorGuard();
         const refusedCamera = new Set<string>();
         for (const id of actorIds) {
           const actor = actorMap[id]!;
@@ -906,7 +908,7 @@ export function liteCollector(options: LiteCollectorOptions): Collector {
             );
           }
           const sampleNode = () => {
-            const node = resolveActorNode(lookupScene, actor);
+            const node = actorGuard.resolve(id, () => resolveActorNode(lookupScene, actor));
             if (!node) return;
             if (isCameraNode(node as MaybeCameraNode)) {
               if (!refusedCamera.has(id)) {

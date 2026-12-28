@@ -746,6 +746,47 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
     expect(events.filter((e) => e.type === "node_transform")).toHaveLength(2);
     handle.stop();
   });
+
+  it("starts and keeps every channel running when a resolver throws", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = new Error("not loaded yet");
+    let throws = true;
+    let frame: ((deltaMs: number) => void) | undefined;
+    const { ctx, events } = makeCtx();
+    const handle = liteCollector({
+      scene: emptyScene,
+      camera: makeCamera(),
+      canvas: canvasOpt(),
+      capture: { ...baseCapture, camera: true },
+      suppressIdleSamples: false,
+      frameHook: (_scene, cb) => {
+        frame = cb;
+        return () => {};
+      },
+      actors: {
+        lift: () => {
+          if (throws) throw failed;
+          return makeNode();
+        },
+      },
+      sampling: { camera: "frame", nodes: { lift: "frame" } },
+    }).start(ctx);
+    const ofType = (type: string) => events.filter((e) => e.type === type);
+
+    frame!(16);
+    expect(ofType("node_transform")).toEqual([]);
+    throws = false;
+    frame!(16);
+    expect(ofType("node_transform")).toMatchObject([{ nodeId: "lift", position: [1, 2, 3] }]);
+    throws = true;
+    frame!(16);
+    expect(ofType("camera_sample")).toHaveLength(4); // the start and three frames
+    expect(warn.mock.calls).toEqual([
+      [expect.stringMatching(/^\[uptimizr\] resolving actor "%s" failed/), "lift", failed],
+    ]);
+    handle.stop();
+    warn.mockRestore();
+  });
 });
 
 describe("liteCollector — mesh_visibility (#37)", () => {

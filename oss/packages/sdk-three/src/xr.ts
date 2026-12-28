@@ -1,5 +1,7 @@
 import type { Collector, CollectorContext, CollectorHandle } from "@uptimizr/sdk-core";
 import {
+  createPickGuard,
+  PICK_FAILED,
   toCanonicalDirection,
   toCanonicalPosition,
   xrHandedness,
@@ -149,6 +151,18 @@ export function xrCollector(options: XrCollectorOptions): Collector {
         return readControllerPose(xr.getController(index));
       };
 
+      // Without a probe, on a miss and when the probe throws, there is no hit to report.
+      const pickGuard = createPickGuard();
+      const pickHit = (pose: PoseRH): { hitPoint?: Vec3; hitMesh?: string } => {
+        const picked = pickGuard.run(() => {
+          const hit = raycast?.(pose.origin, pose.direction);
+          if (!hit) return {};
+          const hitPoint = toCanonicalPosition(hit.point, "right") as Vec3;
+          return { hitPoint, ...(hit.name ? { hitMesh: hit.name } : {}) };
+        });
+        return picked === PICK_FAILED ? {} : picked;
+      };
+
       // --- Continuous pose sampling → pointer_move (ray) -------------------------
       const sample = () => {
         const session = activeSession;
@@ -162,7 +176,7 @@ export function xrCollector(options: XrCollectorOptions): Collector {
           if (!pose) continue;
           const source = xrSource(input);
           const handed = xrHandedness(input);
-          const hit = raycast ? raycast(pose.origin, pose.direction) : undefined;
+          const hit = pickHit(pose);
           ctx.emit({
             type: "pointer_move",
             // Ray sources carry no 2D `screen` position (ADR 0011).
@@ -172,8 +186,7 @@ export function xrCollector(options: XrCollectorOptions): Collector {
               origin: toCanonicalPosition(pose.origin, "right"),
               direction: toCanonicalDirection(pose.direction, "right"),
             },
-            ...(hit ? { hitPoint: toCanonicalPosition(hit.point, "right") } : {}),
-            ...(hit && hit.name ? { hitMesh: hit.name } : {}),
+            ...hit,
           });
         }
       };
@@ -190,9 +203,7 @@ export function xrCollector(options: XrCollectorOptions): Collector {
           origin: toCanonicalPosition(pose.origin, "right"),
           direction: toCanonicalDirection(pose.direction, "right"),
         };
-        const hit = raycast ? raycast(pose.origin, pose.direction) : undefined;
-        const hitPoint = hit ? toCanonicalPosition(hit.point, "right") : undefined;
-        const hitMesh = hit && hit.name ? hit.name : undefined;
+        const { hitPoint, hitMesh } = pickHit(pose);
 
         // The trigger ("select") is the XR analogue of a click.
         if (kind === "select" && wantClicks) {

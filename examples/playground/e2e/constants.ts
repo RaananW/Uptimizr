@@ -44,7 +44,8 @@ export const RENDERER_API_KEY = "utk_e2e_renderer";
 /**
  * Another isolated project, for `delivery-retry.spec.ts`: it stores hundreds of
  * differently named clicks and custom events, which would push the few that other
- * specs seed off the dashboard's rankings.
+ * specs seed off the dashboard's rankings. `failing-pick.spec.ts` uses it too, so that
+ * its clicks without a mesh do not count as dead clicks in the main project.
  */
 export const DELIVERY_PROJECT_ID = "e2e-delivery";
 export const DELIVERY_API_KEY = "utk_e2e_delivery";

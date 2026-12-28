@@ -439,3 +439,54 @@ describe("babylonXrCollector — tracking quality (ADR 0048)", () => {
     handle.stop();
   });
 });
+
+// `raycast` is app code, so it can throw. The ray is still worth sending (#535).
+describe("babylonXrCollector when a custom raycast throws", () => {
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  const thrown = new Error("raycast failed");
+  const raycast: XrRayProbe = () => {
+    throw thrown;
+  };
+
+  it("sends every controller's pose without a hit, and warns once", () => {
+    const { experience } = makeExperience([makeController([1, 2, 3]), makeController([0, 1, 0])]);
+    const { ctx, emit } = makeCtx();
+    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx);
+
+    vi.advanceTimersByTime(300);
+
+    expect(emit).toHaveBeenCalledTimes(6); // 2 controllers x 3 samples
+    expect(emit.mock.calls[0]![0]).toMatchObject({
+      type: "pointer_move",
+      ray: { origin: [1, 2, 3], direction: [0, 0, 1] },
+    });
+    for (const [event] of emit.mock.calls) {
+      expect(event).not.toHaveProperty("hitPoint");
+      expect(event).not.toHaveProperty("hitMesh");
+    }
+    expect(warn.mock.calls).toEqual([
+      [expect.stringMatching(/^\[uptimizr\] a pick failed/), thrown],
+    ]);
+    handle.stop();
+  });
+
+  it("sends the click of a select without a hit, and a squeeze does not throw", () => {
+    const left = makeController([1, 2, 3]);
+    const { experience } = makeExperience([left]);
+    const { ctx, emit } = makeCtx();
+    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx);
+
+    left._trigger.onButtonStateChangedObservable.fire({ pressed: true });
+    left._squeeze.onButtonStateChangedObservable.fire({ pressed: true });
+
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0]![0]).toMatchObject({ type: "pointer_click", handedness: "left" });
+    expect(emit.mock.calls[0]![0]).not.toHaveProperty("hitMesh");
+    handle.stop();
+  });
+});
