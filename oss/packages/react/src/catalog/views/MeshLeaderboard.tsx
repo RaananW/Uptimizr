@@ -4,8 +4,9 @@ import type { MeshTrendWindow } from "../lib/meshTrend";
 
 export const MESH_LEADERBOARD_TITLE = "Part-popularity leaderboard";
 export const MESH_LEADERBOARD_SUBTITLE = "Ranked meshes, with trend and input split";
+export const MESH_LEADERBOARD_SESSION_SUBTITLE = "Ranked meshes, with input split";
 export const MESH_LEADERBOARD_HELP =
-  "The most-interacted meshes ranked by total active interactions (clicks / hovers / picks / drags — passive gaze is excluded), each with a trend sparkline (rising/falling over the range) and an input-source split (mouse / touch / XR / …). Expand a row to see which sources drove it. Unlike the plain Top-meshes list, gaze-only hits don't inflate the ranking.";
+  "The most-interacted meshes ranked by total active interactions (clicks / hovers / picks / drags — passive gaze is excluded), each with a trend sparkline (rising/falling over the range; left out for a single session) and an input-source split (mouse / touch / XR / …). Expand a row to see which sources drove it. Unlike the plain Top-meshes list, gaze-only hits don't inflate the ranking.";
 
 /** Stable per-source colours, shared with the input-modality panel (ADR 0011). */
 const SOURCE_COLORS: Record<string, string> = {
@@ -157,14 +158,15 @@ export function MeshLeaderboardView({
   incomplete = false,
 }: {
   sources: MeshSourceCount[];
-  trend: MeshTrendPoint[];
+  /** Leave it out to show no sparkline and no arrow, for example for a single session. */
+  trend?: MeshTrendPoint[];
   /** The period `trend` covers. Without it, cut buckets skew the rising/falling arrow. */
   trendWindow?: MeshTrendWindow;
   topN?: number;
   /** `sources` filled its row cap, so totals and ranks may miss some interactions. */
   incomplete?: boolean;
 }) {
-  const rows = buildLeaderboard(sources, trend, topN, trendWindow);
+  const rows = buildLeaderboard(sources, trend ?? [], topN, trendWindow);
   if (rows.length === 0) {
     return <p className="text-sm text-fg-muted">No mesh interactions in range.</p>;
   }
@@ -181,8 +183,12 @@ export function MeshLeaderboardView({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
                   {row.mesh}
                 </span>
-                <Sparkline buckets={row.buckets} />
-                <TrendBadge delta={row.delta} />
+                {trend && (
+                  <>
+                    <Sparkline buckets={row.buckets} />
+                    <TrendBadge delta={row.delta} />
+                  </>
+                )}
                 <span className="w-12 shrink-0 text-right tabular-nums text-fg-muted">
                   {formatNumber(row.total)}
                 </span>

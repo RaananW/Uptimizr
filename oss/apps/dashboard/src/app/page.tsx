@@ -57,9 +57,11 @@ const LIVE_REFETCH_THROTTLE_MS = 5_000;
 /**
  * How often an open session checks whether new events arrived for it (ms). The
  * session panels refetch only on a tick that follows new events, so an idle
- * session issues no queries at all.
+ * session issues no queries at all. The SDK sends a batch every 5 s by default, so
+ * a shorter interval would mostly cost requests: at 2 s, two viewers behind one
+ * address exceeded the collector's default rate limit.
  */
-const SESSION_REFRESH_MS = 2_000;
+const SESSION_REFRESH_MS = 5_000;
 /**
  * Per-session drill-down. The shell keeps only the session's identity and
  * metadata; every analytics panel scopes itself to the session through the
@@ -675,7 +677,7 @@ export default function Page() {
   }, [detailIsLive, detailStatus]);
 
   // While the open session is live, its panels would otherwise stay frozen at
-  // the values fetched when it opened. Every two seconds, if the firehose delivered
+  // the values fetched when it opened. Every few seconds, if the firehose delivered
   // events for this session since the last refresh, bump the session revision
   // so the panels refetch and visibly update. No new events, no queries: the
   // refresh follows the SDK's batches rather than polling every panel blindly.

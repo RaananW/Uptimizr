@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import type { CollectorApi, VariantLeaderboardRow } from "../../api";
+import type { CollectorApi, QueryParams, VariantLeaderboardRow } from "../../api";
 import {
   VariantLeaderboardView,
   formatDwell,
@@ -94,5 +94,61 @@ describe("VariantLeaderboardView (#150)", () => {
       { signal: expect.any(AbortSignal) },
     );
     await waitFor(() => expect(screen.getByText("75%")).toBeTruthy());
+  });
+
+  describe("with a success event chosen", () => {
+    const converted = (conversionRate: number) =>
+      rows().map((row) => ({ ...row, conversionRate, conversions: 1 }));
+
+    /** Render the view, choose `add_to_cart`, and wait for its rates. */
+    async function choose() {
+      const variantLeaderboard = vi.fn().mockResolvedValue(converted(0.75));
+      const api = { variantLeaderboard } as unknown as CollectorApi;
+      const view = (params: QueryParams, scope: string, initialRows = rows()) => (
+        <VariantLeaderboardView initialRows={initialRows} api={api} params={params} scope={scope} />
+      );
+      const base = rows();
+      const { rerender } = render(view({ until: 1 }, "lobby", base));
+      const select = screen.getByRole<HTMLSelectElement>("combobox");
+      fireEvent.change(select, { target: { value: "add_to_cart" } });
+      await waitFor(() => expect(screen.getAllByText("75%")).toHaveLength(3));
+      variantLeaderboard.mockClear();
+      return { base, rerender, view, select, variantLeaderboard };
+    }
+
+    it("keeps it, and the rates on screen, across a live refresh", async () => {
+      const { base, rerender, view, select, variantLeaderboard } = await choose();
+      let answer = (_: VariantLeaderboardRow[]) => {};
+      variantLeaderboard.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+
+      // The window moves first and the new rows follow, which must cost one request.
+      rerender(view({ until: 2 }, "lobby", base));
+      rerender(view({ until: 2 }, "lobby", rows()));
+      expect(variantLeaderboard).toHaveBeenCalledTimes(1);
+      expect(select.value).toBe("add_to_cart");
+      expect(screen.getAllByText("75%")).toHaveLength(3);
+
+      answer(converted(0.5));
+      await waitFor(() => expect(screen.getAllByText("50%")).toHaveLength(3));
+      expect(variantLeaderboard).toHaveBeenLastCalledWith(
+        { conversion: { type: "custom", name: "add_to_cart" } },
+        { until: 2 },
+        { signal: expect.any(AbortSignal) },
+      );
+    });
+
+    it("lets go of it when the filters change", async () => {
+      const { rerender, view, select } = await choose();
+      rerender(view({ until: 1, scene: "shop" }, "shop"));
+      expect(select.value).toBe("");
+      expect(screen.queryByText("75%")).toBeNull();
+    });
+
+    it("lets go of it when the event is no longer in range", async () => {
+      const { rerender, view, select } = await choose();
+      rerender(view({ until: 2 }, "lobby", rows().slice(0, 2)));
+      expect(select.value).toBe("");
+      expect(screen.queryByText("75%")).toBeNull();
+    });
   });
 });

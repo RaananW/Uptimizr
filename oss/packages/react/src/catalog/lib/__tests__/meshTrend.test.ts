@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CollectorApi, MeshTrendPoint, QueryParams } from "../../../api";
+import { buildLeaderboard } from "../../views/MeshLeaderboard";
 import { loadMeshTrend, TREND_PAGE_ROWS } from "../meshTrend";
 
 const HOUR = 3_600_000;
@@ -131,5 +132,44 @@ describe("loadMeshTrend", () => {
     });
     await loadMeshTrend(api, { since: 0, until: DAY }, controller.signal);
     expect(topMeshesTrend).toHaveBeenCalledTimes(1);
+  });
+
+  describe("in a scene with hundreds of active meshes", () => {
+    const MESHES = 300;
+
+    /** The arrow of every mesh, for one row per mesh every 12 hours over `days` before `until`. */
+    async function arrows(days: number, until: number, count: (ageDays: number) => number) {
+      const rows: MeshTrendPoint[] = [];
+      const since = until - days * DAY;
+      for (let t = Math.ceil(since / (DAY / 2)) * (DAY / 2); t < until; t += DAY / 2) {
+        for (let m = 0; m < MESHES; m++) {
+          rows.push({ mesh: `m${m}`, bucket: t, count: count((until - t) / DAY) });
+        }
+      }
+      const { api, topMeshesTrend } = collector(rows);
+      const { points, window } = await loadMeshTrend(api, { since, until });
+      const sources = Array.from({ length: MESHES }, (_, m) => ({
+        mesh: `m${m}`,
+        source: "mouse",
+        count: 1,
+      }));
+      return {
+        deltas: new Set(buildLeaderboard(sources, points, MESHES, window).map((row) => row.delta)),
+        requests: topMeshesTrend.mock.calls.length,
+      };
+    }
+
+    // Wherever the range starts within a week, and so within its buckets.
+    const ends = [0, 2.3, 4.6].map((offset) => 20_000 * DAY + offset * DAY);
+
+    it.each([8.5, 9, 11, 13, 16, 17, 20, 23])("compares a range of %d days", async (days) => {
+      for (const until of ends) {
+        const rising = await arrows(days, until, (age) => (age < days / 2 ? 5 : 1));
+        expect(Math.min(...rising.deltas), `until ${until / DAY}`).toBeGreaterThan(0);
+        expect(rising.requests).toBeLessThanOrEqual(15);
+        const steady = await arrows(days, until, () => 3);
+        expect([...steady.deltas], `until ${until / DAY}`).toEqual([0]);
+      }
+    });
   });
 });

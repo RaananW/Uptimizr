@@ -639,18 +639,18 @@ describe("CollectorApi request sharing and the representation cache", () => {
     }
   });
 
-  it("asks again soon for a scene that had no representation yet", async () => {
+  it("asks for a scene without a representation twice a minute, not on every refresh", async () => {
     vi.useFakeTimers();
     try {
       const fetchMock = mockFetch({ error: "not found" }, false, 404);
       vi.stubGlobal("fetch", fetchMock);
       const api = new CollectorApi("http://localhost:4318", "k");
 
-      expect(await api.sceneRepresentation("new-wing")).toBeNull();
-      expect(await api.sceneRepresentation("new-wing")).toBeNull();
-      expect(calls(fetchMock)).toHaveLength(1);
-      vi.advanceTimersByTime(6_000);
-      await api.sceneRepresentation("new-wing");
+      // A live dashboard refreshes every 5 s.
+      for (let second = 0; second < 60; second += 5) {
+        expect(await api.sceneRepresentation("new-wing")).toBeNull();
+        vi.advanceTimersByTime(5_000);
+      }
       expect(calls(fetchMock)).toHaveLength(2);
     } finally {
       vi.useRealTimers();

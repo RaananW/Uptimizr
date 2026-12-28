@@ -331,3 +331,54 @@ test("the last event of a burst is refetched, also when a session was opened fir
   await expect.poll(() => windows.length).toBeGreaterThan(0);
   expect(windows[0]).toBeGreaterThanOrEqual(missed);
 });
+
+test("two viewers of a live session stay under the default rate limit", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  // The page's timers follow this clock, so the result doesn't depend on the runner's speed.
+  await page.clock.install();
+  const sessionId = `e2e-visible-${randomUUID()}`;
+  await sendVisitors([sessionId], { start: true });
+
+  const requests: string[] = [];
+  const running = new Set<unknown>();
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.origin !== COLLECTOR_URL || url.pathname.includes("/live/")) return;
+    running.add(request);
+    requests.push(url.pathname);
+  });
+  page.on("requestfinished", (request) => running.delete(request));
+  page.on("requestfailed", (request) => running.delete(request));
+
+  await openOverview(page);
+  // One scene, so that the result doesn't depend on how many scenes other specs left behind.
+  await page.getByRole("combobox", { name: "Scene" }).selectOption("visible-panels-0");
+  await cell(page, "sessions").scrollIntoViewIfNeeded();
+  const row = cell(page, "sessions").getByText(sessionId.slice(0, 12), { exact: true }).first();
+  await row.click();
+  await expect(page.getByRole("button", { name: /all sessions/i })).toBeVisible();
+  // The part of the session view that asks for the most.
+  await cell(page, "perf-churn").scrollIntoViewIfNeeded();
+  await settled(page, requests);
+
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await settled(page, requests);
+  requests.length = 0;
+  const seconds = 20;
+  for (let i = 0; i < seconds; i++) {
+    await sendVisitors([sessionId]);
+    await page.waitForTimeout(100); // for the event to reach the page
+    await page.clock.runFor(1_000);
+    await expect.poll(() => running.size, { timeout: 20_000 }).toBe(0);
+  }
+
+  // Every refresh reads the session's events once. Live means more than one of them,
+  // but no more than one every 5 s.
+  const refreshes = requests.filter((path) => path.endsWith(`/${sessionId}/events`)).length;
+  expect(refreshes).toBeGreaterThanOrEqual(2);
+  expect(refreshes).toBeLessThanOrEqual(seconds / 5);
+  expect(requests.filter((path) => path.endsWith("/perf/churn")).length).toBeGreaterThanOrEqual(2);
+  const perMinute = requests.length * (60 / seconds);
+  expect(2 * perMinute, "requests a minute of two viewers").toBeLessThan(DEFAULT_RATE_LIMIT);
+});
