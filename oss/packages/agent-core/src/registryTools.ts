@@ -137,8 +137,8 @@ const FILTER_FIELDS: Readonly<Record<FilterId, z.ZodType>> = {
     .string()
     .optional()
     .describe(
-      "World-space drill-down box as `minX,minY,minZ,maxX,maxY,maxZ` (ADR 0040 §4). " +
-        "Omit for the whole scene.",
+      "World-space drill-down box as `minX,minY,minZ,maxX,maxY,maxZ` (ADR 0040 §4), or the id " +
+        "of a registered scene region, which also needs `scene`. Omit for the whole scene.",
     ),
   cameraMode,
   bins,

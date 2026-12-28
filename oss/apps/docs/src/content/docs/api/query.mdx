@@ -122,8 +122,13 @@ never entered. Height counts too, so a box one storey high leaves out the floor
 above. A visitor who leaves and comes back keeps both visits under one
 `session_id`, with a jump in `ts` between them. Break the line at that jump when
 you draw it, or it joins the exit to the re-entry straight through places the
-visitor may not have walked. `cellSize` keeps its default of 1 here, as on the
-position heatmap; pass a smaller one to look into a small box.
+visitor may not have walked. `DesireLinesView` in `@uptimizr/react` doesn't break
+it: it joins all of a session's points. A jump can also mean that the visitor
+stood still, because the SDK skips samples while the camera doesn't move.
+
+`cellSize` keeps its default of 1 on `/api/v1/paths`, as on the position heatmap,
+while a DSL query (`POST /api/v1/query`) derives it from the box or the scene's
+bounds. Pass it explicitly when you compare the two, or to look into a small box.
 
 The tables below are generated from the collector's
 [semantic metric registry](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0051-ai-first-analytics-layer.md),
