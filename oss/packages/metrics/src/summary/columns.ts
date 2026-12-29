@@ -72,6 +72,19 @@ export function weightColumn(metric: MetricDefinition): Column | undefined {
   return firstColumnWithUnit(metric, "count") ?? measureColumn(metric);
 }
 
+/**
+ * The name of a row that is keyed by several columns: their values, joined. A value
+ * that isn't there reads as `missing`. Comparisons and regrouped summaries share this,
+ * so that a group is called the same in both.
+ */
+export function groupLabel(
+  row: Readonly<Record<string, unknown>>,
+  columns: readonly string[],
+  missing = "",
+): string {
+  return columns.map((column) => String(row[column] ?? "") || missing).join(" · ");
+}
+
 /** A row's value for a column, when it is a finite number; `null` otherwise. */
 export function numberAt(row: Readonly<Record<string, unknown>>, column: string): number | null {
   const value = row[column];

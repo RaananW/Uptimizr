@@ -52,6 +52,7 @@ export type {
 export {
   axisColumn,
   columnsOf,
+  groupLabel,
   labelColumn,
   measureColumn,
   numberAt,

@@ -350,6 +350,17 @@ tier, which recomputes them at any grain they declare:
 A session that doesn't report `cameraMode` or a `device.*` value is counted under `null`, on every
 store. In a comparison, that row has an empty name.
 
+`format=summary` names each row after the `dimensions` you sent. Two or more are joined in that order,
+as in `door · macOS`, and a missing value among them reads `(unattributed)`, as in
+`door · (unattributed)`. With one dimension, the `label` of a missing value is `""`, and `reading` calls
+it `(unattributed)`. The `reading` also says what the rows are:
+
+```text
+Most-interacted meshes (grouped by device.os): macOS leads on count with 6 (60% of 10), followed by (unattributed) with 3 (30%). Sample: 10 events.
+```
+
+Without `dimensions`, a summary names its rows as the metric's own endpoint does.
+
 ### Comparing, explaining, drilling
 
 ```bash

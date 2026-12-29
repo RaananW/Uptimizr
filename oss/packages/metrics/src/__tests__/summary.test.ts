@@ -18,7 +18,14 @@
 
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
-import { allMetrics, getMetric, type MetricDefinition } from "../index.js";
+import {
+  allMetrics,
+  dimensionColumn,
+  genericDimensions,
+  getMetric,
+  type DimensionId,
+  type MetricDefinition,
+} from "../index.js";
 import {
   clusterCells,
   summarizeRows,
@@ -280,6 +287,116 @@ describe("summarizeRows — ranked grains", () => {
       { mesh: "door", source: "mouse", count: 4 },
     ]) as RankedSummary;
     expect(summary.top[0]?.drill).toEqual({ source: "mouse" });
+  });
+});
+
+describe("summarizeRows — regrouped results", () => {
+  const byOs: ResultRow[] = [
+    { os: "macOS", count: 6 },
+    { os: null, count: 3 },
+    { os: "iOS", count: 1 },
+  ];
+
+  /** The summary of rows that a query grouped by `dimensions`. */
+  function regrouped(id: string, dimensions: string[], rows: ResultRow[], maxRows?: number) {
+    return summarizeRows(id, rows, {
+      query: { v: 1, metric: id, dimensions },
+      maxRows,
+    }) as RankedSummary;
+  }
+
+  /** Every group of one or two dimensions the metric can be regrouped by. */
+  function groupings(definition: MetricDefinition): DimensionId[][] {
+    const all = genericDimensions(definition);
+    return all.flatMap((a, index) => [[a], ...all.slice(index + 1).map((b) => [a, b])]);
+  }
+
+  it("names each group from the dimension that was asked for", () => {
+    const summary = regrouped("top_meshes", ["device.os"], byOs);
+    expect(summary.top.map((row) => row.label)).toEqual(["macOS", "", "iOS"]);
+    expect(summary.reading).toBe(
+      "Most-interacted meshes (grouped by device.os): macOS leads on count with 6 (60% of 10), " +
+        "followed by (unattributed) with 3 (30%). Sample: 10 events.",
+    );
+  });
+
+  it("joins two dimensions in the order asked for, and shows which one is missing", () => {
+    const rows: ResultRow[] = [
+      { mesh: "door", os: "macOS", count: 5 },
+      { mesh: "door", os: null, count: 4 },
+      { mesh: "", os: "macOS", count: 3 },
+      { mesh: "", os: null, count: 2 },
+    ];
+    const summary = regrouped("top_meshes", ["mesh", "device.os"], rows, 1);
+    expect(summary.reading).toContain("(grouped by mesh, device.os): door · macOS leads");
+    expect(summary.reading).toContain("The remaining 3 groups hold");
+    const labels = (dimensions: string[]) =>
+      regrouped("top_meshes", dimensions, rows).top.map((row) => row.label);
+    expect(labels(["mesh", "device.os"])).toEqual([
+      "door · macOS",
+      "door · (unattributed)",
+      "(unattributed) · macOS",
+      "(unattributed) · (unattributed)",
+    ]);
+    expect(labels(["device.os", "mesh"])[0]).toBe("macOS · door");
+  });
+
+  it("orders tied groups by their name, not by the order they arrived in", () => {
+    const tied = ["c", "a", "b"].map((os) => ({ os, count: 1 }));
+    expect(regrouped("top_meshes", ["device.os"], tied).top.map((row) => row.label)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+  });
+
+  it("changes nothing when the metric's own label column names the rows", () => {
+    const rows: ResultRow[] = [
+      { mesh: "door", source: "mouse", count: 2 },
+      { mesh: "door", source: "touch", count: 1 },
+    ];
+    // No `dimensions`: the default grouping, which names a pair by its mesh alone.
+    const own = summarizeRows("mesh_sources", rows, { query: { v: 1 } }) as RankedSummary;
+    expect(own.top.map((row) => row.label)).toEqual(["door", "door"]);
+    expect(own.reading).toMatch(/^Mesh interactions by input source: door leads/);
+    const asked = regrouped("top_meshes", ["mesh"], rows);
+    expect(asked.reading).toMatch(/^Most-interacted meshes: door leads/);
+  });
+
+  it("gives every group of every regroupable metric a name of its own", () => {
+    const metrics = allMetrics().filter((definition) => definition.genericGroupBy != null);
+    expect(metrics).toHaveLength(7);
+    for (const definition of metrics) {
+      const measure = definition.genericGroupBy!.measures[0]!.column;
+      for (const dimensions of groupings(definition)) {
+        const columns = dimensions.map((dimension) => dimensionColumn(definition, dimension));
+        // Every combination of two values and a missing one, per dimension.
+        let rows: Record<string, unknown>[] = [{}];
+        for (const column of columns) {
+          rows = rows.flatMap((row) =>
+            ["x", "y", null].map((value) => ({ ...row, [column]: value && `${column}-${value}` })),
+          );
+        }
+        rows = rows.map((row, index) => ({ ...row, [measure]: index + 1 }));
+
+        const where = `${definition.id} by ${dimensions.join(", ")}`;
+        const { top } = regrouped(definition.id, dimensions, rows, rows.length);
+        const labels = top.map((row) => row.label);
+        expect(new Set(labels).size, where).toBe(rows.length);
+        for (const row of rows) {
+          const { label } = top.find((entry) => entry.value === row[measure])!;
+          for (const column of columns) {
+            const value = row[column] as string | null;
+            if (value != null) expect(label, where).toContain(value);
+          }
+        }
+        // Only a group that has no value at all may go unnamed.
+        expect(
+          labels.filter((label) => label === ""),
+          where,
+        ).toHaveLength(columns.length === 1 ? 1 : 0);
+      }
+    }
   });
 });
 

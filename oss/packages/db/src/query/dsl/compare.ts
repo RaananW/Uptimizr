@@ -53,6 +53,7 @@ import {
   columnsOf,
   formatNumber,
   formatShare,
+  groupLabel,
   isAdditiveUnit,
   labelColumn,
   measureColumn,
@@ -332,7 +333,7 @@ export function compareRows(
         : null;
     rows.push({
       key,
-      label: keys.map((name) => String(key[name] ?? "")).join(" · "),
+      label: groupLabel(key, keys),
       current: currentValue,
       previous: previousValue,
       delta,

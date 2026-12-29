@@ -14,7 +14,7 @@
  * in `format.ts`, which render a missing or non-finite value as `n/a`.
  */
 
-import type { MetricDefinition } from "../registry.js";
+import type { DimensionId, MetricDefinition } from "../registry.js";
 import { measureColumn } from "./columns.js";
 import {
   formatLabel,
@@ -51,15 +51,24 @@ function nothingMatched(metric: MetricDefinition): string {
   return `${metric.title}: no rows matched the selected range and filters.`;
 }
 
-function rankedReading(metric: MetricDefinition, summary: RankedSummary, cut: boolean): string {
+function rankedReading(
+  metric: MetricDefinition,
+  summary: RankedSummary,
+  { cut, regroupedBy }: ReadingContext,
+): string {
   if (summary.top.length === 0) return nothingMatched(metric);
+  // The title and the grain describe the metric's own rows, not the ones of a regrouped result.
+  const title =
+    regroupedBy == null ? metric.title : `${metric.title} (grouped by ${regroupedBy.join(", ")})`;
+  const rowNoun = (count: number): string =>
+    regroupedBy == null ? grainNoun(metric.grain, count) : count === 1 ? "group" : "groups";
   const measure = measureColumn(metric);
   const unit = measure?.[1].unit;
   const [first, second] = summary.top;
   if (measure == null || first == null) {
     const rows = summary.top.length + summary.rest.rows;
     return (
-      `${metric.title}: ${formatNumber(rows)} ${grainNoun(metric.grain, rows)} returned in store ` +
+      `${title}: ${formatNumber(rows)} ${rowNoun(rows)} returned in store ` +
       `order; the metric declares no measure column, so they cannot be ranked.` +
       sampleSentence(summary.sampleSize, cut)
     );
@@ -72,7 +81,7 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary, cut: bo
       : measure[1].rank === "asc"
         ? `is lowest on ${measureName}`
         : `leads on ${measureName}`;
-  let text = `${metric.title}: ${formatLabel(first.label)} ${standing} with ${formatQuantity(first.value, unit)}`;
+  let text = `${title}: ${formatLabel(first.label)} ${standing} with ${formatQuantity(first.value, unit)}`;
   if (first.share != null) {
     text +=
       ` (${formatShare(first.share)} of ${formatQuantity(summary.total, unit)}` +
@@ -91,7 +100,7 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary, cut: bo
         : formatQuantity(summary.rest.value, unit);
     text +=
       ` The remaining ${formatNumber(summary.rest.rows)} ${cut ? "returned " : ""}` +
-      `${grainNoun(metric.grain, summary.rest.rows)} hold ${held}.`;
+      `${rowNoun(summary.rest.rows)} hold ${held}.`;
   }
   if (summary.measure != null && !summary.measure.additive) {
     const unitPhrase =
@@ -100,7 +109,7 @@ function rankedReading(metric: MetricDefinition, summary: RankedSummary, cut: bo
         : `measured in ${summary.measure.unit}`;
     text +=
       ` Shares are not reported: ${measureName} is ${unitPhrase} and cannot be summed across ` +
-      `${grainNoun(metric.grain, 2)}.`;
+      `${rowNoun(2)}.`;
   }
   return text + sampleSentence(summary.sampleSize, cut);
 }
@@ -231,15 +240,27 @@ function recordReading(metric: MetricDefinition, summary: RecordSummary, cut: bo
  */
 export type UnreadSummary<T = ResultSummary> = T extends unknown ? Omit<T, "reading"> : never;
 
-/**
- * The templated `reading` for a summary that has everything but its sentence.
- * `cut` says that rows were, or may have been, left out: totals and shares are
- * then of the returned rows, and the sentence has to say so.
- */
-export function readingFor(metric: MetricDefinition, summary: UnreadSummary, cut: boolean): string {
+/** What the sentence has to know about the request, besides its summary. */
+export interface ReadingContext {
+  /**
+   * Whether rows were, or may have been, left out: totals and shares are then of the
+   * returned rows, and the sentence has to say so.
+   */
+  cut: boolean;
+  /** The dimensions the rows are named by, where they aren't the metric's own rows. */
+  regroupedBy?: readonly DimensionId[] | undefined;
+}
+
+/** The templated `reading` for a summary that has everything but its sentence. */
+export function readingFor(
+  metric: MetricDefinition,
+  summary: UnreadSummary,
+  ctx: ReadingContext,
+): string {
+  const { cut } = ctx;
   switch (summary.kind) {
     case "ranked":
-      return rankedReading(metric, { ...summary, reading: "" }, cut);
+      return rankedReading(metric, { ...summary, reading: "" }, ctx);
     case "series":
       return seriesReading(metric, { ...summary, reading: "" }, cut);
     case "clusters":
