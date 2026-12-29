@@ -88,7 +88,9 @@ before the template literal, matching the surrounding entries.
   that can be large a `slowIndex` name: it is then built in its own transaction. Mark a new column of
   `events` or `node_samples` with `newColumn`: it is then added in its own transaction, which gives the
   table free while it waits for a long query. Make it nullable without a default, so that no row is
-  rewritten (ADR 0065). All of this goes for SQL Server too.
+  rewritten (ADR 0065). All of this goes for SQL Server too. On Postgres, start each index and column
+  statement with `CREATE INDEX IF NOT EXISTS` or `ALTER TABLE … ADD COLUMN IF NOT EXISTS`: the runner
+  recognises these and skips what exists, because Postgres locks the table before it looks.
 - **SQL Server:** `IF OBJECT_ID` (tables), `IF NOT EXISTS` over `sys.indexes`, `IF COL_LENGTH`
   (columns), `CREATE OR ALTER` (views and functions). Vectors are JSON arrays in `nvarchar`, not an
   array type. The run is one transaction behind an application lock, apart from `slowIndex` and

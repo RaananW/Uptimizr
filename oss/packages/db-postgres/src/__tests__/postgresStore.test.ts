@@ -355,6 +355,78 @@ describe.skipIf(!available)("postgres store", () => {
     expect(await getSessionEvents(pg, PID, "s1")).toHaveLength(4);
   }, 30_000);
 
+  const indexes = async () =>
+    (
+      await pg.query<{ name: string }>(
+        "SELECT indexname AS name FROM pg_indexes WHERE schemaname = $1",
+        [SETTINGS.schema],
+      )
+    ).map((row) => row.name);
+
+  it("starts during a backup without keeping anyone waiting, when the schema is up to date", async () => {
+    await pg.transaction(async (tx) => {
+      // What `pg_dump` holds until it is done.
+      const tables = await tx.query<{ name: string }>(
+        "SELECT tablename AS name FROM pg_tables WHERE schemaname = $1",
+        [SETTINGS.schema],
+      );
+      expect(tables.length).toBeGreaterThan(5);
+      await tx.command(`LOCK TABLE ${tables.map((t) => t.name).join(", ")} IN ACCESS SHARE MODE`);
+      const log: string[] = [];
+      const started = Date.now();
+      await Promise.all([
+        migratePostgres(pg, SETTINGS, { onProgress: (line) => void log.push(line) }),
+        storeAsBefore(pg),
+      ]);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(log).toEqual([]);
+    });
+  });
+
+  it("lets collectors store events while two starts wait for a view", async () => {
+    // An index that is missing locks `events` before the transaction gets to the view.
+    await pg.command("DROP INDEX events_project_session_ts_idx");
+    const other = createPostgresClient(SETTINGS);
+    const logs: string[][] = [[], []];
+    let starting: Promise<unknown> | undefined;
+    try {
+      await pg.transaction(async (tx) => {
+        await tx.query("SELECT * FROM events_daily");
+        starting = Promise.all(
+          [pg, other].map((client, i) =>
+            migratePostgres(client, SETTINGS, { onProgress: (line) => void logs[i]!.push(line) }),
+          ),
+        );
+        await vi.waitFor(
+          () => expect(logs.flat().join()).toContain("Waiting for a table or view"),
+          { timeout: 5000 },
+        );
+        for (let i = 0; i < 4; i += 1) {
+          const started = Date.now();
+          await storeAsBefore(pg);
+          expect(Date.now() - started).toBeLessThan(3000);
+          await setTimeout(700);
+        }
+        // Nothing of an attempt that was given up is left behind.
+        expect(await indexes()).not.toContain("events_project_session_ts_idx");
+      });
+      await starting;
+    } finally {
+      await other.close();
+    }
+    expect(await indexes()).toContain("events_project_session_ts_idx");
+  }, 40_000);
+
+  it("stops with a clear error when a view stays in use", async () => {
+    await pg.transaction(async (tx) => {
+      await tx.query("SELECT * FROM events_daily");
+      await expect(migratePostgres(pg, SETTINGS, { lockTimeoutMs: 300 })).rejects.toThrow(
+        /Could not migrate the database, because a table or view stayed in use/,
+      );
+    });
+    await migratePostgres(pg, SETTINGS);
+  });
+
   it("stops with a clear error when a table stays in use", async () => {
     await pg.command("ALTER TABLE events DROP COLUMN event_order");
     await pg.transaction(async (tx) => {

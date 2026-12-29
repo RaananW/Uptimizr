@@ -27,7 +27,7 @@ export interface MigratePostgresOptions {
    */
   onProgress?: (message: string) => void;
   /**
-   * How long to keep trying to add a column to a table that is in use before the migration
+   * How long to keep trying to change a table or view that is in use before the migration
    * fails, in milliseconds. Default: two minutes.
    */
   lockTimeoutMs?: number;
@@ -481,6 +481,7 @@ async function migrationTransaction(
     // A limit set on the role or the database would cancel a long index build, or the wait
     // for another instance's, on every start.
     await tx.command("SET LOCAL statement_timeout = 0");
+    await tx.command("SET LOCAL lock_timeout = 0");
     const [row] = await tx.query<{ locked: boolean }>(
       `SELECT pg_try_advisory_xact_lock(${MIGRATION_LOCK_KEY}) AS locked`,
     );
@@ -492,58 +493,83 @@ async function migrationTransaction(
   });
 }
 
-/** How long one attempt to add a column waits for the table, and the pause after it. */
-const COLUMN_LOCK_WAIT_MS = 2_000;
-const COLUMN_RETRY_PAUSE_MS = 3_000;
+/** How long one attempt waits for a table or view that is in use, and the pause after it. */
+const LOCK_WAIT_MS = 2_000;
+const LOCK_RETRY_PAUSE_MS = 3_000;
 
 /** SQLSTATE of a statement that waited longer than `lock_timeout`. */
 const LOCK_NOT_AVAILABLE = "55P03";
 
 /**
- * Add a column to a table that running collectors use. That takes a moment, but needs the
- * table to itself, and every query that comes after a waiting `ALTER TABLE` waits behind it.
- * So a long query or a backup would stop ingest. Each attempt therefore gives up after
- * {@link COLUMN_LOCK_WAIT_MS} and lets the others through.
+ * Run `fn` like {@link migrationTransaction}, for statements that need a table or view to
+ * themselves. While one waits for a long query or a `pg_dump`, everything that comes after it
+ * waits behind it, and so does whoever needs a table the transaction has already locked. That
+ * would stop ingest. So a statement waits for {@link LOCK_WAIT_MS} at most. Then the
+ * transaction is rolled back, which lets the others through, and starts again.
  */
-async function addColumn(
+async function retriedTransaction(
   client: PostgresClient,
-  schema: string,
-  { table, column }: NonNullable<PostgresMigration["newColumn"]>,
-  sql: string,
   { onProgress, lockTimeoutMs = 120_000 }: MigratePostgresOptions,
+  { waiting, failed }: { waiting: string; failed: string },
+  fn: (tx: PostgresExecutor) => Promise<void>,
 ): Promise<void> {
-  const deadline = Date.now() + lockTimeoutMs;
+  const wait = Math.max(1, Math.min(LOCK_WAIT_MS, Math.trunc(lockTimeoutMs)));
+  // Time spent on another instance's migrations doesn't count.
+  let waited = 0;
   for (let attempt = 1; ; attempt += 1) {
+    let started = Date.now();
     try {
       await migrationTransaction(client, onProgress, async (tx) => {
-        const [row] = await tx.query<{ found: boolean }>(
-          `SELECT EXISTS (
-             SELECT 1 FROM pg_attribute
-             WHERE attrelid = to_regclass($1::text) AND attname = $2 AND NOT attisdropped
-           ) AS found`,
-          [`${schema}.${table}`, column],
-        );
-        if (row?.found) return;
-        const wait = Math.max(1, Math.min(COLUMN_LOCK_WAIT_MS, Math.trunc(lockTimeoutMs)));
+        started = Date.now();
         await tx.command(`SET LOCAL lock_timeout = ${wait}`);
-        await tx.command(sql);
+        await fn(tx);
       });
       return;
     } catch (error) {
       if ((error as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw error;
-      if (Date.now() + COLUMN_RETRY_PAUSE_MS >= deadline) {
-        throw new Error(
-          `Could not add the column ${column} to ${table}, because the table stayed in use. ` +
-            "Wait for long queries and backups on it to end, then start again.",
-          { cause: error },
-        );
+      waited += Date.now() - started + LOCK_RETRY_PAUSE_MS;
+      if (waited >= lockTimeoutMs) {
+        throw new Error(`${failed} Wait for long queries and backups to end, then start again.`, {
+          cause: error,
+        });
       }
-      if (attempt === 1) {
-        onProgress?.(`Waiting for the table ${table}, which is in use, to add a column.`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, COLUMN_RETRY_PAUSE_MS));
+      if (attempt === 1) onProgress?.(waiting);
+      await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_PAUSE_MS));
     }
   }
+}
+
+/** The names of the indexes, and of the columns as `table.column`, that `schema` has. */
+async function existingNames(tx: PostgresExecutor, schema: string): Promise<Set<string>> {
+  const rows = await tx.query<{ name: string }>(
+    `SELECT c.relname AS name
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = $1 AND c.relkind IN ('i', 'I')
+     UNION ALL
+     SELECT c.relname || '.' || a.attname
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped`,
+    [schema],
+  );
+  return new Set(rows.map((row) => row.name));
+}
+
+/**
+ * The statements of a migration that have something to do. With `IF NOT EXISTS`, Postgres
+ * locks the table before it looks: `CREATE INDEX` against writes, and `ALTER TABLE` against
+ * everything. Without this, every start of a collector would need each table for a moment.
+ */
+export function pendingStatements(sql: string, existing: ReadonlySet<string>): string[] {
+  return sql
+    .split(";")
+    .map((statement) => statement.trim())
+    .filter((statement) => {
+      const index = /^CREATE INDEX IF NOT EXISTS (\w+)/.exec(statement);
+      const column = /^ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)/.exec(statement);
+      const name = index ? index[1]! : column ? `${column[1]}.${column[2]}` : undefined;
+      return statement !== "" && !(name && existing.has(name));
+    });
 }
 
 /**
@@ -560,6 +586,10 @@ async function addColumn(
  * API keys. During a build of its own, they only can't write to that index's table. The
  * build isn't `CONCURRENTLY`: interrupted, that leaves an invalid index, which `IF NOT
  * EXISTS` then skips.
+ *
+ * On a schema that is up to date, only the views are written again. Apart from an index
+ * build, a start never keeps other collectors waiting for longer than a few seconds, see
+ * {@link retriedTransaction}.
  */
 export async function migratePostgres(
   client: PostgresClient,
@@ -568,27 +598,47 @@ export async function migratePostgres(
 ): Promise<void> {
   const { onProgress } = options;
   const schema = assertSafeIdentifier(settings.schema);
-  await migrationTransaction(client, onProgress, async (tx) => {
-    await tx.command(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
-    for (const migration of POSTGRES_MIGRATIONS) {
-      if (!migration.slowIndex && !migration.newColumn) await tx.command(migration.sql);
-    }
-  });
+  await retriedTransaction(
+    client,
+    options,
+    {
+      waiting: "Waiting for a table or view that is in use, to migrate the database.",
+      failed: "Could not migrate the database, because a table or view stayed in use.",
+    },
+    async (tx) => {
+      await tx.command(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+      const existing = await existingNames(tx, schema);
+      for (const { slowIndex, newColumn, sql } of POSTGRES_MIGRATIONS) {
+        if (slowIndex || newColumn) continue;
+        for (const statement of pendingStatements(sql, existing)) await tx.command(statement);
+      }
+    },
+  );
 
   for (const { slowIndex, newColumn, sql } of POSTGRES_MIGRATIONS) {
-    if (newColumn) await addColumn(client, schema, newColumn, sql, options);
+    if (newColumn) {
+      const { table, column } = newColumn;
+      await retriedTransaction(
+        client,
+        options,
+        {
+          waiting: `Waiting for the table ${table}, which is in use, to add a column.`,
+          failed: `Could not add the column ${column} to ${table}, because the table stayed in use.`,
+        },
+        async (tx) => {
+          const existing = await existingNames(tx, schema);
+          for (const statement of pendingStatements(sql, existing)) await tx.command(statement);
+        },
+      );
+    }
     if (!slowIndex) continue;
     let started: number | undefined;
     await migrationTransaction(client, onProgress, async (tx) => {
-      // `CREATE INDEX IF NOT EXISTS` locks the table even when there is nothing to do.
-      const [row] = await tx.query<{ found: boolean }>(
-        "SELECT to_regclass($1::text) IS NOT NULL AS found",
-        [`${schema}.${slowIndex}`],
-      );
-      if (row?.found) return;
+      const pending = pendingStatements(sql, await existingNames(tx, schema));
+      if (pending.length === 0) return;
       started = Date.now();
       onProgress?.(`Building the index ${slowIndex}. This can take minutes on a large table.`);
-      await tx.command(sql);
+      for (const statement of pending) await tx.command(statement);
     });
     if (started !== undefined) {
       onProgress?.(`Built the index ${slowIndex} in ${Date.now() - started} ms.`);

@@ -654,10 +654,13 @@ async function addColumn(
 ): Promise<void> {
   const { onProgress, lockTimeoutMs = 120_000 } = options;
   const wait = Math.min(COLUMN_LOCK_WAIT_MS, lockTimeoutMs);
-  const deadline = Date.now() + lockTimeoutMs;
+  // Time spent on another instance's migrations doesn't count.
+  let waited = 0;
   for (let attempt = 1; ; attempt += 1) {
+    let started = Date.now();
     try {
       await migrationTransaction(client, { onProgress, lockTimeoutMs: wait }, async (tx) => {
+        started = Date.now();
         const found = await tx.query(
           "SELECT 1 AS found FROM sys.columns WHERE object_id = OBJECT_ID(@p1) AND name = @p2",
           [`dbo.${table}`, column],
@@ -667,7 +670,8 @@ async function addColumn(
       return;
     } catch (error) {
       if ((error as { number?: number }).number !== LOCK_TIMEOUT_EXCEEDED) throw error;
-      if (Date.now() + COLUMN_RETRY_PAUSE_MS >= deadline) {
+      waited += Date.now() - started + COLUMN_RETRY_PAUSE_MS;
+      if (waited >= lockTimeoutMs) {
         throw new Error(
           `Could not add the column ${column} to ${table}, because the table stayed in use. ` +
             "Wait for long queries on it to end, then start again.",
