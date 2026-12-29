@@ -45,6 +45,7 @@ import {
   type Column,
   gateColumn,
   gridColumns,
+  groupLabel,
   labelColumn,
   measureColumn,
   numberAt,
@@ -52,7 +53,7 @@ import {
   sumColumn,
   weightColumn,
 } from "./columns.js";
-import { isAdditiveUnit } from "./format.js";
+import { isAdditiveUnit, UNATTRIBUTED } from "./format.js";
 import { labelClusters } from "./labels.js";
 import { readingFor, type UnreadSummary } from "./reading.js";
 import { leastSquaresSlope, trendOf, wilsonInterval, Z_95 } from "./stats.js";
@@ -321,6 +322,23 @@ function baseOf(
   };
 }
 
+/**
+ * The dimensions a regrouped result has to be named by, because the metric's own label
+ * column is missing from its rows or doesn't tell them apart. `undefined` when that
+ * column does name them: the caller asked for no grouping, or for that column alone.
+ */
+function regroupedBy(
+  metric: MetricDefinition,
+  ctx: SummaryContext,
+): readonly DimensionId[] | undefined {
+  const asked = ctx.query?.dimensions as readonly DimensionId[] | undefined;
+  if (metric.genericGroupBy == null || asked == null || asked.length === 0) return undefined;
+  const byOwnLabel = asked.every(
+    (dimension) => dimensionColumn(metric, dimension) === labelColumn(metric)?.[0],
+  );
+  return byOwnLabel ? undefined : [...new Set(asked)];
+}
+
 /** What a ranked row sorts on, biggest first. The reported value keeps its sign. */
 function rankKey(row: ResultRow, column: Column | undefined): number | null {
   if (column == null) return null;
@@ -338,6 +356,12 @@ function rankedSummary(
 ): UnreadSummary<RankedSummary> {
   const measureCol = measureColumn(metric);
   const labelCol = labelColumn(metric);
+  const labelCols =
+    regroupedBy(metric, ctx)?.map((dimension) => dimensionColumn(metric, dimension)) ??
+    (labelCol == null ? [] : [labelCol[0]]);
+  // Alone, a missing value stays `""`. Joined, it needs a word, or nothing shows which is missing.
+  const missing = labelCols.length > 1 ? UNATTRIBUTED : "";
+  const labelOf = (row: ResultRow): string => groupLabel(row, labelCols, missing);
   const measure = measureOf(measureCol);
   const total = measure?.additive === true ? sumColumn(rows, measureCol?.[0]) : null;
 
@@ -356,8 +380,8 @@ function rankedSummary(
       if (right == null) return -1;
       return right - left;
     }
-    const leftLabel = labelCol == null ? "" : String(a[labelCol[0]] ?? "");
-    const rightLabel = labelCol == null ? "" : String(b[labelCol[0]] ?? "");
+    const leftLabel = labelOf(a);
+    const rightLabel = labelOf(b);
     return leftLabel < rightLabel ? -1 : leftLabel > rightLabel ? 1 : 0;
   });
 
@@ -373,7 +397,7 @@ function rankedSummary(
     const drill = drillFor(metric, row);
     const drillQuery = drillQueryFor(metric, ctx, row, drill);
     return {
-      label: labelCol == null ? "" : String(row[labelCol[0]] ?? ""),
+      label: labelOf(row),
       value,
       share,
       ...(interval != null ? { shareInterval: interval } : {}),
@@ -647,6 +671,9 @@ export function summarizeRows(
   // grain's shape (too few `index` columns, no axis, a non-additive weight).
   summary ??= rankedSummary(definition, rows, ctx, cap);
 
-  const reading = readingFor(definition, summary, isTruncated(definition, rows, ctx));
+  const reading = readingFor(definition, summary, {
+    cut: isTruncated(definition, rows, ctx),
+    regroupedBy: regroupedBy(definition, ctx),
+  });
   return { ...summary, reading } as ResultSummary;
 }

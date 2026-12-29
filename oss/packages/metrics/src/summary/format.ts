@@ -117,11 +117,14 @@ export function humanizeColumn(column: string): string {
   return column.replace(/_/g, " ");
 }
 
+/** What a value that is missing is called in prose. */
+export const UNATTRIBUTED = "(unattributed)";
+
 /** Render a cell value for prose; objects and nullish values become `n/a`. */
 export function formatLabel(value: unknown): string {
-  if (value == null) return "(unattributed)";
+  if (value == null) return UNATTRIBUTED;
   if (typeof value === "number") return formatNumber(value);
-  if (typeof value === "string") return value.length === 0 ? "(unattributed)" : value;
+  if (typeof value === "string") return value.length === 0 ? UNATTRIBUTED : value;
   if (typeof value === "boolean") return value ? "true" : "false";
   return "n/a";
 }

@@ -317,7 +317,8 @@ export interface SummaryContext {
   scene?: SpatialScene;
   /**
    * The query that produced these rows, as a `queryV1` document. Given it, each
-   * ranked row carries a `drillQuery`: the same query with one more filter.
+   * ranked row carries a `drillQuery`: the same query with one more filter. If it
+   * regroups the metric, its `dimensions` also name the rows.
    */
   query?: Readonly<Record<string, unknown>>;
   /** Extra caveats true of this result only, appended after the registry's. */

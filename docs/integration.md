@@ -2525,6 +2525,13 @@ it is a boolean, and would key rows as `true`/`false` on one engine and `1`/`0` 
 it, or group by `device.os`. A session that doesn't report `cameraMode` or a `device.*` value is
 counted under `null`, on every store. In a comparison, that row has an empty name.
 
+`format=summary` names each row after the `dimensions` you sent. Two or more are joined in that order,
+as in `door · macOS`, and a missing value among them reads `(unattributed)`, as in
+`door · (unattributed)`. With one dimension, the `label` of a missing value is `""`, and `reading` calls
+it `(unattributed)`. The `reading` also says what the rows are: "Most-interacted meshes (grouped by
+device.os): macOS leads on count with 6 …". Without `dimensions`, a summary names its rows as the
+metric's own endpoint does.
+
 #### Comparing two windows or two segments
 
 `compare` runs the same query twice — with the comparison's `range`, or with its `segment`
