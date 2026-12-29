@@ -74,8 +74,9 @@ export function weightColumn(metric: MetricDefinition): Column | undefined {
 
 /**
  * The name of a row that is keyed by several columns: their values, joined. A value
- * that isn't there reads as `missing`. Comparisons and regrouped summaries share this,
- * so that a group is called the same in both.
+ * that isn't there reads as `missing`. Comparisons and summaries share this, so a group
+ * that has all its values is called the same in both. A missing one is not: a comparison
+ * leaves its place empty, and a summary writes `(unattributed)` there.
  */
 export function groupLabel(
   row: Readonly<Record<string, unknown>>,

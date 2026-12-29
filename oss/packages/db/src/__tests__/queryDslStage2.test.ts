@@ -334,6 +334,37 @@ describe("compare", () => {
     expect(summarizeComparison(metric, result!, { maxRows: 1 })?.reading).toBe(movers?.reading);
   });
 
+  it("calls the rows of another grouping groups, and says what they are grouped by", () => {
+    const sides = [[{ os: "macOS", count: 40 }], [{ os: "macOS", count: 20 }]] as const;
+    const grouped = { ...context, keys: ["os"] };
+    const read = (
+      current: readonly Record<string, unknown>[],
+      previous: readonly Record<string, unknown>[],
+      dimensions?: string[],
+    ) =>
+      summarizeComparison(metric, compareRows(metric, current, previous, grouped)!, { dimensions })!
+        .reading;
+
+    const byOs = read(...sides, ["device.os"]);
+    expect(byOs).toMatch(/^Most-interacted meshes \(grouped by device\.os\): `count` rose from 20/);
+    expect(byOs).toContain("Biggest mover: group `macOS`, 20 → 40 (+20)");
+    // The headline of an empty side says it too.
+    expect(read(sides[0], [], ["device.os"])).toMatch(
+      /^Most-interacted meshes \(grouped by device\.os\): `count` totalled 40/,
+    );
+
+    // The metric's own grouping keeps its sentence, asked for by name or not.
+    const byMesh = compareRows(
+      metric,
+      [{ mesh: "box", count: 4 }],
+      [{ mesh: "box", count: 2 }],
+      context,
+    )!;
+    const own = summarizeComparison(metric, byMesh)!.reading;
+    expect(own).toMatch(/^Most-interacted meshes: .* Biggest mover: mesh `box`, 2 → 4 \(\+2\)/);
+    expect(summarizeComparison(metric, byMesh, { dimensions: ["mesh"] })!.reading).toBe(own);
+  });
+
   it("returns null for a metric the registry does not know", () => {
     expect(compareRows("not_a_metric" as never, [], [], context)).toBeNull();
   });

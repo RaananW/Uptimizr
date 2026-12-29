@@ -60,3 +60,4 @@ export {
 } from "./columns.js";
 export type { Column } from "./columns.js";
 export { formatNumber, formatShare } from "./format.js";
+export { regroupedBy, titleOf } from "./names.js";

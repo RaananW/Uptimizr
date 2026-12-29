@@ -289,7 +289,10 @@ async function runComparison(
   const comparison = compareRows(metric, current, previous, context);
   if (comparison == null) return current;
   if (query.format === "summary") {
-    return summarizeComparison(metric, comparison, { maxRows: metric.limits.maxSummaryRows });
+    return summarizeComparison(metric, comparison, {
+      maxRows: metric.limits.maxSummaryRows,
+      dimensions: query.dimensions,
+    });
   }
   // `full` gives the joined rows on their own; `table` keeps the envelope that
   // says which windows they came from and whether either was truncated.

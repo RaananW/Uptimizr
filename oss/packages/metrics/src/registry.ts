@@ -895,6 +895,16 @@ export interface MetricDefinition {
    */
   grainDimensions: readonly DimensionId[];
   /**
+   * For summaries: the columns that together tell one row from another, where the `label`
+   * column alone doesn't (`mesh_sources` has a row per mesh *and* source). A summary names
+   * each row by their values, in this order.
+   *
+   * Up to three are always named. Of a longer key, a summary names the first, and each
+   * further one only if rows would share a name without it, so put the most telling first.
+   * The key still has to be complete, or two rows can end up with one name.
+   */
+  rowKey?: readonly string[];
+  /**
    * How the **generic group-by tier** (design sketch §C.2, tier 2) recomputes
    * this metric at an arbitrary grain — omitted when it cannot.
    *
@@ -1953,6 +1963,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["session", "scene"],
     grainDimensions: [],
+    rowKey: ["ts", "x", "y", "z"],
     filters: ["since", "until", "limit", "scene", "format"],
     row: z.object({ ts: int, x: num, y: num, z: num }),
     columns: {
@@ -1990,6 +2001,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["session", "scene", "cameraMode"],
     grainDimensions: ["session"],
+    rowKey: ["session_id", "ts", "gx", "gz"],
     filters: ["since", "until", "cellSize", "limit", "scene", "cameraMode", "region", "format"],
     row: z.object({ session_id: text, ts: int, gx: int, gz: int }),
     columns: {
@@ -2321,6 +2333,7 @@ export const METRIC_REGISTRY = {
       "device.renderer",
     ],
     grainDimensions: ["mesh", "source"],
+    rowKey: ["mesh", "source"],
     genericGroupBy: {
       eventTypes: ["mesh_interaction", "pointer_click"],
       scope: ["hasMesh"],
@@ -2526,6 +2539,7 @@ export const METRIC_REGISTRY = {
       "device.renderer",
     ],
     grainDimensions: ["mesh", "name"],
+    rowKey: ["mesh", "kind"],
     genericGroupBy: {
       eventTypes: ["mesh_interaction"],
       scope: ["hasMesh"],
@@ -2579,6 +2593,7 @@ export const METRIC_REGISTRY = {
     grain: "mesh",
     dimensions: ["mesh", "scene", "session", "source", "cameraMode"],
     grainDimensions: ["mesh"],
+    rowKey: ["mesh", "bucket"],
     filters: [
       "since",
       "until",
@@ -2681,6 +2696,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["session", "mesh", "scene", "source", "cameraMode"],
     grainDimensions: ["session", "mesh"],
+    rowKey: ["session_id", "mesh", "bucket"],
     filters: [
       "since",
       "until",
@@ -2787,6 +2803,7 @@ export const METRIC_REGISTRY = {
       "device.renderer",
     ],
     grainDimensions: ["event_type", "source"],
+    rowKey: ["event_type", "source"],
     genericGroupBy: {
       // Exactly the event types the canned builder lists — the events that
       // carry an input source.
@@ -2858,6 +2875,7 @@ export const METRIC_REGISTRY = {
       "device.renderer",
     ],
     grainDimensions: ["name", "source"],
+    rowKey: ["action", "source"],
     genericGroupBy: {
       eventTypes: ["input_action"],
       scope: ["hasName"],
@@ -3498,6 +3516,7 @@ export const METRIC_REGISTRY = {
       "device.browser",
       "device.os",
     ],
+    rowKey: ["renderer", "os", "browser", "engine", "is_mobile"],
     filters: ["since", "until", "bins", "limit", "scene", "session", "format"],
     row: z.object({
       engine: text,
@@ -3861,6 +3880,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["scene", "session"],
     grainDimensions: [],
+    rowKey: ["severity", "category", "backend"],
     filters: ["since", "until", "bins", "limit", "scene", "session", "format"],
     row: z.object({ severity: text, category: text, backend: text, incidents: int }),
     columns: {
@@ -3957,6 +3977,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["scene", "session"],
     grainDimensions: [],
+    rowKey: ["api", "backend", "api_version", "shading_language"],
     filters: ["since", "until", "bins", "limit", "scene", "session", "format"],
     row: z.object({
       api: text,
@@ -4003,6 +4024,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["name", "scene", "session"],
     grainDimensions: ["name"],
+    rowKey: ["kind", "from", "to"],
     filters: ["since", "until", "bins", "limit", "scene", "session", "format"],
     row: z.object({ kind: text, from: text, to: text, changes: int }),
     columns: {
@@ -4569,6 +4591,7 @@ export const METRIC_REGISTRY = {
     grain: "row",
     dimensions: ["scene"],
     grainDimensions: [],
+    rowKey: ["from_scene", "to_scene"],
     filters: ["since", "until", "limit", "format"],
     row: z.object({ from_scene: text, to_scene: text, sessions: int }),
     columns: {
@@ -4964,6 +4987,7 @@ export const METRIC_REGISTRY = {
     // One row per anomalous bucket; `scene` is the only registry dimension the
     // row carries (the metric id and the bucket start are not) (#304).
     grainDimensions: ["scene"],
+    rowKey: ["metric", "bucketStart", "kind"],
     filters: ["metric", "scene", "window", "bucket", "sensitivity", "since", "until", "format"],
     row: z.object({
       metric: text,

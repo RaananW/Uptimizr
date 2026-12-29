@@ -24,6 +24,7 @@ import {
   grainNoun,
   humanizeColumn,
 } from "./format.js";
+import { titleOf } from "./names.js";
 import type {
   ClusterSummary,
   RankedSummary,
@@ -58,8 +59,7 @@ function rankedReading(
 ): string {
   if (summary.top.length === 0) return nothingMatched(metric);
   // The title and the grain describe the metric's own rows, not the ones of a regrouped result.
-  const title =
-    regroupedBy == null ? metric.title : `${metric.title} (grouped by ${regroupedBy.join(", ")})`;
+  const title = titleOf(metric, regroupedBy);
   const rowNoun = (count: number): string =>
     regroupedBy == null ? grainNoun(metric.grain, count) : count === 1 ? "group" : "groups";
   const measure = measureColumn(metric);

@@ -352,15 +352,18 @@ describe("summarizeRows — regrouped results", () => {
 
   it("changes nothing when the metric's own label column names the rows", () => {
     const rows: ResultRow[] = [
-      { mesh: "door", source: "mouse", count: 2 },
-      { mesh: "door", source: "touch", count: 1 },
+      { mesh: "door", count: 2 },
+      { mesh: "lamp", count: 1 },
     ];
-    // No `dimensions`: the default grouping, which names a pair by its mesh alone.
-    const own = summarizeRows("mesh_sources", rows, { query: { v: 1 } }) as RankedSummary;
-    expect(own.top.map((row) => row.label)).toEqual(["door", "door"]);
-    expect(own.reading).toMatch(/^Mesh interactions by input source: door leads/);
-    const asked = regrouped("top_meshes", ["mesh"], rows);
-    expect(asked.reading).toMatch(/^Most-interacted meshes: door leads/);
+    for (const metric of ["top_meshes", "mesh_sources"]) {
+      const asked = regrouped(metric, ["mesh"], rows);
+      expect(asked.top.map((row) => row.label)).toEqual(["door", "lamp"]);
+      expect(asked.reading).toMatch(
+        new RegExp(`^${getMetric(metric as never)!.title}: door leads`),
+      );
+    }
+    // Grouped by nothing, a result is one row with no name.
+    expect(regrouped("mesh_sources", [], [{ count: 3 }]).top[0]!.label).toBe("");
   });
 
   it("gives every group of every regroupable metric a name of its own", () => {
@@ -396,6 +399,111 @@ describe("summarizeRows — regrouped results", () => {
           where,
         ).toHaveLength(columns.length === 1 ? 1 : 0);
       }
+    }
+  });
+});
+
+describe("summarizeRows — rows that their label alone doesn't tell apart", () => {
+  const labels = (id: string, rows: ResultRow[]) =>
+    (summarizeRows(id as never, rows, { maxRows: rows.length }) as RankedSummary).top.map(
+      (row) => row.label,
+    );
+
+  it("names a row by its whole key", () => {
+    const rows: ResultRow[] = [
+      { mesh: "door", source: "mouse", count: 3 },
+      { mesh: "door", source: "touch", count: 2 },
+      { mesh: "door", source: "", count: 1 },
+    ];
+    const summary = summarizeRows("mesh_sources", rows) as RankedSummary;
+    expect(summary.top.map((row) => row.label)).toEqual([
+      "door · mouse",
+      "door · touch",
+      "door · (unattributed)",
+    ]);
+    expect(summary.reading).toMatch(
+      /^Mesh interactions by input source: door · mouse leads on count with 3 \(50% of 6\), followed by door · touch with 2/,
+    );
+  });
+
+  it("writes a time as a date, and says what a bare number is", () => {
+    const bucket = Date.UTC(2026, 11, 14, 9, 31, 4);
+    expect(labels("rage_clicks", [{ session_id: "s1", mesh: "door", bucket, clicks: 4 }])).toEqual([
+      "s1 · door · 2026-12-14T09:31:04.000Z",
+    ]);
+    expect(labels("mesh_reachability", [{ mesh: "door", bucket: 3, count: 1 }])).toEqual([
+      "door · bucket 3",
+    ]);
+    // No date at all, but still a name.
+    expect(
+      labels("rage_clicks", [{ session_id: "s1", mesh: "door", bucket: 1e18, clicks: 4 }]),
+    ).toEqual(["s1 · door · bucket 1000000000000000000"]);
+  });
+
+  it("uses only as much of a long key as the rows need", () => {
+    const mac = { engine: "webgl2", is_mobile: "false", renderer: "Apple GPU", os: "macOS" };
+    const adreno = { ...mac, is_mobile: "true", renderer: "Adreno", os: "Android" };
+    const rows = (...devices: ResultRow[]) =>
+      devices.map((device, index) => ({ browser: "Safari", ...device, p50_fps: 60 - index }));
+
+    // One GPU each: the names they have always had, an empty one included.
+    expect(labels("perf_by_device", rows(mac, adreno, { ...mac, renderer: "" }))).toEqual([
+      "Apple GPU",
+      "Adreno",
+      "",
+    ]);
+    // The operating system tells these apart, so the browser isn't needed.
+    const ios = { ...mac, is_mobile: "true", os: "iOS", browser: "Chrome" };
+    expect(labels("perf_by_device", rows(mac, ios, adreno))).toEqual([
+      "Apple GPU · macOS",
+      "Apple GPU · iOS",
+      "Adreno · Android",
+    ]);
+    // Nothing but the mobile flag does here.
+    expect(labels("perf_by_device", rows(mac, { ...mac, is_mobile: "true" }))).toEqual([
+      "Apple GPU · is mobile false",
+      "Apple GPU · is mobile true",
+    ]);
+  });
+
+  it("names a point of a path by session and time, and by its cell only if it has to", () => {
+    const ts = Date.UTC(2026, 11, 14);
+    const point = { session_id: "s1", ts, gx: 0, gz: -2 };
+    expect(labels("aggregate_paths", [point, { ...point, ts: ts + 250 }])).toEqual([
+      "s1 · 2026-12-14T00:00:00.000Z",
+      "s1 · 2026-12-14T00:00:00.250Z",
+    ]);
+    const twice = [point, { ...point, gx: 1 }, { ...point, ts: ts + 250 }];
+    expect(labels("aggregate_paths", twice)).toEqual([
+      "s1 · 2026-12-14T00:00:00.000Z · gx 0",
+      "s1 · 2026-12-14T00:00:00.000Z · gx 1",
+      "s1 · 2026-12-14T00:00:00.250Z · gx 0",
+    ]);
+  });
+
+  it("orders ties by the label first, as before, then by the rest of the name", () => {
+    const row = (event_type: string, source: string) => ({ event_type, source, count: 1 });
+    const rows = [row("b", "touch"), row("b", "mouse"), row("a", "touch"), row("c", "mouse")];
+    const expected = ["b · mouse", "c · mouse", "a · touch", "b · touch"];
+    for (let by = 0; by < rows.length; by++) {
+      expect(labels("interaction_sources", rotate(rows, by))).toEqual(expected);
+    }
+  });
+
+  it("gives every combination of every row key a name of its own", () => {
+    const keyed = allMetrics().filter((definition) => definition.rowKey != null);
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const definition of keyed) {
+      const measure = Object.entries(definition.columns).find(([, column]) => column.measure)?.[0];
+      let rows: Record<string, unknown>[] = [{}];
+      for (const column of definition.rowKey!) {
+        const type = definition.row.shape[column] as z.ZodType;
+        const values = type.safeParse(1).success ? [1, 2, -2.5] : ["true", "x", ""];
+        rows = rows.flatMap((row) => values.map((value) => ({ ...row, [column]: value })));
+      }
+      rows = rows.map((row, index) => ({ ...row, ...(measure && { [measure]: index }) }));
+      const names = labels(definition.id, rows);
+      expect(new Set(names).size, definition.id).toBe(rows.length);
     }
   });
 });
