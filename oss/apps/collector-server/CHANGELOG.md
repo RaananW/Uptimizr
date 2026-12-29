@@ -1,5 +1,37 @@
 # @uptimizr/collector-server
 
+## 2.7.0
+
+### Minor Changes
+
+- cd7d961: `GET /api/v1/variant-leaderboard` (`variant_leaderboard`) can now tell whether starting on a variant makes a difference to conversion. Name the variants to compare in the new `testVariants` parameter, together with a `conversion`: a JSON array on the endpoint and the agent tool, `filters.testVariants` on the `query` endpoint. The rows of those variants then carry `p` and `ci95`, which test the sessions that start with the variant against the sessions that start with another named one, and the counts behind them: `started_sessions`, `started_conversions`, `rest_sessions` and `rest_conversions`. Without `testVariants` all six are `null`. `p` and `ci95` are also `null` when nothing can be told, for example when every session starts with the same variant.
+
+  Name only events that are sent when a variant is shown. If one is sent only with a purchase, the test finds a winner that isn't there. `format=summary` and `compare` leave the test out, so a request that combines them with `testVariants` is refused. The result is about the start and is not a verdict on the variant itself: that needs sessions that stay on one variant.
+
+  An older collector ignores `testVariants`. The agent tool then fails with a message that says so, instead of returning rows without a result. In `@uptimizr/db`, `buildVariantLeaderboard` returns the counts and the new `foldVariantLeaderboard` adds the two statistics. `@uptimizr/schema` exports `testVariantsSchema`, `@uptimizr/metrics` exports `testVariantsIssue`, and a `ReadTool` from `@uptimizr/agent-core` can carry a `checkAnswer` to call on the collector's response.
+
+### Patch Changes
+
+- 8f00082: Name the groups in the summary of a regrouped query.
+
+  With `format=summary` and `dimensions` other than the metric's own, the `query` endpoint and agent tool returned rows with an empty `label`, and a `reading` that called every group "(unattributed)". If the metric's own dimension was one of two, the other one was left out, so that several rows had the same name.
+
+  Each row is now named after the `dimensions` in the query, such as `macOS` or `door · macOS`. The `reading` says what the rows are grouped by, and calls them groups instead of, for example, meshes. The counts and shares were right before and haven't changed. Neither have `full`, `table`, comparisons, and summaries without `dimensions`.
+
+- Updated dependencies [ff6ee4e]
+- Updated dependencies [052339e]
+- Updated dependencies [8f00082]
+- Updated dependencies [4ff24de]
+- Updated dependencies [cd7d961]
+  - @uptimizr/metrics@0.4.0
+  - @uptimizr/agent-core@1.5.0
+  - @uptimizr/mcp@1.4.0
+  - @uptimizr/db@2.4.0
+  - @uptimizr/schema@1.4.0
+  - @uptimizr/db-clickhouse@2.3.1
+  - @uptimizr/db-mssql@2.3.1
+  - @uptimizr/db-postgres@2.3.1
+
 ## 2.6.0
 
 ### Minor Changes

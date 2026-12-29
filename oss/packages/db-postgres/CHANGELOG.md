@@ -1,5 +1,17 @@
 # @uptimizr/db-postgres
 
+## 2.3.1
+
+### Patch Changes
+
+- Updated dependencies [ff6ee4e]
+- Updated dependencies [052339e]
+- Updated dependencies [8f00082]
+- Updated dependencies [4ff24de]
+- Updated dependencies [cd7d961]
+  - @uptimizr/db@2.4.0
+  - @uptimizr/schema@1.4.0
+
 ## 2.3.0
 
 ### Minor Changes
