@@ -1,7 +1,7 @@
 ---
 title: Project context
 description: GET /api/v1/context — the one read that tells an agent what your project's scenes, regions, custom events and capture channels actually are.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-29
 ---
 
 An agent that has never seen your project knows the _shape_ of this API — every metric, every
@@ -121,6 +121,9 @@ curl -H "x-api-key: $KEY" \
 events per name**, so treat it as a vocabulary hint rather than a schema: a key that stopped being
 emitted long ago will be absent, and a rarely-sent optional key can be missed. A key seen with more
 than one JSON kind is reported as `"mixed"`; `"null"` means every sampled value was null.
+
+A [query](/docs/api/query/) for `"metric": "custom_event_vocabulary"` returns the same rows. In both,
+`limit` counts event names.
 
 ## Clients
 

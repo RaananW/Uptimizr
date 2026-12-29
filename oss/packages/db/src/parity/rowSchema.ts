@@ -4,9 +4,8 @@
  */
 
 import { getMetric, type MetricId } from "@uptimizr/metrics";
-import { foldCustomEventVocabulary } from "../query/customEventVocabulary.js";
-import type { CustomEventVocabularySampleRow, QuerySpec } from "../query/types.js";
-import { foldMetricRows } from "../query/variantLeaderboard.js";
+import { foldMetricRows } from "../query/metricRows.js";
+import type { QuerySpec } from "../query/types.js";
 import { GENERIC_PARITY_CASE_NAMES, type ParityCase } from "./cases.js";
 import type { ParityRow } from "./compare.js";
 
@@ -14,17 +13,12 @@ import type { ParityRow } from "./compare.js";
  * The rows the **API** serves for a metric, given the rows its builder produced.
  *
  * For all but two metrics these are the same thing, and the registry `row` schema
- * describes the builder output directly. `custom_event_vocabulary` is an exception
- * (ADR 0051 §5): its SQL emits the per-name totals repeated across the sampled raw
- * payloads, which `foldCustomEventVocabulary` turns into one row per name.
- * `variant_leaderboard` is the other: the query counts and `foldMetricRows` adds
- * the statistics (#365).
+ * describes the builder output directly. `foldMetricRows` finishes the other two:
+ * `custom_event_vocabulary` becomes one row per name (ADR 0051 §5), and
+ * `variant_leaderboard` gets its statistics (#365).
  */
 export function parityApiRows(metric: MetricId, rows: readonly ParityRow[]): ParityRow[] {
-  if (metric !== "custom_event_vocabulary") return foldMetricRows(metric, [...rows]);
-  return foldCustomEventVocabulary(
-    rows as unknown as readonly CustomEventVocabularySampleRow[],
-  ) as unknown as ParityRow[];
+  return foldMetricRows(metric, [...rows]);
 }
 
 /**

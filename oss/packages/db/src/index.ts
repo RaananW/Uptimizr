@@ -217,11 +217,9 @@ export type { FoldCustomEventVocabularyOptions } from "./query/customEventVocabu
 // --- Variant leaderboard fold (#365) ---
 // The pure half of the leaderboard: each variant's conversion rate tested
 // against the rest, from the counts the query returns.
-export {
-  foldMetricRows,
-  foldVariantLeaderboard,
-  VARIANT_TEST_MIN_EXPECTED,
-} from "./query/variantLeaderboard.js";
+export { foldVariantLeaderboard, VARIANT_TEST_MIN_EXPECTED } from "./query/variantLeaderboard.js";
+// Both folds by metric id, for a store's generic `runMetric`.
+export { foldMetricRows } from "./query/metricRows.js";
 // --- Numeric coercion at the store edge (ADR 0051 §2) ---
 // Applied by every store's query runner so the collector always emits numbers.
 // Lives on the root barrel rather than the browser-safe `/query` subpath because
