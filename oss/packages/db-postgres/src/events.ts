@@ -1,8 +1,10 @@
 import {
   collectEvents,
   nodeSampleRowToEvent,
+  postgresDialect,
   rangeConditions,
   readSessionPages,
+  reserveEventOrder,
   SESSION_PAGE_ROWS,
   toEventRow,
   toNodeSampleRow,
@@ -18,7 +20,7 @@ export type { SessionMeta };
 
 /**
  * Column order of the wide `events` table as written by {@link insertEvents}
- * (must match migration `0001_events`; `inserted_at` is engine-defaulted).
+ * (migrations `0001_events` and `0022_events_event_order`; `inserted_at` is engine-defaulted).
  */
 const EVENT_COLUMNS = [
   "project_id",
@@ -60,7 +62,8 @@ const EVENT_COLUMNS = [
   "near",
   "name",
   "payload",
-] as const satisfies ReadonlyArray<keyof EventRow>;
+  "event_order",
+] as const satisfies ReadonlyArray<keyof EventRow | "event_order">;
 
 /** Column order of `node_samples` as written by {@link insertEvents}. */
 const NODE_SAMPLE_COLUMNS = [
@@ -75,7 +78,8 @@ const NODE_SAMPLE_COLUMNS = [
   "rotation",
   "scale",
   "child_path",
-] as const satisfies ReadonlyArray<keyof NodeSampleRow>;
+  "event_order",
+] as const satisfies ReadonlyArray<keyof NodeSampleRow | "event_order">;
 
 /**
  * Rows per multi-row `INSERT`. Postgres caps a statement at 65535 bound
@@ -125,11 +129,13 @@ export async function insertEvents(
 
   const wideRows: Record<string, unknown>[] = [];
   const nodeRows: Record<string, unknown>[] = [];
+  let eventOrder = reserveEventOrder(events.length);
   for (const event of events) {
+    const event_order = eventOrder++;
     if (event.type === "node_transform") {
-      nodeRows.push({ ...toNodeSampleRow(event as NodeTransformEvent) });
+      nodeRows.push({ ...toNodeSampleRow(event as NodeTransformEvent), event_order });
     } else {
-      wideRows.push({ ...toEventRow(event) });
+      wideRows.push({ ...toEventRow(event), event_order });
     }
   }
 
@@ -195,7 +201,7 @@ function sessionPageSource(
       const rows = await client.query<{ payload: unknown }>(
         `SELECT payload FROM events
          WHERE project_id = $1 AND session_id = $2${inRange}
-         ORDER BY ts ASC`,
+         ORDER BY ts ASC, ${postgresDialect.storedOrder("mixed")}`,
         params,
       );
       const events: AnyEvent[] = [];
@@ -214,7 +220,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM node_samples
          WHERE project_id = $1 AND session_id = $2${inRange}
-         ORDER BY ts ASC`,
+         ORDER BY ts ASC, ${postgresDialect.storedOrder("single")}`,
         params,
       );
       return rows.map((row) =>

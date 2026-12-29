@@ -27,7 +27,8 @@ function recorder({ indexExists = false, fail = "", locked = true } = {}) {
 
 const SETTINGS = { url: "postgres://unused", schema: "public", poolMax: 1 };
 const slow = POSTGRES_MIGRATIONS.filter((m) => m.slowIndex);
-const quick = POSTGRES_MIGRATIONS.filter((m) => !m.slowIndex);
+const columns = POSTGRES_MIGRATIONS.filter((m) => m.newColumn);
+const quick = POSTGRES_MIGRATIONS.filter((m) => !m.slowIndex && !m.newColumn);
 
 describe("migratePostgres", () => {
   it("names the index that each separate migration builds", () => {
@@ -39,18 +40,23 @@ describe("migratePostgres", () => {
     const { client, transactions, log, onProgress } = recorder();
     await migratePostgres(client, SETTINGS, { onProgress });
 
-    expect(transactions).toHaveLength(2);
+    expect(transactions).toHaveLength(4);
     for (const statements of transactions) {
       expect(statements[0]).toBe("SET LOCAL statement_timeout = 0");
       expect(statements[1]).toContain("pg_try_advisory_xact_lock");
     }
-    const [first, second] = transactions;
+    const [first, second, ...rest] = transactions;
     for (const { id, sql } of quick) {
       expect(first, id).toContain(sql);
       expect(second, id).not.toContain(sql);
     }
     expect(first).not.toContain(slow[0]!.sql);
     expect(second).toContain(slow[0]!.sql);
+    // So that no collector waits for more than one table at a time.
+    expect(columns.map((m) => m.newColumn!.table)).toEqual(["events", "node_samples"]);
+    columns.forEach(({ sql }, i) => {
+      expect(transactions.filter((statements) => statements.includes(sql))).toEqual([rest[i]]);
+    });
     expect(log).toEqual([
       expect.stringContaining("Building the index node_samples_session_ts_idx"),
       expect.stringMatching(/^Built the index node_samples_session_ts_idx in \d+ ms\.$/),
@@ -60,7 +66,7 @@ describe("migratePostgres", () => {
   it("runs no statement on the table and logs nothing when the index exists", async () => {
     const { client, transactions, log, onProgress } = recorder({ indexExists: true });
     await migratePostgres(client, SETTINGS, { onProgress });
-    expect(transactions.flat()).not.toContain(slow[0]!.sql);
+    for (const { sql } of [...slow, ...columns]) expect(transactions.flat()).not.toContain(sql);
     expect(log).toEqual([]);
   });
 
@@ -70,7 +76,7 @@ describe("migratePostgres", () => {
       locked: false,
     });
     await migratePostgres(client, SETTINGS, { onProgress });
-    expect(log).toEqual(Array(2).fill(expect.stringContaining("Waiting for another instance")));
+    expect(log).toEqual(Array(4).fill(expect.stringContaining("Waiting for another instance")));
     for (const statements of transactions) {
       expect(statements[2]).toContain("SELECT pg_advisory_xact_lock");
     }

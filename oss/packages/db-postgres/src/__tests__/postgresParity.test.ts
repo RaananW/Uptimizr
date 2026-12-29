@@ -23,6 +23,7 @@ import {
   createDuckdbClient,
   diffParity,
   diffRowSchema,
+  diffSessionOrder,
   duckdbDialect,
   duckdbInsertEvents,
   migrateDuckdb,
@@ -35,7 +36,7 @@ import {
 } from "@uptimizr/db";
 import { createPostgresClient, type PostgresClient } from "../client.js";
 import { migratePostgres } from "../migrations.js";
-import { getSessionEvents, insertEvents } from "../events.js";
+import { getSessionEvents, insertEvents, streamSessionEvents } from "../events.js";
 import { runPostgresQuery } from "../queries.js";
 import { dropTestSchema, postgresReachable, testSchemaName } from "./probe.js";
 
@@ -213,6 +214,16 @@ describe.skipIf(!available)("postgres parity (vs golden, vs duckdb)", () => {
       );
     }
   });
+
+  it("reads events of the same millisecond in the order they were sent", async () => {
+    const errors = await diffSessionOrder({
+      dialect: postgresDialect,
+      insert: (events) => insertEvents(pg, events),
+      stream: (...args) => streamSessionEvents(pg, ...args),
+      query: (spec) => runPostgresQuery(pg, spec),
+    });
+    expect(errors, errors.join("\n")).toEqual([]);
+  }, 60_000);
 
   for (const parityCase of PARITY_CASES) {
     it(`matches golden: ${parityCase.name}`, async () => {

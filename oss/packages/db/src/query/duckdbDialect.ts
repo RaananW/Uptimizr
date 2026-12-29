@@ -84,6 +84,10 @@ export const duckdbDialect: Dialect = {
     const p = path.map((k) => (/^\d+$/.test(k) ? `[${k}]` : `.${k}`)).join("");
     return `TRY_CAST(json_extract_string(${column}, '$${p}') AS DOUBLE)`;
   },
+  storedOrder() {
+    // Batches are appended one at a time, so the row number is the order of arrival.
+    return "rowid";
+  },
   // Rollup tables are exposed as DuckDB views (see migrations) that pre-group by
   // `(project_id, …, day)`, so each read GROUP BY yields exactly one source row
   // per group. The "merge" of a single precomputed value is the value itself.

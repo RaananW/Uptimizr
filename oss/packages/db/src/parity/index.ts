@@ -11,3 +11,4 @@ export * from "./fixtures.js";
 export * from "./compare.js";
 export * from "./cases.js";
 export * from "./rowSchema.js";
+export * from "./sessionOrder.js";

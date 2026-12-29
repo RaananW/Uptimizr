@@ -133,6 +133,13 @@ export interface Dialect {
    * Path components are trusted compile-time constants, never user input.
    */
   jsonFloat(column: string, ...path: string[]): string;
+  /**
+   * `ORDER BY` terms that go after `ts`, so that rows of one millisecond come back in the
+   * order they were sent (ADR 0065). Only for a query that reads `events` or
+   * `node_samples` directly. `"mixed"` is for rows of `events` with different types; it
+   * costs more to sort by, so rows of one type, and node samples, use `"single"`.
+   */
+  storedOrder(eventTypes: "mixed" | "single"): string;
   // --- rollup merge combinators (AggregatingMergeTree on ClickHouse) ---
   countMerge(stateExpr: string): string;
   avgMerge(stateExpr: string): string;

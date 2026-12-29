@@ -27,7 +27,8 @@ function recorder({ indexExists = false, fail = "", locked = true } = {}) {
 }
 
 const slow = MSSQL_MIGRATIONS.filter((m) => m.slowIndex);
-const quick = MSSQL_MIGRATIONS.filter((m) => !m.slowIndex);
+const columns = MSSQL_MIGRATIONS.filter((m) => m.newColumn);
+const quick = MSSQL_MIGRATIONS.filter((m) => !m.slowIndex && !m.newColumn);
 
 describe("migrateMssql", () => {
   it("names the index that each separate migration builds", () => {
@@ -39,17 +40,22 @@ describe("migrateMssql", () => {
     const { client, transactions, log, onProgress } = recorder();
     await migrateMssql(client, { onProgress });
 
-    expect(transactions).toHaveLength(2);
+    expect(transactions).toHaveLength(4);
     for (const statements of transactions) {
       expect(statements[0]).toMatch(/sp_getapplock[^;]*@LockTimeout = 0;/);
     }
-    const [first, second] = transactions;
+    const [first, second, ...rest] = transactions;
     for (const { id, sql } of quick) {
       expect(first, id).toContain(sql);
       expect(second, id).not.toContain(sql);
     }
     expect(first).not.toContain(slow[0]!.sql);
     expect(second).toContain(slow[0]!.sql);
+    // So that no collector waits for more than one table at a time.
+    expect(columns.map((m) => m.newColumn!.table)).toEqual(["events", "node_samples"]);
+    columns.forEach(({ sql }, i) => {
+      expect(transactions.filter((statements) => statements.includes(sql))).toEqual([rest[i]]);
+    });
     expect(log).toEqual([
       expect.stringContaining("Building the index node_samples_session_ts_idx"),
       expect.stringMatching(/^Built the index node_samples_session_ts_idx in \d+ ms\.$/),
@@ -59,7 +65,7 @@ describe("migrateMssql", () => {
   it("runs no statement on the table and logs nothing when the index exists", async () => {
     const { client, transactions, log, onProgress } = recorder({ indexExists: true });
     await migrateMssql(client, { onProgress });
-    expect(transactions.flat()).not.toContain(slow[0]!.sql);
+    for (const { sql } of [...slow, ...columns]) expect(transactions.flat()).not.toContain(sql);
     expect(log).toEqual([]);
   });
 
@@ -70,7 +76,7 @@ describe("migrateMssql", () => {
     });
     await migrateMssql(client, { onProgress });
     expect(log).toEqual(
-      Array(2).fill(expect.stringContaining("Waiting up to two minutes for another instance")),
+      Array(4).fill(expect.stringContaining("Waiting up to two minutes for another instance")),
     );
     for (const statements of transactions) {
       expect(statements[1]).toMatch(/sp_getapplock[^;]*@LockTimeout = 120000;/);
@@ -92,9 +98,10 @@ describe("migrateMssql", () => {
   ])("limits the wait for a table to %s, and lifts the limit again", async (_, options, limit) => {
     const { client, transactions } = recorder();
     await migrateMssql(client, options);
-    expect(transactions).toHaveLength(2);
-    for (const statements of transactions) {
-      expect(statements[1]).toBe(`SET LOCK_TIMEOUT ${limit}`);
+    expect(transactions).toHaveLength(4);
+    // A new column gets the time in short attempts instead.
+    for (const [i, statements] of transactions.entries()) {
+      expect(statements[1]).toBe(`SET LOCK_TIMEOUT ${i < 2 ? limit : 2000}`);
       expect(statements.at(-1)).toBe("SET LOCK_TIMEOUT -1");
     }
   });

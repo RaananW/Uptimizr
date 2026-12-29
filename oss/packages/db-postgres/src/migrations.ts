@@ -11,15 +11,26 @@ export interface PostgresMigration {
    * missing, so that the build keeps no other table locked.
    */
   slowIndex?: string;
+  /**
+   * The column that `sql` adds to a table that collectors use all the time. It then runs in
+   * a transaction of its own, only if the column is missing, and gives the table free every
+   * few seconds while it waits for a long query on it.
+   */
+  newColumn?: { table: "events" | "node_samples"; column: string };
 }
 
 /** Options of {@link migratePostgres}. */
 export interface MigratePostgresOptions {
   /**
    * Called with a line of text before and after each index build that can take long, and
-   * when another instance holds the migration lock.
+   * when another instance holds the migration lock or a table is in use.
    */
   onProgress?: (message: string) => void;
+  /**
+   * How long to keep trying to add a column to a table that is in use before the migration
+   * fails, in milliseconds. Default: two minutes.
+   */
+  lockTimeoutMs?: number;
 }
 
 /**
@@ -435,6 +446,22 @@ export const POSTGRES_MIGRATIONS: ReadonlyArray<PostgresMigration> = [
         ON node_samples (project_id, session_id, ts);
     `,
   },
+  // Orders the events of a batch that share a `ts` (ADR 0065). NULL in rows stored before
+  // it. Without a default, adding it changes the catalog only and rewrites no row.
+  {
+    id: "0022_events_event_order",
+    newColumn: { table: "events", column: "event_order" },
+    sql: /* sql */ `
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS event_order bigint;
+    `,
+  },
+  {
+    id: "0023_node_samples_event_order",
+    newColumn: { table: "node_samples", column: "event_order" },
+    sql: /* sql */ `
+      ALTER TABLE node_samples ADD COLUMN IF NOT EXISTS event_order bigint;
+    `,
+  },
 ];
 
 /**
@@ -465,6 +492,60 @@ async function migrationTransaction(
   });
 }
 
+/** How long one attempt to add a column waits for the table, and the pause after it. */
+const COLUMN_LOCK_WAIT_MS = 2_000;
+const COLUMN_RETRY_PAUSE_MS = 3_000;
+
+/** SQLSTATE of a statement that waited longer than `lock_timeout`. */
+const LOCK_NOT_AVAILABLE = "55P03";
+
+/**
+ * Add a column to a table that running collectors use. That takes a moment, but needs the
+ * table to itself, and every query that comes after a waiting `ALTER TABLE` waits behind it.
+ * So a long query or a backup would stop ingest. Each attempt therefore gives up after
+ * {@link COLUMN_LOCK_WAIT_MS} and lets the others through.
+ */
+async function addColumn(
+  client: PostgresClient,
+  schema: string,
+  { table, column }: NonNullable<PostgresMigration["newColumn"]>,
+  sql: string,
+  { onProgress, lockTimeoutMs = 120_000 }: MigratePostgresOptions,
+): Promise<void> {
+  const deadline = Date.now() + lockTimeoutMs;
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await migrationTransaction(client, onProgress, async (tx) => {
+        const [row] = await tx.query<{ found: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM pg_attribute
+             WHERE attrelid = to_regclass($1::text) AND attname = $2 AND NOT attisdropped
+           ) AS found`,
+          [`${schema}.${table}`, column],
+        );
+        if (row?.found) return;
+        const wait = Math.max(1, Math.min(COLUMN_LOCK_WAIT_MS, Math.trunc(lockTimeoutMs)));
+        await tx.command(`SET LOCAL lock_timeout = ${wait}`);
+        await tx.command(sql);
+      });
+      return;
+    } catch (error) {
+      if ((error as { code?: string }).code !== LOCK_NOT_AVAILABLE) throw error;
+      if (Date.now() + COLUMN_RETRY_PAUSE_MS >= deadline) {
+        throw new Error(
+          `Could not add the column ${column} to ${table}, because the table stayed in use. ` +
+            "Wait for long queries and backups on it to end, then start again.",
+          { cause: error },
+        );
+      }
+      if (attempt === 1) {
+        onProgress?.(`Waiting for the table ${table}, which is in use, to add a column.`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, COLUMN_RETRY_PAUSE_MS));
+    }
+  }
+}
+
 /**
  * Apply all Postgres migrations in order, creating the configured schema first.
  * Idempotent — safe to run on every boot, concurrently from multiple instances.
@@ -474,26 +555,28 @@ async function migrationTransaction(
  * docker-compose service and most managed providers create it for you).
  *
  * The migrations share one transaction, except for the index builds marked
- * `slowIndex`. A lock is held until its transaction ends, so a long build in the
- * shared one would stop running collectors from looking up API keys. During a
- * build of its own, they only can't write to that index's table. The build isn't
- * `CONCURRENTLY`: interrupted, that leaves an invalid index, which
- * `IF NOT EXISTS` then skips.
+ * `slowIndex` and the columns marked `newColumn`. A lock is held until its transaction
+ * ends, so a long build in the shared one would stop running collectors from looking up
+ * API keys. During a build of its own, they only can't write to that index's table. The
+ * build isn't `CONCURRENTLY`: interrupted, that leaves an invalid index, which `IF NOT
+ * EXISTS` then skips.
  */
 export async function migratePostgres(
   client: PostgresClient,
   settings: PostgresSettings,
-  { onProgress }: MigratePostgresOptions = {},
+  options: MigratePostgresOptions = {},
 ): Promise<void> {
+  const { onProgress } = options;
   const schema = assertSafeIdentifier(settings.schema);
   await migrationTransaction(client, onProgress, async (tx) => {
     await tx.command(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
     for (const migration of POSTGRES_MIGRATIONS) {
-      if (!migration.slowIndex) await tx.command(migration.sql);
+      if (!migration.slowIndex && !migration.newColumn) await tx.command(migration.sql);
     }
   });
 
-  for (const { slowIndex, sql } of POSTGRES_MIGRATIONS) {
+  for (const { slowIndex, newColumn, sql } of POSTGRES_MIGRATIONS) {
+    if (newColumn) await addColumn(client, schema, newColumn, sql, options);
     if (!slowIndex) continue;
     let started: number | undefined;
     await migrationTransaction(client, onProgress, async (tx) => {

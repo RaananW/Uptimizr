@@ -23,6 +23,7 @@ import {
   createDuckdbClient,
   diffParity,
   diffRowSchema,
+  diffSessionOrder,
   duckdbDialect,
   duckdbInsertEvents,
   migrateDuckdb,
@@ -35,7 +36,7 @@ import {
 } from "@uptimizr/db";
 import type { MssqlClient } from "../client.js";
 import { migrateMssql } from "../migrations.js";
-import { getSessionEvents, insertEvents } from "../events.js";
+import { getSessionEvents, insertEvents, streamSessionEvents } from "../events.js";
 import { runMssqlQuery } from "../queries.js";
 import {
   discardTestDatabase,
@@ -212,6 +213,16 @@ describe.skipIf(!available)("mssql parity (vs golden, vs duckdb)", () => {
       );
     }
   });
+
+  it("reads events of the same millisecond in the order they were sent", async () => {
+    const errors = await diffSessionOrder({
+      dialect: mssqlDialect,
+      insert: (events) => insertEvents(ms, events),
+      stream: (...args) => streamSessionEvents(ms, ...args),
+      query: (spec) => runMssqlQuery(ms, spec),
+    });
+    expect(errors, errors.join("\n")).toEqual([]);
+  }, 60_000);
 
   for (const parityCase of PARITY_CASES) {
     it(`matches golden: ${parityCase.name}`, async () => {

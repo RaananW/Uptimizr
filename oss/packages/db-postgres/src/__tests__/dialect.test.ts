@@ -179,4 +179,14 @@ describe("POSTGRES_MIGRATIONS", () => {
     expect(audit?.sql).toContain("CREATE TABLE IF NOT EXISTS agent_audit");
     expect(audit?.sql).toContain("CREATE INDEX IF NOT EXISTS agent_audit_project_at_idx");
   });
+
+  it("adds the column that orders events of one millisecond, without a default (ADR 0065)", () => {
+    // A default, or NOT NULL, can make the store write every row again.
+    for (const id of ["0022_events_event_order", "0023_node_samples_event_order"]) {
+      const migration = POSTGRES_MIGRATIONS.find((m) => m.id === id)!;
+      expect(migration.newColumn?.column, id).toBe("event_order");
+      expect(migration.sql, id).toContain("event_order bigint");
+      expect(migration.sql, id).not.toMatch(/DEFAULT|NOT NULL/);
+    }
+  });
 });

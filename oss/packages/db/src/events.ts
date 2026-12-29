@@ -181,6 +181,23 @@ export function toEventRow(event: AnyEvent): EventRow {
   };
 }
 
+let lastEventOrder = 0;
+
+/**
+ * Reserve `count` consecutive numbers for the `event_order` column and return the first
+ * (ADR 0065). The events of a batch take them in the order they were sent, which is what
+ * tells them apart when they share a `ts`.
+ *
+ * Numbers only ever go up within a process. They start from the clock, so that those of a
+ * restarted collector continue above the old ones, and stay below 2^53. Across collectors
+ * they mean nothing: there, `inserted_at` orders the batches.
+ */
+export function reserveEventOrder(count: number): number {
+  const first = Math.max(Date.now() * 1000, lastEventOrder + 1);
+  lastEventOrder = first + count - 1;
+  return first;
+}
+
 /** Per-session descriptor extracted from the session's `session_start` event. */
 export interface SessionMeta {
   sessionId: string;

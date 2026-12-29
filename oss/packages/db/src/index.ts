@@ -20,7 +20,7 @@ export type {
 } from "./env.js";
 
 // --- Engine-neutral event-row mapping (ADR 0020) ---
-export { toEventRow, formatUtcTimestamp } from "./events.js";
+export { toEventRow, formatUtcTimestamp, reserveEventOrder } from "./events.js";
 export type { EventRow, SessionMeta } from "./events.js";
 
 // --- Scene-actor transform mapping (node_transform → node_samples, ADR 0027) ---
@@ -518,6 +518,8 @@ export type { ParityRow, ParityCompareOptions } from "./parity/compare.js";
 export { GENERIC_PARITY_CASE_NAMES, PARITY_CASES } from "./parity/cases.js";
 export type { ParityCase } from "./parity/cases.js";
 export { diffRowSchema } from "./parity/rowSchema.js";
+export { diffSessionOrder } from "./parity/sessionOrder.js";
+export type { SessionOrderStore } from "./parity/sessionOrder.js";
 
 // --- Session narrative (ADR 0051 §7, design sketch §G.2) ---
 // The pure compaction of one session's raw event stream into an ordered,

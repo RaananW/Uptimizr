@@ -55,7 +55,11 @@
  */
 
 import type { Dialect, ParamType } from "./dialect.js";
-import { renderNearestRowJoin, type NearestRowJoinTokens } from "./relational.js";
+import {
+  renderNearestRowJoin,
+  renderStoredOrder,
+  type NearestRowJoinTokens,
+} from "./relational.js";
 
 /**
  * Format an epoch-millisecond timestamp as an ISO-8601 naive-UTC
@@ -204,6 +208,10 @@ export const mssqlDialect: Dialect = {
   },
   jsonFloat(column, ...path) {
     return `TRY_CONVERT(float, ${jsonAt(column, path)})`;
+  },
+  storedOrder(eventTypes) {
+    // Undocumented, but the only way to name a row of a table without a key.
+    return renderStoredOrder(eventTypes, "%%physloc%%");
   },
   // The daily rollups are query-time views (pre-grouped by day), so each read
   // GROUP BY sees exactly one source row per group and the "merge" of a single

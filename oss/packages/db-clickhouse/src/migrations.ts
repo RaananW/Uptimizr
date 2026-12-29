@@ -443,6 +443,20 @@ export const CLICKHOUSE_MIGRATIONS: ReadonlyArray<{ id: string; sql: string }> =
       ORDER BY (project_id, id);
     `,
   },
+  // Orders the events of a batch that share a `ts` (ADR 0065). Rows stored before it
+  // have 0. Adding a column changes metadata only: no part is rewritten.
+  {
+    id: "0018_events_event_order",
+    sql: /* sql */ `
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS event_order UInt64 DEFAULT 0;
+    `,
+  },
+  {
+    id: "0019_node_samples_event_order",
+    sql: /* sql */ `
+      ALTER TABLE node_samples ADD COLUMN IF NOT EXISTS event_order UInt64 DEFAULT 0;
+    `,
+  },
 ];
 
 /**

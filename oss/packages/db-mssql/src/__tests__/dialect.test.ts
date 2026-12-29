@@ -251,4 +251,14 @@ describe("MSSQL_MIGRATIONS", () => {
       expect(audit?.sql, column).toContain(column);
     }
   });
+
+  it("adds the column that orders events of one millisecond, without a default (ADR 0065)", () => {
+    // A default, or NOT NULL, can make the store write every row again.
+    for (const id of ["0025_events_event_order", "0026_node_samples_event_order"]) {
+      const migration = MSSQL_MIGRATIONS.find((m) => m.id === id)!;
+      expect(migration.newColumn?.column, id).toBe("event_order");
+      expect(migration.sql, id).toContain("event_order bigint");
+      expect(migration.sql, id).not.toMatch(/DEFAULT|NOT NULL/);
+    }
+  });
 });

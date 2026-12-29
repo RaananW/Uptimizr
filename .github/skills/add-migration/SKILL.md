@@ -72,8 +72,9 @@ before the template literal, matching the surrounding entries.
 ## 3. Store-specific guidance
 
 - **All stores:** match the column types and guards of the surrounding entries. New columns on
-  `events` need a sensible default so existing rows and the insert path stay valid. Don't reorder
-  or retype shipped columns. API keys store **only hashes**, never plaintext (ADR 0003).
+  `events` must be nullable or have a sensible default, so existing rows and the insert path stay
+  valid. Don't reorder or retype shipped columns. API keys store **only hashes**, never plaintext
+  (ADR 0003).
 - **DuckDB:** `IF NOT EXISTS` for DDL, `CREATE OR REPLACE` for views, a `WHERE` guard for a data
   backfill. A new table with a secondary index also needs that index in `BOOT_REBUILT_INDEXES`
   (ADR 0061), or a plain `DELETE` on it can invalidate the database after an unclean exit. `events`,
@@ -84,11 +85,14 @@ before the template literal, matching the surrounding entries.
   rows. Leaving the old rows in place, or filtering them on read, costs nothing at boot.
 - **Postgres:** the same guards. The run is one transaction behind an advisory lock, so several
   collector instances can boot at once. Its locks are held until it ends, so give an index on a table
-  that can be large a `slowIndex` name: it is then built in its own transaction. The same goes for SQL
-  Server.
+  that can be large a `slowIndex` name: it is then built in its own transaction. Mark a new column of
+  `events` or `node_samples` with `newColumn`: it is then added in its own transaction, which gives the
+  table free while it waits for a long query. Make it nullable without a default, so that no row is
+  rewritten (ADR 0065). All of this goes for SQL Server too.
 - **SQL Server:** `IF OBJECT_ID` (tables), `IF NOT EXISTS` over `sys.indexes`, `IF COL_LENGTH`
   (columns), `CREATE OR ALTER` (views and functions). Vectors are JSON arrays in `nvarchar`, not an
-  array type. The run is one transaction behind an application lock, apart from `slowIndex` entries.
+  array type. The run is one transaction behind an application lock, apart from `slowIndex` and
+  `newColumn` entries.
 - **ClickHouse:** `IF NOT EXISTS`. `events` is an append-only `MergeTree`; metadata tables are
   `ReplacingMergeTree`, deduped on read with `FINAL`. Daily rollups are plain views, not
   materialized views.
