@@ -5,6 +5,7 @@ import {
   rangeConditions,
   readSessionPages,
   reserveEventOrder,
+  sentOrder,
   SESSION_PAGE_ROWS,
   toEventRow,
   toNodeSampleRow,
@@ -201,7 +202,7 @@ function sessionPageSource(
       const rows = await client.query<{ payload: unknown }>(
         `SELECT payload FROM events
          WHERE project_id = $1 AND session_id = $2${inRange}
-         ORDER BY ts ASC, ${postgresDialect.storedOrder("mixed")}`,
+         ORDER BY ${sentOrder(postgresDialect, "mixed")}`,
         params,
       );
       const events: AnyEvent[] = [];
@@ -220,7 +221,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM node_samples
          WHERE project_id = $1 AND session_id = $2${inRange}
-         ORDER BY ts ASC, ${postgresDialect.storedOrder("single")}`,
+         ORDER BY ${sentOrder(postgresDialect, "single")}`,
         params,
       );
       return rows.map((row) =>

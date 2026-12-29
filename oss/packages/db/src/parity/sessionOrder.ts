@@ -6,7 +6,9 @@
  * events are inserted once for all cases. It writes to a project of its own, once per store.
  */
 
+import { setTimeout } from "node:timers/promises";
 import type { AnyEvent } from "@uptimizr/schema";
+import { EventOrder, insertAsCollector } from "../events.js";
 import { buildAggregateTrajectories, buildSessionTrajectory } from "../query/aggregations.js";
 import type { Dialect, QuerySpec } from "../query/dialect.js";
 
@@ -163,6 +165,23 @@ export async function diffSessionOrder(store: SessionOrderStore): Promise<string
   await store.insert(again!);
   const twice = await collect(store.stream(PROJECT, "sent twice", 3));
   check("batch sent twice", twice.map(label), [...again!, ...again!].map(label));
+
+  // The batches of one session go through two collectors in turn, and the clock of the first
+  // is two hours ahead. Only the time the database gives a batch tells which came first.
+  const ahead = new EventOrder(() => Date.now() + 3_600_000);
+  const behind = new EventOrder(() => Date.now() - 3_600_000);
+  const relayed = numbered(
+    "two collectors",
+    Array.from({ length: 6 }, () => [click(0), custom(0, 400), camera(0, 0), node(0)]),
+  );
+  for (const [i, batch] of relayed.entries()) {
+    await insertAsCollector(i % 2 ? behind : ahead, () => store.insert(batch));
+    await setTimeout(5); // two of the stores keep that time in milliseconds
+  }
+  for (const pageRows of [3, 5_000]) {
+    const read = await collect(store.stream(PROJECT, "two collectors", pageRows));
+    check("two collectors whose clocks differ", read.map(label), expected(relayed.flat()));
+  }
 
   // Two batches of a session that arrive together, as when a page closes: which one is first
   // is up to the network, but each stays in order.

@@ -104,6 +104,7 @@ export type {
 // the cross-engine parity harness). Each builder renders a `QuerySpec` for the
 // dialect it is given.
 export type { Dialect, ParamType, AsofJoinSpec } from "./query/dialect.js";
+export { sentOrder } from "./query/dialect.js";
 export { duckdbDialect, toDuckdbTimestamp } from "./query/duckdbDialect.js";
 export { clickhouseDialect, toClickhouseTimestamp } from "./query/clickhouseDialect.js";
 export {

@@ -5,6 +5,7 @@ import {
   rangeConditions,
   readSessionPages,
   reserveEventOrder,
+  sentOrder,
   SESSION_PAGE_ROWS,
   toEventRow,
   toNodeSampleRow,
@@ -150,7 +151,7 @@ function sessionPageSource(
       const rows = await client.query<{ payload: string }>(
         `SELECT payload FROM events
          WHERE project_id = {projectId:String} AND session_id = {sessionId:String}${rangeConditions(range, timestampAt)}
-         ORDER BY ts ASC, ${clickhouseDialect.storedOrder("mixed")}, payload`,
+         ORDER BY ${sentOrder(clickhouseDialect, "mixed")}, payload`,
         { projectId, sessionId },
       );
       const events: AnyEvent[] = [];
@@ -167,7 +168,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM node_samples
          WHERE project_id = {projectId:String} AND session_id = {sessionId:String}${rangeConditions(range, timestampAt)}
-         ORDER BY ts ASC, ${clickhouseDialect.storedOrder("single")}, node_id, bone_id, child_path`,
+         ORDER BY ${sentOrder(clickhouseDialect, "single")}, node_id, bone_id, child_path`,
         { projectId, sessionId },
       );
       return rows.map((row) =>

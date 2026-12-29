@@ -181,7 +181,20 @@ export function toEventRow(event: AnyEvent): EventRow {
   };
 }
 
-let lastEventOrder = 0;
+/** Hands out the numbers of `event_order` in one collector process, from its own clock. */
+export class EventOrder {
+  private last = 0;
+
+  constructor(private readonly clock: () => number = () => Date.now()) {}
+
+  reserve(count: number): number {
+    const first = Math.max(this.clock() * 1000, this.last + 1);
+    this.last = first + count - 1;
+    return first;
+  }
+}
+
+let thisCollector = new EventOrder();
 
 /**
  * Reserve `count` consecutive numbers for the `event_order` column and return the first
@@ -193,9 +206,21 @@ let lastEventOrder = 0;
  * they mean nothing: there, `inserted_at` orders the batches.
  */
 export function reserveEventOrder(count: number): number {
-  const first = Math.max(Date.now() * 1000, lastEventOrder + 1);
-  lastEventOrder = first + count - 1;
-  return first;
+  return thisCollector.reserve(count);
+}
+
+/**
+ * Run `insert` as if another collector did it. Only for the parity suite, which needs two of
+ * them in one process. A store reserves its numbers before it waits for anything.
+ */
+export function insertAsCollector<T>(collector: EventOrder, insert: () => T): T {
+  const previous = thisCollector;
+  thisCollector = collector;
+  try {
+    return insert();
+  } finally {
+    thisCollector = previous;
+  }
 }
 
 /** Per-session descriptor extracted from the session's `session_start` event. */

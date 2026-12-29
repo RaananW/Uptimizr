@@ -5,6 +5,7 @@ import {
   rangeConditions,
   readSessionPages,
   reserveEventOrder,
+  sentOrder,
   SESSION_PAGE_ROWS,
   toEventRow,
   toMssqlTimestamp,
@@ -226,7 +227,7 @@ function sessionPageSource(
       const rows = await client.query<{ payload: unknown }>(
         `SELECT payload FROM dbo.events
          WHERE project_id = @p1 AND session_id = @p2${inRange}
-         ORDER BY ts ASC, ${mssqlDialect.storedOrder("mixed")}`,
+         ORDER BY ${sentOrder(mssqlDialect, "mixed")}`,
         params,
       );
       const events: AnyEvent[] = [];
@@ -245,7 +246,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM dbo.node_samples
          WHERE project_id = @p1 AND session_id = @p2${inRange}
-         ORDER BY ts ASC, ${mssqlDialect.storedOrder("single")}`,
+         ORDER BY ${sentOrder(mssqlDialect, "single")}`,
         params,
       );
       return rows.map((row) =>
