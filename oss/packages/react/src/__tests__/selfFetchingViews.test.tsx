@@ -177,7 +177,7 @@ describe("the catalog panels", () => {
 
     // Neither changes the flow query, so the next live refresh isn't a filter change.
     const a = ctx("a", 1);
-    const settings = { ...a.settings, maxLinks: 20 };
+    const settings = { ...(a.settings as object), maxLinks: 20 } as never;
     expect(await flowScope({ ...a, settings })).toBe(await flowScope(a));
     const cameraMode = "viewer" as const;
     const filters = { ...a.filters, cameraMode };

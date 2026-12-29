@@ -36,6 +36,15 @@ const config: CollectorConfig = {
   trustProxy: false,
   bodyLimit: 1_048_576,
   cspMode: "strict",
+  auditRetentionDays: 30,
+  eventRetentionDays: 0,
+  auditDashboardRequests: false,
+  mcpHttpEnabled: false,
+  mcpMaxSessions: 50,
+  mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 interface Operation {

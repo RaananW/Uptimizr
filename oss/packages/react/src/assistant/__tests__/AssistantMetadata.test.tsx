@@ -26,7 +26,11 @@ vi.mock("@uptimizr/agent-core/providers/webllm", async (importActual) => ({
 
 function scriptedProvider(steps: ProviderResponse[]): LlmProvider {
   let i = 0;
-  return { complete: vi.fn(async () => steps[i++] ?? { kind: "final", content: "" }) };
+  return {
+    complete: vi.fn<LlmProvider["complete"]>(
+      async () => steps[i++] ?? { kind: "final", content: "" },
+    ),
+  };
 }
 
 interface Fakes {

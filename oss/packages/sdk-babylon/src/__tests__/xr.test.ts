@@ -95,7 +95,7 @@ describe("babylonXrCollector — pose sampling", () => {
     const left = makeController([1, 2, 3]);
     const { experience } = makeExperience([left]);
     const { ctx, emit } = makeCtx();
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
 
@@ -119,7 +119,7 @@ describe("babylonXrCollector — pose sampling", () => {
     const { experience } = makeExperience([left]);
     const { ctx, emit } = makeCtx();
     const raycast: XrRayProbe = () => ({ point: [4, 5, 6], name: "cube" });
-    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
 
@@ -142,7 +142,7 @@ describe("babylonXrCollector — discrete actions", () => {
       sampleMs: 100,
       capture: { pointerMove: false },
       raycast,
-    }).start(ctx);
+    }).start(ctx)!;
 
     // Rising edge: pressed goes false → true.
     left._trigger.pressed = true;
@@ -177,7 +177,7 @@ describe("babylonXrCollector — discrete actions", () => {
     const handle = babylonXrCollector({
       experience,
       capture: { pointerMove: false },
-    }).start(ctx);
+    }).start(ctx)!;
 
     left._trigger.onButtonStateChangedObservable.fire({ pressed: true });
     left._trigger.onButtonStateChangedObservable.fire({ pressed: true }); // still held
@@ -195,7 +195,7 @@ describe("babylonXrCollector — discrete actions", () => {
       experience,
       capture: { pointerMove: false },
       raycast,
-    }).start(ctx);
+    }).start(ctx)!;
 
     left._squeeze.onButtonStateChangedObservable.fire({ pressed: true });
 
@@ -216,7 +216,7 @@ describe("babylonXrCollector — discrete actions", () => {
     const handle = babylonXrCollector({
       experience,
       capture: { pointerMove: false },
-    }).start(ctx);
+    }).start(ctx)!;
 
     left._trigger.onButtonStateChangedObservable.fire({ pressed: true });
 
@@ -238,7 +238,7 @@ describe("babylonXrCollector — lifecycle", () => {
     const handle = babylonXrCollector({
       experience,
       capture: { pointerMove: false },
-    }).start(ctx);
+    }).start(ctx)!;
 
     // A controller appears mid-session → its trigger is wired.
     const added = makeController([1, 2, 3]);
@@ -261,7 +261,7 @@ describe("babylonXrCollector — lifecycle", () => {
     const left = makeController([1, 2, 3]);
     const { experience, input } = makeExperience([left]);
     const { ctx, emit } = makeCtx();
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
     expect(emit).toHaveBeenCalledTimes(1);
@@ -289,7 +289,7 @@ describe("babylonXrCollector — XR state gating", () => {
       onStateChangedObservable,
     };
     const { ctx, emit } = makeCtx();
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     // Booted on desktop: no timer runs before entering XR.
     vi.advanceTimersByTime(300);
@@ -318,7 +318,7 @@ describe("babylonXrCollector — XR state gating", () => {
       onStateChangedObservable: fakeObservable<number>(),
     };
     const { ctx, emit } = makeCtx();
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
     expect(emit).toHaveBeenCalledTimes(1);
@@ -333,7 +333,7 @@ describe("babylonXrCollector — tracking quality (ADR 0048)", () => {
     const { experience, input } = makeExperience([left]);
     const { ctx } = makeCtx();
     const report = ctx.reportCapabilityChange as ReturnType<typeof vi.fn>;
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     // Controller drops out of the registry (tracking lost): no event yet.
     input.onControllerRemovedObservable.fire(left);
@@ -362,7 +362,7 @@ describe("babylonXrCollector — tracking quality (ADR 0048)", () => {
     const { experience, input } = makeExperience([hand]);
     const { ctx } = makeCtx();
     const report = ctx.reportCapabilityChange as ReturnType<typeof vi.fn>;
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     input.onControllerRemovedObservable.fire(hand);
     const recovered = makeController([0, 0, 0]);
@@ -383,7 +383,7 @@ describe("babylonXrCollector — tracking quality (ADR 0048)", () => {
     const { experience, input } = makeExperience([left]);
     const { ctx } = makeCtx();
     const report = ctx.reportCapabilityChange as ReturnType<typeof vi.fn>;
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     // A brand-new controller joins (initial connect, not a recovery).
     input.onControllerAddedObservable.fire(makeController([0, 0, 0]));
@@ -401,7 +401,7 @@ describe("babylonXrCollector — tracking quality (ADR 0048)", () => {
     const { experience, input } = makeExperience([left]);
     const { ctx } = makeCtx();
     const report = ctx.reportCapabilityChange as ReturnType<typeof vi.fn>;
-    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100 }).start(ctx)!;
 
     // Simulate Babylon clearing the input source at teardown of the controller.
     (left as { inputSource?: unknown }).inputSource = null;
@@ -430,7 +430,7 @@ describe("babylonXrCollector — tracking quality (ADR 0048)", () => {
       experience,
       sampleMs: 100,
       capture: { tracking: false },
-    }).start(ctx);
+    }).start(ctx)!;
 
     input.onControllerRemovedObservable.fire(left);
     input.onControllerAddedObservable.fire(makeController([0, 0, 0]));
@@ -456,7 +456,7 @@ describe("babylonXrCollector when a custom raycast throws", () => {
   it("sends every controller's pose without a hit, and warns once", () => {
     const { experience } = makeExperience([makeController([1, 2, 3]), makeController([0, 1, 0])]);
     const { ctx, emit } = makeCtx();
-    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx)!;
 
     vi.advanceTimersByTime(300);
 
@@ -479,7 +479,7 @@ describe("babylonXrCollector when a custom raycast throws", () => {
     const left = makeController([1, 2, 3]);
     const { experience } = makeExperience([left]);
     const { ctx, emit } = makeCtx();
-    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx);
+    const handle = babylonXrCollector({ experience, sampleMs: 100, raycast }).start(ctx)!;
 
     left._trigger.onButtonStateChangedObservable.fire({ pressed: true });
     left._squeeze.onButtonStateChangedObservable.fire({ pressed: true });

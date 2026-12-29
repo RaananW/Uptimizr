@@ -88,7 +88,7 @@ function record(camera: Camera, meshes: unknown[] = []) {
       return (snapshot: Snapshot) => aggregator.ingest(snapshot);
     },
     now: () => now,
-  } as unknown as CollectorContext);
+  } as unknown as CollectorContext)!;
 
   return {
     handle,
@@ -181,7 +181,7 @@ describe(`a ${BUILD}-handed build of Babylon Lite`, () => {
     ]);
     await step(100);
     handle.stop();
-    const seen = sent("mesh_visibility") as Array<Record<string, number>>;
+    const seen = sent("mesh_visibility") as Array<Record<string, unknown>>;
     expect(seen.map((event) => event.mesh)).toEqual(["seen"]);
     expect(seen[0]).toMatchObject({ bounds: near(BOX) });
     expect(seen[0]!.centeredMs).toBeGreaterThan(0);

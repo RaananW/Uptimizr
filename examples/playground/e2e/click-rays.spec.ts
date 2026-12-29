@@ -101,13 +101,13 @@ test("flat-pointer click rays reconstruct the camera near-plane origin", async (
     (e) => e.type === "pointer_click" && e.screen?.length === 2 && e.hitPoint?.length === 3,
   );
   expect(clicks.length, "exactly one flat click should have hit the central mesh").toBe(1);
-  const click = clicks[0];
+  const click = clicks[0]!;
 
   // 3) Replicate the collector's ASOF join: the latest `camera_sample` carrying a
   //    position at or before the click is the one the origin is reconstructed from.
   const joined = events
     .filter((e) => e.type === "camera_sample" && e.position?.length === 3 && e.ts <= click.ts)
-    .sort((a, b) => b.ts - a.ts)[0];
+    .sort((a, b) => b.ts - a.ts)[0]!;
   expect(joined, "the click should ASOF-join to a preceding camera_sample").toBeTruthy();
 
   // The new capture path: aspect + near reached the store alongside fov, all finite
@@ -146,7 +146,7 @@ test("flat-pointer click rays reconstruct the camera near-plane origin", async (
     )
     .toBe(1);
 
-  const ray = rays[0];
+  const ray = rays[0]!;
   expect(ray.count).toBe(1);
   expect(Number(ray.origin_x)).toBeCloseTo(expected[0], 4);
   expect(Number(ray.origin_y)).toBeCloseTo(expected[1], 4);

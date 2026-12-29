@@ -42,7 +42,7 @@ function findMixedColumnInequalityJoinOn(sql: string): string | undefined {
   let m: RegExpExecArray | null;
   while ((m = joinRe.exec(sql)) !== null) {
     const isAsof = m[1] != null;
-    const onClause = m[2];
+    const onClause = m[2]!;
     if (!isAsof && mixedIneqRe.test(onClause)) return onClause.trim();
   }
   return undefined;

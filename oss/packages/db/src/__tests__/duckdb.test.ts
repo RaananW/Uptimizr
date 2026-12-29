@@ -359,10 +359,10 @@ describe("duckdb store", () => {
       count: number;
     }>(db, buildClickGazeRay(PID, { ...RANGE, cellSize: 1 }, duckdbDialect));
     expect(rays).toHaveLength(1);
-    expect(Number(rays[0].origin_x)).toBeCloseTo(1.5);
-    expect(Number(rays[0].origin_y)).toBeCloseTo(1.6);
-    expect(Number(rays[0].origin_z)).toBeCloseTo(0.5);
-    expect(rays[0].mesh).toBe("panel");
+    expect(Number(rays[0]!.origin_x)).toBeCloseTo(1.5);
+    expect(Number(rays[0]!.origin_y)).toBeCloseTo(1.6);
+    expect(Number(rays[0]!.origin_z)).toBeCloseTo(0.5);
+    expect(rays[0]!.mesh).toBe("panel");
   });
 
   it("keeps a pose click even when the session has no camera sample", async () => {
@@ -382,7 +382,7 @@ describe("duckdb store", () => {
       buildClickGazeRay(PID, { ...RANGE, cellSize: 1 }, duckdbDialect),
     );
     expect(rays.reduce((n, r) => n + Number(r.count), 0)).toBe(1);
-    expect(Number(rays[0].origin_y)).toBeCloseTo(1.6);
+    expect(Number(rays[0]!.origin_y)).toBeCloseTo(1.6);
   });
 
   it("drops a flat click with no camera sample to fall back to", async () => {
@@ -418,7 +418,7 @@ describe("duckdb store", () => {
     const hlen = Math.sqrt(dx * dx + dz * dz);
     const offR = (2 * screen[0] - 1) * near * Math.tan(fov / 2) * aspect;
     const offU = (1 - 2 * screen[1]) * near * Math.tan(fov / 2);
-    const expected = [
+    const expected: [number, number, number] = [
       position[0] + (dx * near) / dlen + (dz / hlen) * offR + (-(dx * dy) / (dlen * hlen)) * offU,
       position[1] + (dy * near) / dlen + (hlen / dlen) * offU,
       position[2] + (dz * near) / dlen + (-dx / hlen) * offR + (-(dy * dz) / (dlen * hlen)) * offU,
@@ -441,11 +441,11 @@ describe("duckdb store", () => {
       mesh: string;
     }>(db, buildClickGazeRay(PID, { ...RANGE, cellSize: 1 }, duckdbDialect));
     expect(rays).toHaveLength(1);
-    expect(Number(rays[0].origin_x)).toBeCloseTo(expected[0], 9);
-    expect(Number(rays[0].origin_y)).toBeCloseTo(expected[1], 9);
-    expect(Number(rays[0].origin_z)).toBeCloseTo(expected[2], 9);
+    expect(Number(rays[0]!.origin_x)).toBeCloseTo(expected[0], 9);
+    expect(Number(rays[0]!.origin_y)).toBeCloseTo(expected[1], 9);
+    expect(Number(rays[0]!.origin_z)).toBeCloseTo(expected[2], 9);
     // The reconstructed origin must differ from the raw camera point.
-    expect(Number(rays[0].origin_x)).not.toBeCloseTo(0, 3);
+    expect(Number(rays[0]!.origin_x)).not.toBeCloseTo(0, 3);
   });
 
   it("falls back to the camera position when intrinsics are missing (#22)", async () => {
@@ -468,9 +468,9 @@ describe("duckdb store", () => {
       origin_z: number;
     }>(db, buildClickGazeRay(PID, { ...RANGE, cellSize: 1 }, duckdbDialect));
     expect(rays).toHaveLength(1);
-    expect(Number(rays[0].origin_x)).toBeCloseTo(5);
-    expect(Number(rays[0].origin_y)).toBeCloseTo(6);
-    expect(Number(rays[0].origin_z)).toBeCloseTo(7);
+    expect(Number(rays[0]!.origin_x)).toBeCloseTo(5);
+    expect(Number(rays[0]!.origin_y)).toBeCloseTo(6);
+    expect(Number(rays[0]!.origin_z)).toBeCloseTo(7);
   });
 
   it("falls back to the camera position for a degenerate look-up/down view (#22)", async () => {
@@ -499,9 +499,9 @@ describe("duckdb store", () => {
       origin_z: number;
     }>(db, buildClickGazeRay(PID, { ...RANGE, cellSize: 1 }, duckdbDialect));
     expect(rays).toHaveLength(1);
-    expect(Number(rays[0].origin_x)).toBeCloseTo(1);
-    expect(Number(rays[0].origin_y)).toBeCloseTo(2);
-    expect(Number(rays[0].origin_z)).toBeCloseTo(3);
+    expect(Number(rays[0]!.origin_x)).toBeCloseTo(1);
+    expect(Number(rays[0]!.origin_y)).toBeCloseTo(2);
+    expect(Number(rays[0]!.origin_z)).toBeCloseTo(3);
   });
 
   it("computes the flow heatmap", async () => {
@@ -531,13 +531,13 @@ describe("duckdb store", () => {
       ),
     );
     expect(links).toHaveLength(1);
-    expect(links[0].mesh).toBe("box");
-    expect(Number(links[0].origin_vx)).toBe(1);
-    expect(Number(links[0].origin_vy)).toBe(2);
-    expect(Number(links[0].origin_vz)).toBe(3);
-    expect(Number(links[0].origin_x)).toBeCloseTo(1);
-    expect(Number(links[0].origin_y)).toBeCloseTo(2);
-    expect(Number(links[0].origin_z)).toBeCloseTo(3);
+    expect(links[0]!.mesh).toBe("box");
+    expect(Number(links[0]!.origin_vx)).toBe(1);
+    expect(Number(links[0]!.origin_vy)).toBe(2);
+    expect(Number(links[0]!.origin_vz)).toBe(3);
+    expect(Number(links[0]!.origin_x)).toBeCloseTo(1);
+    expect(Number(links[0]!.origin_y)).toBeCloseTo(2);
+    expect(Number(links[0]!.origin_z)).toBeCloseTo(3);
   });
 
   it("prefers the click ray origin for the standpoint (§7.8 / ADR 0011)", async () => {
@@ -570,10 +570,10 @@ describe("duckdb store", () => {
       ),
     );
     expect(links).toHaveLength(1);
-    expect(links[0].mesh).toBe("panel");
-    expect(Number(links[0].origin_x)).toBeCloseTo(1.5);
-    expect(Number(links[0].origin_y)).toBeCloseTo(1.6);
-    expect(Number(links[0].origin_z)).toBeCloseTo(0.5);
+    expect(links[0]!.mesh).toBe("panel");
+    expect(Number(links[0]!.origin_x)).toBeCloseTo(1.5);
+    expect(Number(links[0]!.origin_y)).toBeCloseTo(1.6);
+    expect(Number(links[0]!.origin_z)).toBeCloseTo(0.5);
   });
 
   it("filters position-aware flow to a single standpoint voxel (§7.8)", async () => {
@@ -606,8 +606,8 @@ describe("duckdb store", () => {
       ),
     );
     expect(links).toHaveLength(1);
-    expect(links[0].mesh).toBe("b");
-    expect(Number(links[0].origin_vx)).toBe(10);
+    expect(links[0]!.mesh).toBe("b");
+    expect(Number(links[0]!.origin_vx)).toBe(10);
   });
 
   // Three camera_samples tracing an L-shaped path used by the derived metrics:
@@ -1134,19 +1134,19 @@ describe("duckdb store", () => {
       p50_triangles: number;
     }>(db, buildResourcePercentiles(PID, RANGE, duckdbDialect));
     // s1 median heap = median(100,300) = 200; s2 = 200. Median across = 200.
-    expect(Number(res.sessions)).toBe(2);
-    expect(Number(res.samples)).toBe(3);
-    expect(Number(res.p50_js_heap_bytes)).toBe(200);
-    expect(Number(res.p50_triangles)).toBe(2000);
+    expect(Number(res?.sessions)).toBe(2);
+    expect(Number(res?.samples)).toBe(3);
+    expect(Number(res?.p50_js_heap_bytes)).toBe(200);
+    expect(Number(res?.p50_triangles)).toBe(2000);
 
     const [stab] = await runDuckdbQuery<{
       context_losses: number;
       compile_stalls: number;
       incidents: number;
     }>(db, buildStabilityCounts(PID, RANGE, duckdbDialect));
-    expect(Number(stab.context_losses)).toBe(1);
-    expect(Number(stab.compile_stalls)).toBe(2);
-    expect(Number(stab.incidents)).toBe(3);
+    expect(Number(stab?.context_losses)).toBe(1);
+    expect(Number(stab?.compile_stalls)).toBe(2);
+    expect(Number(stab?.incidents)).toBe(3);
   });
 
   it("counts graphics_diagnostic incidents by severity/category/backend, folding rollups and markers (#16)", async () => {

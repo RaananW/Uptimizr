@@ -599,7 +599,7 @@ describe("capability-gated tools (#314, ADR 0051 §7)", () => {
     ]);
     try {
       const resource = await scoped.readResource({ uri: CAPABILITIES_URI });
-      const descriptor = JSON.parse(String(resource.contents[0]!.text)) as {
+      const descriptor = JSON.parse((resource.contents[0] as { text: string }).text) as {
         tools: { name: string }[];
       };
       expect(descriptor.tools.map((tool) => tool.name)).not.toContain("session_narrative");

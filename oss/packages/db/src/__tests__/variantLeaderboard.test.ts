@@ -119,9 +119,9 @@ describe("buildVariantLeaderboard", () => {
     await seed(db);
     const v = byVariant(await run(db, { ...RANGE, conversion: CONVERSION }));
     // sA converts after both red and blue; sB never converts; green has no conversion.
-    expect(v.red.conversions).toBe(1);
-    expect(v.blue.conversions).toBe(1);
-    expect(v.green.conversions).toBe(0);
+    expect(v.red!.conversions).toBe(1);
+    expect(v.blue!.conversions).toBe(1);
+    expect(v.green!.conversions).toBe(0);
   });
 
   it("averages dwell to the next boundary, skipping same-variant re-views", async () => {
@@ -129,11 +129,11 @@ describe("buildVariantLeaderboard", () => {
     const v = byVariant(await run(db, { ...RANGE, conversion: CONVERSION }));
     // red views: sA red→blue=2000; sB red@1000→green@8000=7000 (the red@4000
     // re-view is not a boundary); sB red@4000→green@8000=4000. avg = 13000/3.
-    expect(v.red.avg_dwell_ms).toBeCloseTo(13_000 / 3, 3);
+    expect(v.red!.avg_dwell_ms).toBeCloseTo(13_000 / 3, 3);
     // blue: sA blue@2000→add_to_cart@5000=3000; sC blue has no later boundary.
-    expect(v.blue.avg_dwell_ms).toBeCloseTo(3_000, 3);
+    expect(v.blue!.avg_dwell_ms).toBeCloseTo(3_000, 3);
     // green (last view) has no later boundary → excluded → coalesced to 0.
-    expect(v.green.avg_dwell_ms).toBe(0);
+    expect(v.green!.avg_dwell_ms).toBe(0);
   });
 
   it("reports zero conversions when no conversion is configured (dwell still spans switches)", async () => {
@@ -142,8 +142,8 @@ describe("buildVariantLeaderboard", () => {
     for (const row of Object.values(v)) expect(row.conversions).toBe(0);
     // `add_to_cart` is itself a `custom` variant, so it still bounds sA's blue
     // view as a switch — dwell is unchanged; only the conversion column drops.
-    expect(v.blue.avg_dwell_ms).toBeCloseTo(3_000, 3);
-    expect(v.red.avg_dwell_ms).toBeCloseTo(13_000 / 3, 3);
+    expect(v.blue!.avg_dwell_ms).toBeCloseTo(3_000, 3);
+    expect(v.red!.avg_dwell_ms).toBeCloseTo(13_000 / 3, 3);
   });
 
   it("resolves the next boundary across a long variant-switch sequence", async () => {
@@ -162,12 +162,12 @@ describe("buildVariantLeaderboard", () => {
     // red views: red@0→blue@3000=3000 (the red@1000 re-view is not a boundary);
     // red@1000→blue@3000=2000; red@5000→add_to_cart@9000=4000. avg = 9000/3.
     expect(v.red).toMatchObject({ views: 3, sessions: 1, conversions: 1 });
-    expect(v.red.avg_dwell_ms).toBeCloseTo(9_000 / 3, 3);
+    expect(v.red!.avg_dwell_ms).toBeCloseTo(9_000 / 3, 3);
     // blue@3000→red@5000=2000 (a re-entry to an earlier variant is a switch).
     expect(v.blue).toMatchObject({ views: 1, conversions: 1 });
-    expect(v.blue.avg_dwell_ms).toBeCloseTo(2_000, 3);
+    expect(v.blue!.avg_dwell_ms).toBeCloseTo(2_000, 3);
     // add_to_cart is the last view → no later boundary → dwell coalesced to 0.
-    expect(v.add_to_cart.avg_dwell_ms).toBe(0);
+    expect(v.add_to_cart!.avg_dwell_ms).toBe(0);
   });
 
   it("honors a narrowing variant predicate and the row limit", async () => {
@@ -215,10 +215,10 @@ describe("buildVariantLeaderboard", () => {
 
       const v = byVariant(await run(db, OPTS));
       // red 0.4 against 0.2, pooled 68/240: z = 0.2 / sqrt(p(1-p)(1/100 + 1/140)) = 3.39.
-      expect(v.red.p).toBeCloseTo(0.000699, 5);
-      expect(v.red.ci95[0]).toBeGreaterThan(0);
-      expect(v.red.ci95[0]).toBeLessThan(0.2);
-      expect(v.red.ci95[1]).toBeGreaterThan(0.2);
+      expect(v.red!.p).toBeCloseTo(0.000699, 5);
+      expect(v.red!.ci95[0]).toBeGreaterThan(0);
+      expect(v.red!.ci95[0]).toBeLessThan(0.2);
+      expect(v.red!.ci95[1]).toBeGreaterThan(0.2);
       expect(v.purchase).toMatchObject(UNTESTED);
       // The counts behind the test stay in the row.
       expect(v.red).toMatchObject({ started_sessions: 100, started_conversions: 40 });
@@ -393,10 +393,10 @@ describe("buildVariantLeaderboard", () => {
     it("gives two variants one p-value and mirrored intervals", async () => {
       await insertEvents(db, [...cohort("red", 100, 40), ...cohort("blue", 80, 16)]);
       const v = byVariant(await run(db, OPTS));
-      expect(v.red.p).not.toBeNull();
-      expect(v.blue.p).toBe(v.red.p);
-      expect(v.blue.ci95[0]).toBeCloseTo(-(v.red.ci95[1] as number), 6);
-      expect(v.blue.ci95[1]).toBeCloseTo(-(v.red.ci95[0] as number), 6);
+      expect(v.red!.p).not.toBeNull();
+      expect(v.blue!.p).toBe(v.red!.p);
+      expect(v.blue!.ci95[0]).toBeCloseTo(-(v.red!.ci95[1] as number), 6);
+      expect(v.blue!.ci95[1]).toBeCloseTo(-(v.red!.ci95[0] as number), 6);
     });
 
     it("counts a named variant in the rest when its row isn't returned", async () => {
@@ -412,7 +412,7 @@ describe("buildVariantLeaderboard", () => {
       // `variant` picks the rows, not who is compared.
       const onlyRed = await run(db, { ...OPTS, variant: { type: "custom", name: "red" } });
       expect(onlyRed.map(({ variant }) => variant)).toEqual(["red"]);
-      const { avg_dwell_ms: _, ...tested } = all.red;
+      const { avg_dwell_ms: _, ...tested } = all.red!;
       expect(onlyRed[0]).toMatchObject(tested);
     });
 

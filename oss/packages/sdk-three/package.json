@@ -49,7 +49,7 @@
     "bundle:global": "node ../../../scripts/bundle-global.mjs src/index.ts --engine=three --global-name=Uptimizr --banner=\"/* @uptimizr/three standalone bundle (global) — Apache-2.0. Inject via a <script> tag into a page that runs three.js; exposes window.Uptimizr. three is never bundled: it is read when first used from window.THREE, which the page must set. */\" --outfile=dist/uptimizr-three.global.js",
     "bundle:watch": "esbuild src/index.ts --bundle --format=esm --platform=browser --target=es2022 --external:three --sourcemap --watch --outfile=dist/uptimizr-three.js",
     "dev": "tsc -p tsconfig.json --watch",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "lint": "eslint .",
     "clean": "rimraf dist"

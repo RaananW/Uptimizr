@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ProviderRequest } from "../provider.js";
+import type { ProviderRequest } from "../../provider.js";
 import { createHostedProvider, HostedProviderError } from "../hosted.js";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -21,7 +21,7 @@ const request: ProviderRequest = {
 
 describe("hosted provider — OpenAI-compatible", () => {
   it("POSTs an OpenAI chat-completion and parses a final answer", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ choices: [{ message: { content: "42 sessions." } }] }),
     );
     const provider = createHostedProvider({
@@ -29,7 +29,7 @@ describe("hosted provider — OpenAI-compatible", () => {
       endpoint: "https://api.example.com/v1",
       apiKey: "sk-test",
       model: "gpt-x",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const res = await provider.complete(request);
@@ -37,9 +37,9 @@ describe("hosted provider — OpenAI-compatible", () => {
     expect(res).toEqual({ kind: "final", content: "42 sessions." });
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe("https://api.example.com/v1/chat/completions");
-    expect((init as RequestInit).method).toBe("POST");
-    expect((init as RequestInit).headers).toMatchObject({ authorization: "Bearer sk-test" });
-    const body = JSON.parse((init as RequestInit).body as string);
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toMatchObject({ authorization: "Bearer sk-test" });
+    const body = JSON.parse(init?.body as string);
     expect(body.model).toBe("gpt-x");
     expect(body.tools[0].function.name).toBe("list_sessions");
     expect(body.messages).toEqual([
@@ -49,7 +49,7 @@ describe("hosted provider — OpenAI-compatible", () => {
   });
 
   it("parses tool calls with JSON-string arguments", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({
         choices: [
           {
@@ -72,7 +72,7 @@ describe("hosted provider — OpenAI-compatible", () => {
       endpoint: "https://api.example.com/v1/",
       apiKey: "k",
       model: "m",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const res = await provider.complete(request);
@@ -86,7 +86,7 @@ describe("hosted provider — OpenAI-compatible", () => {
   });
 
   it("omits tools and tool_choice when no tools are offered (forced final-answer turn)", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ choices: [{ message: { content: "You have 42 sessions." } }] }),
     );
     const provider = createHostedProvider({
@@ -94,7 +94,7 @@ describe("hosted provider — OpenAI-compatible", () => {
       endpoint: "https://api.example.com/v1",
       apiKey: "k",
       model: "m",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     // A tools-less request (the loop's forced synthesis pass) must not send any
@@ -111,19 +111,19 @@ describe("hosted provider — OpenAI-compatible", () => {
   });
 
   it("throws HostedProviderError on a non-2xx response", async () => {
-    const fetchImpl = vi.fn(async () => new Response("nope", { status: 401 }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => new Response("nope", { status: 401 }));
     const provider = createHostedProvider({
       api: "openai",
       endpoint: "https://api.example.com/v1",
       apiKey: "k",
       model: "m",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     await expect(provider.complete(request)).rejects.toBeInstanceOf(HostedProviderError);
   });
 
   it("trims trailing slashes in linear time (no ReDoS on pathological endpoints)", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ choices: [{ message: { content: "ok" } }] }),
     );
     // A user-supplied endpoint with a huge run of trailing slashes must not
@@ -134,7 +134,7 @@ describe("hosted provider — OpenAI-compatible", () => {
       endpoint,
       apiKey: "k",
       model: "m",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const start = Date.now();
@@ -147,7 +147,7 @@ describe("hosted provider — OpenAI-compatible", () => {
 
 describe("hosted provider — Anthropic", () => {
   it("POSTs an Anthropic message with the browser-access header and system prompt", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ content: [{ type: "text", text: "hello" }] }),
     );
     const provider = createHostedProvider({
@@ -155,7 +155,7 @@ describe("hosted provider — Anthropic", () => {
       endpoint: "https://api.anthropic.com/v1",
       apiKey: "ak-test",
       model: "claude-x",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const res = await provider.complete(request);
@@ -163,12 +163,12 @@ describe("hosted provider — Anthropic", () => {
     expect(res).toEqual({ kind: "final", content: "hello" });
     const [url, init] = fetchImpl.mock.calls[0]!;
     expect(url).toBe("https://api.anthropic.com/v1/messages");
-    expect((init as RequestInit).headers).toMatchObject({
+    expect(init?.headers).toMatchObject({
       "x-api-key": "ak-test",
       "anthropic-version": "2023-06-01",
       "anthropic-dangerous-direct-browser-access": "true",
     });
-    const body = JSON.parse((init as RequestInit).body as string);
+    const body = JSON.parse(init?.body as string);
     expect(body.model).toBe("claude-x");
     expect(body.max_tokens).toBe(1024);
     expect(body.system).toBe("be brief");
@@ -179,7 +179,7 @@ describe("hosted provider — Anthropic", () => {
   });
 
   it("parses Anthropic tool_use blocks into tool calls", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({
         content: [
           { type: "text", text: "checking" },
@@ -192,7 +192,7 @@ describe("hosted provider — Anthropic", () => {
       endpoint: "https://api.anthropic.com/v1",
       apiKey: "k",
       model: "m",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const res = await provider.complete(request);
@@ -205,7 +205,7 @@ describe("hosted provider — Anthropic", () => {
   });
 
   it("omits tools when no tools are offered (forced final-answer turn)", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ content: [{ type: "text", text: "final answer" }] }),
     );
     const provider = createHostedProvider({
@@ -213,7 +213,7 @@ describe("hosted provider — Anthropic", () => {
       endpoint: "https://api.anthropic.com/v1",
       apiKey: "k",
       model: "m",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const res = await provider.complete({

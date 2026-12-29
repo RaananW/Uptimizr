@@ -31,6 +31,9 @@ const config: CollectorConfig = {
   mcpHttpEnabled: false,
   mcpMaxSessions: 50,
   mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 /**
@@ -76,6 +79,11 @@ const KEYS: Record<string, ResolvedApiKey> = {
   },
 };
 
+/** Stands in for a store method no test here reaches, and fails loudly if one does. */
+const notFaked = (): never => {
+  throw new Error("makeStore() does not fake this store method; pass it as an override");
+};
+
 function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
   inserted: AnyEvent[];
   audit: AgentAuditEntry[];
@@ -83,6 +91,7 @@ function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
   const inserted: AnyEvent[] = [];
   const audit: AgentAuditEntry[] = [];
   return {
+    engine: "duckdb",
     inserted,
     audit,
     resolveApiKey: async (key) => KEYS[key] ?? null,
@@ -405,6 +414,45 @@ function makeStore(overrides: Partial<CollectorStore> = {}): CollectorStore & {
     getSceneRegions: async () => [],
     listSceneRegions: async () => [],
     close: async () => {},
+    runMetric: notFaked,
+    describeMetric: notFaked,
+    pruneEvents: notFaked,
+    viewCoverageHistogram: notFaked,
+    cameraPositionHeatmap: notFaked,
+    sessionTrajectory: notFaked,
+    aggregateTrajectories: notFaked,
+    topMeshesBySource: notFaked,
+    topMeshesTrend: notFaked,
+    meshInteractionKinds: notFaked,
+    reachability: notFaked,
+    renderScaleTruth: notFaked,
+    topInputActions: notFaked,
+    customEventVocabulary: notFaked,
+    metricBuckets: notFaked,
+    sceneRetention: notFaked,
+    createAnnotation: notFaked,
+    listAnnotations: notFaked,
+    deleteAnnotation: notFaked,
+    putGlossaryEntry: notFaked,
+    listGlossary: notFaked,
+    deleteGlossaryEntry: notFaked,
+    createSavedAnalysis: notFaked,
+    listSavedAnalyses: notFaked,
+    deleteSavedAnalysis: notFaked,
+    createPanelSpec: notFaked,
+    listPanelSpecs: notFaked,
+    updatePanelSpec: notFaked,
+    deletePanelSpec: notFaked,
+    listSubscriptions: notFaked,
+    listEnabledSubscriptions: notFaked,
+    getSubscription: notFaked,
+    createSubscription: notFaked,
+    setSubscriptionEnabled: notFaked,
+    deleteSubscription: notFaked,
+    recordSubscriptionOutcome: notFaked,
+    getWebhookSecret: notFaked,
+    recordSubscriptionEvent: notFaked,
+    listSubscriptionEvents: notFaked,
     ...overrides,
   };
 }

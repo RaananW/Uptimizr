@@ -32,7 +32,7 @@ describe("isPanelDefinition", () => {
     expect(isPanelDefinition(validPanel)).toBe(true);
   });
 
-  it.each([
+  it.each<[string, unknown]>([
     ["null", null],
     ["missing id", { title: "x", render: () => null }],
     ["empty id", { id: "", title: "x", render: () => null }],
@@ -213,7 +213,7 @@ describe("mergePanels", () => {
     const remote: PanelDefinition<unknown> = { ...validPanel, id: "dup", title: "remote" };
     const { panels, errors } = mergePanels([builtin], [remote]);
     expect(panels).toHaveLength(1);
-    expect(panels[0].title).toBe("builtin");
+    expect(panels[0]!.title).toBe("builtin");
     expect(errors[0]).toMatchObject({ code: "invalid-panel", source: "dup" });
   });
 });

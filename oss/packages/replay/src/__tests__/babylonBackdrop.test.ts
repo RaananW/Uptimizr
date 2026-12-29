@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AnyEvent } from "@uptimizr/schema";
 import { createBabylonReplayDriver } from "../drivers/babylon.js";
-import { loadSceneBackdrop } from "../drivers/babylonBackdrop.js";
+import { loadSceneBackdrop, type LoadBabylonBackdropOptions } from "../drivers/babylonBackdrop.js";
 import type { BackdropAssetContainer } from "../drivers/backdrop.js";
+
+type BackdropLoad = NonNullable<LoadBabylonBackdropOptions["load"]>;
 
 /** A fake Babylon `AssetContainer` recording the calls the backdrop core makes. */
 function fakeContainer(overrides: Partial<BackdropAssetContainer> = {}): BackdropAssetContainer {
@@ -21,7 +23,7 @@ describe("loadSceneBackdrop", () => {
   it("adds the loaded asset to the scene and exposes its nodes", async () => {
     const container = fakeContainer();
     const scene = { id: "scene" } as never;
-    const load = vi.fn(async () => container);
+    const load = vi.fn<BackdropLoad>(async () => container);
 
     const backdrop = await loadSceneBackdrop(scene, "https://cdn.example.com/room.glb", { load });
 
@@ -38,7 +40,7 @@ describe("loadSceneBackdrop", () => {
 
   it("accepts a File source (drag-and-drop) and forwards the plugin extension", async () => {
     const container = fakeContainer();
-    const load = vi.fn(async () => container);
+    const load = vi.fn<BackdropLoad>(async () => container);
     const file = { name: "dropped" } as unknown as File;
 
     await loadSceneBackdrop({} as never, file, { load, pluginExtension: ".glb" });

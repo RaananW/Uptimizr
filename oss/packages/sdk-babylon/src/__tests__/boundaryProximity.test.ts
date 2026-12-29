@@ -157,7 +157,7 @@ describe("babylonBoundaryCollector", () => {
       experience: { baseExperience: { sessionManager: manager } },
       nearMeters: 0.5,
       sampleMs: 0,
-    }).start(ctx);
+    }).start(ctx)!;
 
     state.pos = { x: 1.8, y: 1.6, z: 0 };
     onXRFrameObservable.fire(frame);
@@ -205,7 +205,7 @@ describe("babylonBoundaryCollector", () => {
 
   it("does not throw when no session manager is present", () => {
     const { ctx } = makeCtx();
-    const handle = babylonBoundaryCollector({ experience: {} }).start(ctx);
+    const handle = babylonBoundaryCollector({ experience: {} }).start(ctx)!;
     expect(() => handle.stop()).not.toThrow();
   });
 });

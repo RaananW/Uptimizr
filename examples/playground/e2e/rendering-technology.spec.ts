@@ -55,7 +55,7 @@ test("rendering-technology panel renders the always-on api/backend/shading-langu
   request,
 }) => {
   const [gpu] = await seedSessions(request, `e2e-rt-${Date.now()}`);
-  await waitForEventTypes(request, gpu, ["session_start"]);
+  await waitForEventTypes(request, gpu!, ["session_start"]);
 
   await loadDashboard(page);
 

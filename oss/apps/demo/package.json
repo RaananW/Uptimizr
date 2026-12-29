@@ -11,7 +11,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "prepare-embeds": "node scripts/prepare-embeds.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "lint": "eslint .",
     "test": "vitest run",
     "clean": "rimraf dist public/playground public/dashboard",

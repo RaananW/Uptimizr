@@ -78,6 +78,12 @@ jobs:
       - name: Blog notes are valid
         run: pnpm blog:notes:check ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '' }}
 
+      # Vitest and Playwright don't check types, so a test file that no `typecheck`
+      # script reads can go wrong unnoticed (#420). This fails when a package leaves
+      # a TypeScript file out, or builds its tests into `dist`.
+      - name: Type check covers every package's tests
+        run: pnpm typecheck:coverage:check
+
       - name: Test the repo scripts
         run: pnpm test:scripts
 

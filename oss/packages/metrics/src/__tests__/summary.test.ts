@@ -25,6 +25,7 @@ import {
   getMetric,
   type DimensionId,
   type MetricDefinition,
+  type MetricId,
 } from "../index.js";
 import {
   clusterCells,
@@ -298,7 +299,7 @@ describe("summarizeRows — regrouped results", () => {
   ];
 
   /** The summary of rows that a query grouped by `dimensions`. */
-  function regrouped(id: string, dimensions: string[], rows: ResultRow[], maxRows?: number) {
+  function regrouped(id: MetricId, dimensions: string[], rows: ResultRow[], maxRows?: number) {
     return summarizeRows(id, rows, {
       query: { v: 1, metric: id, dimensions },
       maxRows,
@@ -355,12 +356,10 @@ describe("summarizeRows — regrouped results", () => {
       { mesh: "door", count: 2 },
       { mesh: "lamp", count: 1 },
     ];
-    for (const metric of ["top_meshes", "mesh_sources"]) {
+    for (const metric of ["top_meshes", "mesh_sources"] as const) {
       const asked = regrouped(metric, ["mesh"], rows);
       expect(asked.top.map((row) => row.label)).toEqual(["door", "lamp"]);
-      expect(asked.reading).toMatch(
-        new RegExp(`^${getMetric(metric as never)!.title}: door leads`),
-      );
+      expect(asked.reading).toMatch(new RegExp(`^${getMetric(metric)!.title}: door leads`));
     }
     // Grouped by nothing, a result is one row with no name.
     expect(regrouped("mesh_sources", [], [{ count: 3 }]).top[0]!.label).toBe("");

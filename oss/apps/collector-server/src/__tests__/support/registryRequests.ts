@@ -13,6 +13,7 @@
 
 import type { MetricDefinition } from "@uptimizr/metrics";
 import { PARITY_RANGE } from "@uptimizr/db";
+import type { SceneProxy } from "@uptimizr/schema";
 import type { CollectorConfig } from "../../config.js";
 
 /** A collector config with every gate open and every secret a test secret. */
@@ -49,22 +50,23 @@ export const TEST_CONFIG: CollectorConfig = {
 };
 
 /** Fixture scene proxy, so the `scene_representation` resource has a hit. */
-export const TEST_PROXY = {
-  version: 1 as const,
+export const TEST_PROXY: SceneProxy = {
+  version: 1,
   sceneId: "lobby",
-  kind: "aabb" as const,
-  bounds: [-2, 0, -2, 2, 3, 2] as [number, number, number, number, number, number],
-  upAxis: "y" as const,
+  kind: "aabb",
+  bounds: [-2, 0, -2, 2, 3, 2],
+  upAxis: "y",
   unitScale: 1,
   meshes: [
     {
       name: "floor",
-      aabb: [-2, 0, -2, 2, 0.1, 2] as [number, number, number, number, number, number],
+      aabb: [-2, 0, -2, 2, 0.1, 2],
     },
   ],
   meshCount: 1,
   contentHash: "abc123",
   capturedAt: 1_750_000_000_000,
+  sdkVersion: "0.1.0",
 };
 
 /** Path params every registry endpoint that declares one can be satisfied with. */

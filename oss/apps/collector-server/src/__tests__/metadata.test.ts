@@ -42,6 +42,12 @@ const config: CollectorConfig = {
   auditRetentionDays: 30,
   eventRetentionDays: 0,
   auditDashboardRequests: false,
+  mcpHttpEnabled: false,
+  mcpMaxSessions: 50,
+  mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 /** A writer key and a read-only key, both on the same project. */
@@ -123,7 +129,7 @@ describe("annotations", () => {
 
   it("filters by target and by overlapping window", async () => {
     const app = await makeApp();
-    const post = (payload: unknown) =>
+    const post = (payload: object) =>
       app.inject({ method: "POST", url: "/api/v1/annotations", headers: writer, payload });
 
     await post({ targetKind: "project", text: "standing" });
@@ -177,7 +183,7 @@ describe("annotations", () => {
 
   it("rejects payloads the schema bounds", async () => {
     const app = await makeApp();
-    const cases: unknown[] = [
+    const cases: object[] = [
       { targetKind: "mesh", text: "no target id" },
       { targetKind: "project", text: "" },
       { targetKind: "project", text: "x".repeat(2001) },

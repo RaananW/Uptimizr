@@ -19,6 +19,8 @@ connectors on `@uptimizr/web-export`.
 1. **Scaffold the package.**
    - Create `oss/packages/sdk-<engine>/` with its own `package.json`
      (`@uptimizr/<engine>`) and `tsconfig.json` extending the base config. ESM only.
+   - Add a `tsconfig.test.json` and run it from `typecheck`, as `oss/packages/sdk-three` does, so the
+     tests are type-checked (`pnpm typecheck:coverage:check` fails without it).
    - Add the engine library as a **peer dependency**, not a hard dependency.
 
 2. **Implement capture against the shared core.**

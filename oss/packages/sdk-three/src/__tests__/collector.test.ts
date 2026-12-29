@@ -136,6 +136,7 @@ function makeCtx(now = { value: 1000 }, config: Record<string, unknown> = {}) {
         ...(typeof opts.button === "number" ? { button: opts.button } : {}),
         ...(typeof opts.pressed === "boolean" ? { pressed: opts.pressed } : {}),
       } as EventInput),
+    reportCapabilityChange: () => {},
     setScene: () => {},
     setPositionProvider: () => {},
     createAggregation: (config: AggregatorConfig) => {
@@ -1756,7 +1757,7 @@ describe("threeCollector — scene actors / node_transform (ADR 0027 Tier 1)", (
     // Root (no childPath) + Body + Body/Hand.
     expect(nts).toHaveLength(3);
     expect(nts[0]).toMatchObject({ nodeId: "rig", position: [1, 2, -3] });
-    expect(nts[0].childPath).toBeUndefined();
+    expect(nts[0]!.childPath).toBeUndefined();
     expect(nts.find((e) => e.childPath === "Body")).toMatchObject({
       nodeId: "rig",
       position: [0, 5, 0],
@@ -1786,7 +1787,7 @@ describe("threeCollector — scene actors / node_transform (ADR 0027 Tier 1)", (
     const nts = events.filter((e) => e.type === "node_transform") as Array<Record<string, unknown>>;
     // Only the root is emitted: 'Hand' is at depth 2, beyond maxDepth 1.
     expect(nts).toHaveLength(1);
-    expect(nts[0].childPath).toBeUndefined();
+    expect(nts[0]!.childPath).toBeUndefined();
     handle.stop();
   });
 });
