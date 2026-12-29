@@ -202,6 +202,8 @@ describe("metric registry — internal consistency", () => {
       expect(metric.rowKey.length, metric.id).toBeGreaterThan(1);
       expect(new Set(metric.rowKey).size, metric.id).toBe(metric.rowKey.length);
       expect(metric.rowKey, metric.id).toContain(label);
+      // A longer key is named in part, starting with its first column.
+      if (metric.rowKey.length > 3) expect(metric.rowKey[0], metric.id).toBe(label);
       for (const column of metric.rowKey) expect(metric.columns, metric.id).toHaveProperty(column);
       // The key adds to the grain, so a dimension the rows are keyed by has to be in it.
       for (const dimension of metric.grainDimensions) {

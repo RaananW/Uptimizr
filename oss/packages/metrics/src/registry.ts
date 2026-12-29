@@ -900,8 +900,9 @@ export interface MetricDefinition {
    * each row by their values, in this order.
    *
    * Up to three are always named. Of a longer key, a summary names the first, and each
-   * further one only if rows would share a name without it, so put the most telling first.
-   * The key still has to be complete, or two rows can end up with one name.
+   * further one only if rows would share a name without it. So a longer key has to start
+   * with the `label` column. The key still has to be complete, or two rows can end up with one
+   * name.
    */
   rowKey?: readonly string[];
   /**

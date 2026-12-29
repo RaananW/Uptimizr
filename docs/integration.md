@@ -2126,14 +2126,17 @@ moves in either direction and each `value` keeps its sign. `insight_scene_health
 lowest first, so the digest leads with the scene in the most trouble. Below-sample
 movers rank after every mover that cleared its minimum sample.
 
-The `label` names its row, and different rows have different labels. Where a row is more than one mesh,
-scene or session, its label joins everything that tells it apart: `door · mouse` in `mesh_sources`,
-`s1 · door · 2026-12-14T09:31:04.000Z` in `rage_clicks`. A missing value among them reads
-`(unattributed)`, and a bare number comes with the name of its column, as in `door · bucket 3`. Four
-metrics would get very long labels: `perf_by_device`, `rendering_technology`, `aggregate_paths` and
-`session_trajectory`. Theirs have only the parts that this result needs, so `Apple GPU` in one answer can
-be `Apple GPU · macOS` in another. A label is for reading. To narrow a query to a row, use its `drill` or
-`drillQuery`, and to read the values one by one, use `table`.
+The `label` names its row. Different rows have different labels, save for rare cases such as a value that
+is literally `(unattributed)`. Where a row is more than one mesh, scene or session, its label joins
+everything that tells it apart: `door · mouse` in `mesh_sources`, `s1 · door · 2026-12-14T09:31:04.000Z`
+in `rage_clicks`. A missing value among them reads `(unattributed)`, and a bare number comes with the
+name of its column, as in `door · bucket 3`. Four metrics would get very long labels: `perf_by_device`,
+`rendering_technology`, `aggregate_paths` and `session_trajectory`. Theirs have only the parts that this
+result needs, so `Apple GPU` in one answer can be `Apple GPU · macOS` in another.
+
+A label is for reading. To read the values one by one, use `table` or `full`. To narrow a query, use the
+row's `drill` or `drillQuery` where it has one. A `drill` has only what the metric's own endpoint can
+filter by, which can be less than the whole row, and `drillQuery` comes only with the query endpoint.
 
 ```jsonc
 // GET /api/v1/meshes/top?since=…&limit=100&format=summary
