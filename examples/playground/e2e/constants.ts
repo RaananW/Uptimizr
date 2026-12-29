@@ -4,13 +4,14 @@ import { fileURLToPath } from "node:url";
 /**
  * Shared constants for the Playwright e2e harness: ports, the seeded project id,
  * and the API key. Imported by `playwright.config.ts` (to launch the servers with
- * matching env), the seed script (to provision the DuckDB store), and the specs
+ * matching env), the seed script (to provision the store), and the specs
  * (to query back).
  *
- * The harness runs against the **DuckDB single-file store** (ADR 0020), not the
- * in-memory store, so the dashboard's analytics aggregations (heatmaps, perf, top
- * meshes, input-source breakdown, …) have real data to render. The store is
- * provisioned deterministically by `e2e/seed.ts` before the collector boots.
+ * The harness runs against the **DuckDB single-file store** (ADR 0020) by default, or
+ * the one `COLLECTOR_STORE` selects (`store.ts`), not the in-memory store, so the
+ * dashboard's analytics aggregations (heatmaps, perf, top meshes, input-source
+ * breakdown, …) have real data to render. The store is provisioned deterministically
+ * by `e2e/seed.ts` before the collector boots.
  */
 export const COLLECTOR_PORT = 4319;
 export const PLAYGROUND_PORT = 5174;

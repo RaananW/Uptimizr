@@ -5,20 +5,24 @@ import {
   COLLECTOR_URL,
   DASHBOARD_PORT,
   DASHBOARD_URL,
-  DUCKDB_PATH,
   PLAYGROUND_PORT,
   PLAYGROUND_URL,
   PROJECT_ID,
 } from "./e2e/constants.js";
+import { resolveE2eStore } from "./e2e/store.js";
+
+/** DuckDB unless `COLLECTOR_STORE` says otherwise. A wrong setting fails here, before anything starts. */
+const store = await resolveE2eStore();
 
 /**
  * End-to-end harness for the consolidated playground + dashboard. Three servers
  * are booted for the run:
  *
  * 1. **Collector** against the OSS single-file **DuckDB store** (ADR 0020) — full
- *    analytics, zero external services. The store is provisioned deterministically
- *    by `e2e/seed.ts`, chained with `&&` so it closes its single-writer handle
- *    before the collector opens the same file.
+ *    analytics, zero external services — or, with `COLLECTOR_STORE`, against a running
+ *    Postgres, ClickHouse or SQL Server (`e2e/store.ts`). The store is provisioned
+ *    deterministically by `e2e/seed.ts`, chained with `&&` so it closes DuckDB's
+ *    single-writer handle before the collector opens the same file.
  * 2. **Playground** (Vite) — selects an engine via `?engine=<id>`; one server
  *    serves every engine, so the specs drive each from one origin.
  * 3. **Dashboard** (Next.js dev) — pointed at the collector via `NEXT_PUBLIC_*`,
@@ -77,7 +81,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      // Seed the DuckDB store first (single-writer: it must close before the
+      // Seed the store first (DuckDB is single-writer: it must close before the
       // collector opens the file), then boot the collector against it.
       // In CI the collector's request log goes to `e2e/.tmp/collector.log` (uploaded
       // with the Playwright artifacts) instead of the console, so a "timed out waiting
@@ -87,12 +91,12 @@ export default defineConfig({
         `pnpm --filter @uptimizr/collector-server exec tsx src/server.ts` +
         (process.env.CI ? " > e2e/.tmp/collector.log 2>&1" : ""),
       port: COLLECTOR_PORT,
-      reuseExistingServer: !process.env.CI,
+      // A collector that is already up may use another store, and was not seeded for this run.
+      reuseExistingServer: !process.env.CI && store.kind === "duckdb",
       timeout: 60_000,
       env: {
         VISITOR_HASH_SECRET: "e2e-secret",
-        COLLECTOR_STORE: "duckdb",
-        DUCKDB_PATH,
+        ...store.env,
         COLLECTOR_HOST: "127.0.0.1",
         COLLECTOR_PORT: String(COLLECTOR_PORT),
         COLLECTOR_CORS_ORIGINS: `${PLAYGROUND_URL},${DASHBOARD_URL}`,

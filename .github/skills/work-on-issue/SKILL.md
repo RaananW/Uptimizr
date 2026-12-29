@@ -61,7 +61,7 @@ Match tests to what the change touches; a change is not done until it is covered
   user-facing capability or a new full-stack path (a new SSE/HTTP surface, a new dashboard panel
   or interaction, a new capture→collector→dashboard/replay flow) **must** add or extend a
   Playwright spec under `examples/playground/e2e/` that drives the real browser → SDK → collector
-  → dashboard/replay round trip. The harness boots the collector (DuckDB), the playground, and the
+  → dashboard/replay round trip. The harness boots the collector (DuckDB by default), the playground, and the
   dashboard together (`examples/playground/playwright.config.ts`); run it with
   `pnpm --filter @uptimizr/example-playground test:e2e` (one-time
   `pnpm --filter @uptimizr/example-playground test:e2e:install`). Cross-origin and

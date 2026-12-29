@@ -141,6 +141,15 @@ importers:
       '@uptimizr/db':
         specifier: workspace:*
         version: link:../../oss/packages/db
+      '@uptimizr/db-clickhouse':
+        specifier: workspace:*
+        version: link:../../oss/packages/db-clickhouse
+      '@uptimizr/db-mssql':
+        specifier: workspace:*
+        version: link:../../oss/packages/db-mssql
+      '@uptimizr/db-postgres':
+        specifier: workspace:*
+        version: link:../../oss/packages/db-postgres
       '@vitejs/plugin-react':
         specifier: ^6.3.1
         version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))

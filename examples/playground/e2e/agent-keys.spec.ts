@@ -21,8 +21,8 @@ import {
  *
  * The unit tests cover the capability parsing and the route guards against a
  * fake store. What only a full-stack run can prove is that a key minted with a
- * capability **set** in the real DuckDB store (`e2e/seed.ts` uses the same
- * `createApiKey` path the `uptimizr new-key` CLI drives) resolves through the
+ * capability **set** in a real store (`e2e/seed.ts` writes the same columns as
+ * the `createApiKey` the `uptimizr new-key` CLI drives) resolves through the
  * live collector with those capabilities, and that the tightened raw-session
  * gate holds on the **retention-enabled** harness — the configuration where the
  * old behaviour would have let a plain `query` key read raw per-session events.

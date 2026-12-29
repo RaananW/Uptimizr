@@ -198,14 +198,51 @@ E2E_SLOWMO=250 pnpm --filter @uptimizr/example-playground \
 > watch, target one test at a time — running the whole suite headed is heavier and
 > can flake on a busy machine.
 
-The Playwright harness runs against the **DuckDB single-file store** (ADR 0020),
-not the in-memory store, so the collector's analytics aggregations (top meshes,
+The Playwright harness runs against the **DuckDB single-file store** (ADR 0020) by
+default, not the in-memory store, so the collector's analytics aggregations (top meshes,
 perf, input-source breakdown, heatmaps, …) have real data to query and render.
 `e2e/seed.ts` provisions a throwaway DuckDB file (`e2e/.tmp/e2e.duckdb`) with a
 deterministic project + API key, then the collector boots against it — DuckDB is
 single-writer, so the seed runs-and-closes before the server opens the file
 (chained with `&&` in the webServer command). Playwright launches three servers:
 the collector, the Vite playground, and the Next.js dashboard.
+
+### Run it on Postgres, ClickHouse or SQL Server
+
+The harness reads `COLLECTOR_STORE` and that store's address from the environment, not
+from the repo-root `.env`. With the services of `infra/docker` (`pnpm stack:up`):
+
+```bash
+COLLECTOR_STORE=postgres \
+  POSTGRES_URL=postgresql://uptimizr:uptimizr@localhost:5432/uptimizr pnpm test:e2e
+
+COLLECTOR_STORE=clickhouse CLICKHOUSE_URL=http://localhost:8123 pnpm test:e2e
+
+COLLECTOR_STORE=mssql \
+  MSSQL_URL='Server=localhost,1433;Database=uptimizr_e2e;User Id=sa;Password=Uptimizr!Local1;Encrypt=false;TrustServerCertificate=true' \
+  pnpm test:e2e
+```
+
+In PowerShell, set the variables first. They stay set in that window:
+
+```powershell
+$env:COLLECTOR_STORE = 'clickhouse'; $env:CLICKHOUSE_URL = 'http://localhost:8123'; pnpm test:e2e
+```
+
+- **Every run first deletes what is in the store.** The harness therefore only uses a Postgres
+  schema, or a ClickHouse or SQL Server database, named `uptimizr_e2e` or `uptimizr_e2e_<name>`
+  and refuses any other. It creates it when it is missing and leaves it in place afterwards, so
+  you can look at the data of a failed run.
+- `POSTGRES_SCHEMA` and `CLICKHOUSE_DATABASE` choose another name than `uptimizr_e2e`. On SQL Server, it is
+  the `Database` of `MSSQL_URL`. The login must be allowed to create and drop it.
+- An unknown store or a missing address stops the run before anything starts.
+- On DuckDB, `DUCKDB_PATH` is ignored: the file is always the throwaway one.
+
+`e2e/store.ts` holds these rules and `e2e/store.spec.ts` tests them. In CI,
+`.github/workflows/e2e-stores.yml` runs the suite on the three stores every night, on demand from
+the Actions tab, and on pull requests that change one of those stores or this part of the harness.
+
+### What the suite covers
 
 The suite covers the stack, including:
 

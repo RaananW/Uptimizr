@@ -70,6 +70,12 @@ CI runs the playground E2E suite as two parallel shards, plus the demo smoke tes
 workflow (`.github/workflows/nightly.yml`) runs the same suite with `E2E_MATRIX=full`, and can be
 started by hand from the Actions tab.
 
+The suite runs on DuckDB and needs no services. To run it on another store, set `COLLECTOR_STORE` and
+the store's address, as described in the
+[playground's README](./examples/playground/README.md#run-it-on-postgres-clickhouse-or-sql-server).
+A separate workflow (`.github/workflows/e2e-stores.yml`) does so for Postgres, ClickHouse and SQL Server
+every night, on demand, and on pull requests that change one of those stores. It is not a required check.
+
 ### Generated metric tables — don't edit them by hand
 
 The collector's read endpoints and the agent tool catalog are declared once, in the **semantic

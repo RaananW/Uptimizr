@@ -1,6 +1,25 @@
 import { chromium } from "@playwright/test";
 
-import { API_KEY, COLLECTOR_URL, DASHBOARD_URL } from "./constants.js";
+import { API_KEY, COLLECTOR_URL, DASHBOARD_URL, DELIVERY_API_KEY } from "./constants.js";
+import { resolveE2eStore } from "./store.js";
+
+/**
+ * Stop unless the collector runs on the selected store. Otherwise a run could pass
+ * without having touched that store, for example against a collector left running.
+ */
+async function assertCollectorStore(): Promise<void> {
+  const { kind } = await resolveE2eStore();
+  // The collector caches a project's context for 30 s, so read the one no spec reads.
+  const res = await fetch(`${COLLECTOR_URL}/api/v1/context`, {
+    headers: { "x-api-key": DELIVERY_API_KEY },
+  });
+  if (!res.ok) throw new Error(`The collector refused the seeded key (HTTP ${res.status}).`);
+  const { project } = (await res.json()) as { project: { store: string } };
+  if (project.store !== kind) {
+    throw new Error(`The collector runs on ${project.store}, but this run selected ${kind}.`);
+  }
+  console.log(`[e2e] The collector runs on ${kind}.`);
+}
 
 /**
  * Warm the dashboard up once, before any spec runs.
@@ -16,6 +35,7 @@ import { API_KEY, COLLECTOR_URL, DASHBOARD_URL } from "./constants.js";
  * A failed warm-up only warns: the specs still run, just against a cold server.
  */
 export default async function globalSetup(): Promise<void> {
+  await assertCollectorStore();
   const started = Date.now();
   const browser = await chromium.launch();
   try {
