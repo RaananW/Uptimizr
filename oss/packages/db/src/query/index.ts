@@ -41,6 +41,9 @@ export * from "./customEventVocabulary.js";
 // against the rest. Pure arithmetic over the counts the builder returns.
 export * from "./variantLeaderboard.js";
 
+// Both folds by metric id, for a store that runs any metric.
+export * from "./metricRows.js";
+
 // Engine-neutral event → row mapping (isomorphic; imports only @uptimizr/schema).
 export {
   toEventRow,

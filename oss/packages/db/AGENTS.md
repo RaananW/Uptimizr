@@ -131,7 +131,9 @@ or dialect reference.
 
 ### Custom-event vocabulary (ADR 0051 §5)
 
-`buildCustomEventVocabulary` is the one aggregation whose SQL output is **not** what the API serves.
+`buildCustomEventVocabulary` is one of two aggregations whose SQL output is **not** what the API serves.
+The other is `buildVariantLeaderboard`, whose statistics `foldVariantLeaderboard` adds.
+
 Key _enumeration_ over an open JSON object is the single JSON operation the four supported engines
 have no portable spelling for (`json_keys` / `JSONExtractKeys` / `jsonb_object_keys` / `OPENJSON`),
 and `Dialect.jsonText` cannot express it — it reads a value at a _known_ path. So the query does what
@@ -203,17 +205,22 @@ way of the metric's **existing** builder: the registry names the `build*`, `FILT
 option field each filter drives, and the builder renders what it has always rendered.
 
 ```ts
-import { compileMetric, compileQuery, toBuilderOptions } from "@uptimizr/db";
+import { compileMetric, duckdbDialect, foldMetricRows, runDuckdbQuery } from "@uptimizr/db";
 
 // A store's whole DSL implementation:
-runMetric: (projectId, metric, options) =>
-  runDuckdbQuery(db, compileMetric(metric, projectId, options, duckdbDialect));
+runMetric: async (projectId, metric, options) =>
+  foldMetricRows(
+    metric,
+    await runDuckdbQuery(db, compileMetric(metric, projectId, options, duckdbDialect)),
+  );
 ```
 
 - **No second SQL path.** The spec a DSL query compiles to is byte-identical to the one the canned
   endpoint runs — `src/__tests__/queryDsl.test.ts` asserts that for every aggregation on all four
   dialects, and `PARITY_CASES` carries `dsl:*` cases that execute compiled specs against the same
   golden. Everything parity already proves about a builder holds for the DSL.
+- **`foldMetricRows` finishes the rows** of the two metrics whose SQL output isn't what the API serves,
+  like the stores' own methods for them do. All other rows pass through untouched.
 - **It does not validate.** By the time a query reaches `compileQuery` it has passed
   `queryV1Schema` and `validateQuery`. The two `throw`s are guards against a caller skipping that.
 - **Two values must be resolved first**, by whoever has a store: a `filters.region` given as a

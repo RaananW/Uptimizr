@@ -120,10 +120,7 @@ describe("the names of a summary's rows", () => {
     },
   );
 
-  // `custom_event_vocabulary` is covered by its own endpoint, above.
-  const queryable = ranked.filter(
-    (metric) => metric.builder != null && metric.id !== "custom_event_vocabulary",
-  );
+  const queryable = ranked.filter((metric) => metric.builder != null);
 
   it.each(queryable.map((metric) => [metric.id, metric] as const))(
     "%s: nor through the query endpoint",

@@ -1,5 +1,13 @@
 # @uptimizr/react
 
+## 1.7.2
+
+### Patch Changes
+
+- Updated dependencies [567cfde]
+  - @uptimizr/metrics@0.5.0
+  - @uptimizr/agent-core@1.5.1
+
 ## 1.7.1
 
 ### Patch Changes

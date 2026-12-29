@@ -1,5 +1,14 @@
 # @uptimizr/demo
 
+## 0.0.20
+
+### Patch Changes
+
+- Updated dependencies [567cfde]
+- Updated dependencies [a8880b3]
+  - @uptimizr/metrics@0.5.0
+  - @uptimizr/db@2.5.0
+
 ## 0.0.19
 
 ### Patch Changes

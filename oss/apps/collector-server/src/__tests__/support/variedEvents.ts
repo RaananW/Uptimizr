@@ -72,6 +72,7 @@ function sessionEvents(day: number, index: number, seed: number): AnyEvent[] {
       device: pick(DEVICES),
       ...(pick(GRAPHICS) && { graphics: pick(GRAPHICS) }),
     }),
+    event("asset_load", 500, { name: "hall.glb", loadMs: 900 * (1 + (seed % 5)) }),
     // Two samples in one millisecond, two cells apart.
     ...repeat(3, (step) =>
       event("camera_sample", 1_000 + Math.floor(step / 2) * 1_000, {

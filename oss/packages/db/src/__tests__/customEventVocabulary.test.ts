@@ -13,7 +13,10 @@ import {
   CUSTOM_EVENT_VOCABULARY_MAX_PROPS,
   foldCustomEventVocabulary,
 } from "../query/customEventVocabulary.js";
+import { foldMetricRows } from "../query/metricRows.js";
 import type { CustomEventVocabularySampleRow } from "../query/types.js";
+
+type Row = Record<string, unknown>;
 
 /** One sampled row as the aggregation emits it (totals repeated per sample). */
 function sample(
@@ -43,6 +46,16 @@ describe("foldCustomEventVocabulary", () => {
       { name: "add_to_cart", count: 3, sessions: 2, props: { sku: "string" } },
       { name: "level_complete", count: 1, sessions: 1, props: { level: "number" } },
     ]);
+  });
+
+  it("gives the same rows when the metric is run by id", () => {
+    const rows = [
+      sample("checkout", 2, 1, payload("checkout", { sku: "a" })),
+      sample("checkout", 2, 1, payload("checkout", { qty: 2 })),
+    ];
+    const byId = foldMetricRows("custom_event_vocabulary", rows as unknown as Row[]);
+    expect(byId).toEqual(foldCustomEventVocabulary(rows));
+    expect(byId).toHaveLength(1);
   });
 
   it("unions prop keys across the sample and types each one", () => {
