@@ -1,5 +1,54 @@
 # @uptimizr/db
 
+## 2.4.0
+
+### Minor Changes
+
+- 4ff24de: Summarise a metric's rows without `@uptimizr/db`.
+
+  `@uptimizr/metrics/summary` is a new subpath with `summarizeRows`, `tableResult` and the other functions behind `format=table` and `format=summary`. They need no database driver and run in a browser. The code moved there from `@uptimizr/db` unchanged, so results are the same.
+
+  **Deprecated:** the subpath `@uptimizr/db/summary`, which will go in the next major version. It keeps exporting the same functions until then. Import them from `@uptimizr/metrics/summary`.
+
+  For the schemas, the simplest replacement is the root of `@uptimizr/db`, which keeps all of them. `@uptimizr/metrics` has all but `queryEnvelopeSchema`, with some differences: `tableResultSchema` is `tableEnvelopeSchema` there, `resultSummarySchema` is `summaryEnvelopeSchema`, and **`resultEnvelopeSchema` takes `(row, full)` instead of `(full, row)`**. If you change only the import path of that one, it still compiles and then rejects valid rows.
+
+- cd7d961: `GET /api/v1/variant-leaderboard` (`variant_leaderboard`) can now tell whether starting on a variant makes a difference to conversion. Name the variants to compare in the new `testVariants` parameter, together with a `conversion`: a JSON array on the endpoint and the agent tool, `filters.testVariants` on the `query` endpoint. The rows of those variants then carry `p` and `ci95`, which test the sessions that start with the variant against the sessions that start with another named one, and the counts behind them: `started_sessions`, `started_conversions`, `rest_sessions` and `rest_conversions`. Without `testVariants` all six are `null`. `p` and `ci95` are also `null` when nothing can be told, for example when every session starts with the same variant.
+
+  Name only events that are sent when a variant is shown. If one is sent only with a purchase, the test finds a winner that isn't there. `format=summary` and `compare` leave the test out, so a request that combines them with `testVariants` is refused. The result is about the start and is not a verdict on the variant itself: that needs sessions that stay on one variant.
+
+  An older collector ignores `testVariants`. The agent tool then fails with a message that says so, instead of returning rows without a result. In `@uptimizr/db`, `buildVariantLeaderboard` returns the counts and the new `foldVariantLeaderboard` adds the two statistics. `@uptimizr/schema` exports `testVariantsSchema`, `@uptimizr/metrics` exports `testVariantsIssue`, and a `ReadTool` from `@uptimizr/agent-core` can carry a `checkAnswer` to call on the collector's response.
+
+### Patch Changes
+
+- ff6ee4e: Read answers whose numbers are strings.
+
+  When a collector sent a number as a string, as a store without the collector's own conversion can, the MCP server's metric tools failed with `-32602 Output validation error`, and its `query` tool and the agent loop passed the string on to the model. All of them now parse it first: in `full`, `table` and `summary`, and for `query` in comparisons too. Only what the metric registry declares a number is parsed, so a mesh called `"42"` keeps its name. A value that is no number is treated as before.
+
+  - `@uptimizr/db`: `coerceRows` also parses numbers inside an array or object column, and no longer takes `"0x10"`, `"0b11"` or `"0o7"` for a number.
+  - `@uptimizr/metrics` exports `coerceRows` and `coerceAnswer` for this, and `comparisonResultSchema`, `moversSummarySchema` and `queryPlanSchema`, which moved there from `@uptimizr/db`. `@uptimizr/db` still exports all it did.
+  - `@uptimizr/agent-core`: a `ReadTool` has `repairAnswer`. Call it before `checkAnswer` if you run the tools yourself.
+
+- 052339e: Fixes for aggregations whose result depended on the store.
+
+  - **ClickHouse users:** a `POST /api/v1/query` that groups by `cameraMode` or a `device.*` value now returns `null` for sessions that don't report it, as the other stores do. It was an empty string, so check code that compares with `""`.
+  - On ClickHouse, an `ar_placement` that reports no `surface` was listed under an empty name instead of `unknown` (`/api/v1/ar/placement/surfaces`).
+  - A `loadMs` or `timeToPlaceMs` with a fraction, as a client of your own may send, was dropped from `/api/v1/load-bounce` on Postgres and SQL Server, and counted as 0 ms in `/api/v1/ar/placement/time-to-place`. DuckDB rounded it, which could move it to the next band. All stores now use the value as sent. The connectors in this repository send whole milliseconds.
+  - On Postgres, a single `loadMs` or `timeToPlaceMs` of 2^63 or more made these two endpoints fail for the whole project. It is now counted like any other long time.
+  - On ClickHouse, an `ar_placement` whose payload the store can't parse, because it has an integer of 2^64 or more in it, no longer makes `/api/v1/ar/placement/surfaces` fail.
+
+- 8f00082: Name the groups in the summary of a regrouped query.
+
+  With `format=summary` and `dimensions` other than the metric's own, the `query` endpoint and agent tool returned rows with an empty `label`, and a `reading` that called every group "(unattributed)". If the metric's own dimension was one of two, the other one was left out, so that several rows had the same name.
+
+  Each row is now named after the `dimensions` in the query, such as `macOS` or `door · macOS`. The `reading` says what the rows are grouped by, and calls them groups instead of, for example, meshes. The counts and shares were right before and haven't changed. Neither have `full`, `table`, comparisons, and summaries without `dimensions`.
+
+- Updated dependencies [ff6ee4e]
+- Updated dependencies [8f00082]
+- Updated dependencies [4ff24de]
+- Updated dependencies [cd7d961]
+  - @uptimizr/metrics@0.4.0
+  - @uptimizr/schema@1.4.0
+
 ## 2.3.0
 
 ### Minor Changes

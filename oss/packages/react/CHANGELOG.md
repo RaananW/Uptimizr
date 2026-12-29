@@ -1,5 +1,18 @@
 # @uptimizr/react
 
+## 1.7.1
+
+### Patch Changes
+
+- Updated dependencies [ff6ee4e]
+- Updated dependencies [8f00082]
+- Updated dependencies [4ff24de]
+- Updated dependencies [cd7d961]
+  - @uptimizr/metrics@0.4.0
+  - @uptimizr/agent-core@1.5.0
+  - @uptimizr/schema@1.4.0
+  - @uptimizr/replay@1.3.5
+
 ## 1.7.0
 
 ### Minor Changes

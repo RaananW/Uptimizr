@@ -1,5 +1,12 @@
 # @uptimizr/dashboard
 
+## 1.5.1
+
+### Patch Changes
+
+- @uptimizr/react@1.7.1
+  - @uptimizr/replay@1.3.5
+
 ## 1.5.0
 
 ### Minor Changes
