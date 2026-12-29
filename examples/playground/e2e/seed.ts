@@ -69,6 +69,15 @@ function insertSql(table: string, row: Row, parameter: (n: number) => string): s
 }
 
 /**
+ * Stop before anything is written when the server puts unqualified names somewhere else
+ * than in `target`. An address can do that in more ways than `store.ts` could list.
+ */
+function assertBoundTo(target: string, rows: Record<string, unknown>[]): void {
+  if (rows[0]?.name === target) return;
+  throw new Error(`The store's address leads to another schema or database than ${target}.`);
+}
+
+/**
  * Empty the selected store and migrate it. What it deletes is always `target`, whose
  * name `resolveE2eStore` has checked, and never whatever the connection points at.
  */
@@ -93,6 +102,8 @@ async function recreateStore({ kind, target, env }: E2eStore): Promise<SeedStore
     case "postgres": {
       const db = createPostgresClient(settings.postgres);
       await db.command(`DROP SCHEMA IF EXISTS ${target} CASCADE`);
+      await db.command(`CREATE SCHEMA ${target}`);
+      assertBoundTo(target, await db.query("SELECT current_schema() AS name"));
       await migratePostgres(db, settings.postgres);
       return {
         insert: (table, row) =>
@@ -108,10 +119,12 @@ async function recreateStore({ kind, target, env }: E2eStore): Promise<SeedStore
       const admin = createClickhouseClient({ ...settings.clickhouse, database: "default" });
       try {
         await admin.command(`DROP DATABASE IF EXISTS ${target}`);
+        await admin.command(`CREATE DATABASE ${target}`);
       } finally {
         await admin.close();
       }
       const db = createClickhouseClient(settings.clickhouse);
+      assertBoundTo(target, await db.query("SELECT currentDatabase() AS name"));
       await migrateClickhouse(db, settings.clickhouse);
       return {
         insert: (table, row) => db.insert(table, [row]),
@@ -136,7 +149,7 @@ async function recreateStore({ kind, target, env }: E2eStore): Promise<SeedStore
 }
 
 async function main(): Promise<void> {
-  const store = resolveE2eStore();
+  const store = await resolveE2eStore();
   // Also where the collector's log goes in CI (see `playwright.config.ts`).
   mkdirSync(dirname(DUCKDB_PATH), { recursive: true });
 

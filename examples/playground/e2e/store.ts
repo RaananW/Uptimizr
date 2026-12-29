@@ -35,14 +35,15 @@ function required(env: Env, kind: E2eStoreKind, name: string, example: string): 
   throw new Error(`COLLECTOR_STORE=${kind} needs ${name} for the E2E run, such as ${example}`);
 }
 
-/** Refuse a schema or database that may hold anything but data of these tests. */
-function testTarget(name: string | undefined, setting: string): string {
-  const target = name?.trim() || DEFAULT_TARGET;
+/**
+ * Refuse a schema or database that may hold anything but data of these tests. The error
+ * doesn't repeat the name: after a wrong separator, it can hold the password too.
+ */
+function testTarget(target: string, setting: string): string {
   if (TEST_TARGET.test(target)) return target;
   throw new Error(
-    `The E2E run deletes everything in the store it uses, so it refuses ${setting} ` +
-      `${JSON.stringify(target)}. Use ${DEFAULT_TARGET}, or a lower-case name that starts with ` +
-      `${DEFAULT_TARGET}_.`,
+    `The E2E run deletes everything in the store it uses, so it refuses the name in ` +
+      `${setting}. Use ${DEFAULT_TARGET}, or a lower-case name that starts with ${DEFAULT_TARGET}_.`,
   );
 }
 
@@ -52,7 +53,7 @@ function parseUrl(value: string, name: string): URL {
   throw new Error(`${name} is not a valid URL.`);
 }
 
-export function resolveE2eStore(env: Env = process.env): E2eStore {
+export async function resolveE2eStore(env: Env = process.env): Promise<E2eStore> {
   const kind = env.COLLECTOR_STORE?.trim() || "duckdb";
   switch (kind) {
     case "duckdb":
@@ -63,7 +64,7 @@ export function resolveE2eStore(env: Env = process.env): E2eStore {
     case "postgres": {
       const example = "postgresql://user:password@localhost:5432/database";
       const url = required(env, kind, "POSTGRES_URL", example);
-      const schema = testTarget(env.POSTGRES_SCHEMA, "POSTGRES_SCHEMA");
+      const schema = testTarget(env.POSTGRES_SCHEMA?.trim() || DEFAULT_TARGET, "POSTGRES_SCHEMA");
       if (parseUrl(url, "POSTGRES_URL").searchParams.has("options")) {
         // They would replace the client's own `search_path`, and with it the schema.
         throw new Error("Remove `options` from POSTGRES_URL for the E2E run.");
@@ -77,7 +78,10 @@ export function resolveE2eStore(env: Env = process.env): E2eStore {
 
     case "clickhouse": {
       const url = required(env, kind, "CLICKHOUSE_URL", "http://localhost:8123");
-      const database = testTarget(env.CLICKHOUSE_DATABASE, "CLICKHOUSE_DATABASE");
+      const database = testTarget(
+        env.CLICKHOUSE_DATABASE?.trim() || DEFAULT_TARGET,
+        "CLICKHOUSE_DATABASE",
+      );
       const parsed = parseUrl(url, "CLICKHOUSE_URL");
       if (parsed.pathname !== "/" || parsed.searchParams.has("database")) {
         // The client prefers a database in the URL to the one in the settings.
@@ -95,15 +99,23 @@ export function resolveE2eStore(env: Env = process.env): E2eStore {
         `Server=localhost,1433;Database=${DEFAULT_TARGET};User Id=sa;Password=…;` +
         "Encrypt=false;TrustServerCertificate=true";
       const url = required(env, kind, "MSSQL_URL", example);
-      // The database is part of the connection string. Without one, the login's default
-      // database would be used, so there is no default name here.
-      const names = [...url.matchAll(/(?:^|;)\s*(?:database|initial catalog)\s*=([^;]*)/gi)];
-      const name = names[0]?.[1]?.trim();
-      if (names.length !== 1 || !name) {
-        throw new Error(`MSSQL_URL must name one database for the E2E run, such as ${example}`);
+      // Read the name as the collector does, which takes MSSQL_DATABASE when the connection
+      // string has none. Loaded here, because the driver takes about a second to load.
+      const { readDbSettings } = await import("@uptimizr/db");
+      const { resolveMssqlConfig } = await import("@uptimizr/db-mssql");
+      const settings = readDbSettings({ MSSQL_URL: url, MSSQL_DATABASE: env.MSSQL_DATABASE }).mssql;
+      let name: string;
+      try {
+        name = resolveMssqlConfig(settings).database ?? settings.database;
+      } catch {
+        throw new Error("MSSQL_URL is not a valid connection string.");
       }
-      const database = testTarget(name, "the database in MSSQL_URL");
-      return { kind, target: database, env: { COLLECTOR_STORE: kind, MSSQL_URL: url } };
+      const database = testTarget(name, "the Database of MSSQL_URL");
+      return {
+        kind,
+        target: database,
+        env: { COLLECTOR_STORE: kind, MSSQL_URL: url, MSSQL_DATABASE: database },
+      };
     }
 
     default:

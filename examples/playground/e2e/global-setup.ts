@@ -8,7 +8,7 @@ import { resolveE2eStore } from "./store.js";
  * without having touched that store, for example against a collector left running.
  */
 async function assertCollectorStore(): Promise<void> {
-  const { kind } = resolveE2eStore();
+  const { kind } = await resolveE2eStore();
   // The collector caches a project's context for 30 s, so read the one no spec reads.
   const res = await fetch(`${COLLECTOR_URL}/api/v1/context`, {
     headers: { "x-api-key": DELIVERY_API_KEY },

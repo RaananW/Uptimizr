@@ -12,23 +12,23 @@ const POSTGRES_URL = "postgresql://me:secret@db.example.test:5432/app";
 const CLICKHOUSE_URL = "http://db.example.test:8123";
 const MSSQL_URL = "Server=db.example.test,1433;User Id=me;Password=secret;Database=";
 
-test("DuckDB is the default and never uses the developer's own file", () => {
+test("DuckDB is the default and never uses the developer's own file", async () => {
   const expected = { kind: "duckdb", target: DUCKDB_PATH };
-  expect(resolveE2eStore({})).toMatchObject(expected);
-  expect(resolveE2eStore({ COLLECTOR_STORE: "" })).toMatchObject(expected);
+  expect(await resolveE2eStore({})).toMatchObject(expected);
+  expect(await resolveE2eStore({ COLLECTOR_STORE: "" })).toMatchObject(expected);
   expect(
-    resolveE2eStore({ COLLECTOR_STORE: "duckdb", DUCKDB_PATH: "/data/uptimizr.duckdb" }),
+    await resolveE2eStore({ COLLECTOR_STORE: "duckdb", DUCKDB_PATH: "/data/uptimizr.duckdb" }),
   ).toEqual({ ...expected, env: { COLLECTOR_STORE: "duckdb", DUCKDB_PATH } });
 });
 
-test("each server store uses a dedicated schema or database", () => {
-  expect(resolveE2eStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL })).toEqual({
+test("each server store uses a dedicated schema or database", async () => {
+  expect(await resolveE2eStore({ COLLECTOR_STORE: "postgres", POSTGRES_URL })).toEqual({
     kind: "postgres",
     target: "uptimizr_e2e",
     env: { COLLECTOR_STORE: "postgres", POSTGRES_URL, POSTGRES_SCHEMA: "uptimizr_e2e" },
   });
   expect(
-    resolveE2eStore({
+    await resolveE2eStore({
       COLLECTOR_STORE: "clickhouse",
       CLICKHOUSE_URL,
       CLICKHOUSE_DATABASE: "uptimizr_e2e_mine",
@@ -43,11 +43,15 @@ test("each server store uses a dedicated schema or database", () => {
     },
   });
   expect(
-    resolveE2eStore({ COLLECTOR_STORE: "mssql", MSSQL_URL: `${MSSQL_URL}uptimizr_e2e` }),
+    await resolveE2eStore({ COLLECTOR_STORE: "mssql", MSSQL_URL: `${MSSQL_URL}uptimizr_e2e` }),
   ).toEqual({
     kind: "mssql",
     target: "uptimizr_e2e",
-    env: { COLLECTOR_STORE: "mssql", MSSQL_URL: `${MSSQL_URL}uptimizr_e2e` },
+    env: {
+      COLLECTOR_STORE: "mssql",
+      MSSQL_URL: `${MSSQL_URL}uptimizr_e2e`,
+      MSSQL_DATABASE: "uptimizr_e2e",
+    },
   });
 });
 
@@ -60,7 +64,7 @@ for (const [name, env, message] of [
   [
     "a Postgres schema that is not for tests",
     { COLLECTOR_STORE: "postgres", POSTGRES_URL, POSTGRES_SCHEMA: "public" },
-    /refuses POSTGRES_SCHEMA "public"/,
+    /refuses the name in POSTGRES_SCHEMA/,
   ],
   [
     "a name that only starts like the test schema",
@@ -80,7 +84,7 @@ for (const [name, env, message] of [
   [
     "a ClickHouse database that is not for tests",
     { COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL, CLICKHOUSE_DATABASE: "uptimizr" },
-    /refuses CLICKHOUSE_DATABASE "uptimizr"/,
+    /refuses the name in CLICKHOUSE_DATABASE/,
   ],
   [
     "a ClickHouse URL with a database of its own",
@@ -90,29 +94,62 @@ for (const [name, env, message] of [
   [
     "a SQL Server database that is not for tests",
     { COLLECTOR_STORE: "mssql", MSSQL_URL: `${MSSQL_URL}master` },
-    /refuses the database in MSSQL_URL "master"/,
+    /refuses the name in the Database of MSSQL_URL/,
   ],
   [
-    "SQL Server without a database",
-    { COLLECTOR_STORE: "mssql", MSSQL_URL },
-    /must name one database/,
+    "SQL Server with an empty database",
+    { COLLECTOR_STORE: "mssql", MSSQL_URL: MSSQL_URL },
+    /refuses the name in the Database of MSSQL_URL/,
   ],
   [
-    "SQL Server with two databases",
+    "SQL Server without a database, where the collector opens its default",
+    { COLLECTOR_STORE: "mssql", MSSQL_URL: "Server=db.example.test;User Id=me;Password=secret" },
+    /refuses the name in the Database of MSSQL_URL/,
+  ],
+  [
+    "SQL Server with two databases, where the last one counts",
+    { COLLECTOR_STORE: "mssql", MSSQL_URL: `${MSSQL_URL}uptimizr_e2e;Initial Catalog=uptimizr` },
+    /refuses the name in the Database of MSSQL_URL/,
+  ],
+  [
+    "SQL Server with the test database only inside another setting",
     {
       COLLECTOR_STORE: "mssql",
-      MSSQL_URL: `${MSSQL_URL}uptimizr_e2e;Initial Catalog=uptimizr`,
+      MSSQL_URL:
+        'Server=db.example.test;Application Name="x;Database=uptimizr_e2e;y";Password=secret',
     },
-    /must name one database/,
+    /refuses the name in the Database of MSSQL_URL/,
+  ],
+  [
+    "SQL Server with a comma for a semicolon",
+    {
+      COLLECTOR_STORE: "mssql",
+      MSSQL_URL: "Server=db.example.test;Database=uptimizr_e2e,Password=secret",
+    },
+    /refuses the name in the Database of MSSQL_URL/,
+  ],
+  [
+    "SQL Server with a space for a semicolon",
+    {
+      COLLECTOR_STORE: "mssql",
+      MSSQL_URL: "Server=db.example.test;Database=uptimizr_e2e Password=secret",
+    },
+    /refuses the name in the Database of MSSQL_URL/,
+  ],
+  [
+    "a SQL Server address that can't be parsed",
+    { COLLECTOR_STORE: "mssql", MSSQL_URL: `${MSSQL_URL}uptimizr_e2e;Password="secret` },
+    /not a valid connection string/,
+  ],
+  [
+    "a ClickHouse database with the password after it",
+    { COLLECTOR_STORE: "clickhouse", CLICKHOUSE_URL, CLICKHOUSE_DATABASE: "uptimizr_e2e secret" },
+    /refuses the name in CLICKHOUSE_DATABASE/,
   ],
 ] as const) {
-  test(`refuses ${name}, without repeating the password`, () => {
-    let error: unknown;
-    try {
-      resolveE2eStore(env);
-    } catch (err) {
-      error = err;
-    }
+  test(`refuses ${name}, without repeating the password`, async () => {
+    const error: unknown = await resolveE2eStore(env).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(Error);
     expect(String(error)).toMatch(message);
     expect(String(error)).not.toContain("secret");
   });

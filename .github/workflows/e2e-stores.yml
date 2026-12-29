@@ -28,7 +28,8 @@ on:
       - oss/packages/db-postgres/src/**
 
 concurrency:
-  group: e2e-stores-${{ github.ref }}
+  # By event too, so that a manual run on `main` doesn't cancel the nightly one.
+  group: e2e-stores-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

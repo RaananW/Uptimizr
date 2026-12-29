@@ -223,12 +223,18 @@ COLLECTOR_STORE=mssql \
   pnpm test:e2e
 ```
 
+In PowerShell, set the variables first. They stay set in that window:
+
+```powershell
+$env:COLLECTOR_STORE = 'clickhouse'; $env:CLICKHOUSE_URL = 'http://localhost:8123'; pnpm test:e2e
+```
+
 - **Every run first deletes what is in the store.** The harness therefore only uses a Postgres
   schema, or a ClickHouse or SQL Server database, named `uptimizr_e2e` or `uptimizr_e2e_<name>`
   and refuses any other. It creates it when it is missing and leaves it in place afterwards, so
   you can look at the data of a failed run.
-- `POSTGRES_SCHEMA` and `CLICKHOUSE_DATABASE` choose another name than `uptimizr_e2e`. `MSSQL_URL`
-  always has to name the database. The login must be allowed to create and drop it.
+- `POSTGRES_SCHEMA` and `CLICKHOUSE_DATABASE` choose another name than `uptimizr_e2e`. On SQL Server, it is
+  the `Database` of `MSSQL_URL`. The login must be allowed to create and drop it.
 - An unknown store or a missing address stops the run before anything starts.
 - On DuckDB, `DUCKDB_PATH` is ignored: the file is always the throwaway one.
 

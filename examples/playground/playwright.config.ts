@@ -12,7 +12,7 @@ import {
 import { resolveE2eStore } from "./e2e/store.js";
 
 /** DuckDB unless `COLLECTOR_STORE` says otherwise. A wrong setting fails here, before anything starts. */
-const store = resolveE2eStore();
+const store = await resolveE2eStore();
 
 /**
  * End-to-end harness for the consolidated playground + dashboard. Three servers
