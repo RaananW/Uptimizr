@@ -1,6 +1,6 @@
 ---
 title: "Comparing product variants without falling for false winners"
-description: "Compare who saw a variant with who didn't, and ten identical variants can all look like losers. How our leaderboard test avoids that, and what it can't tell you."
+description: "Compare who saw a variant with who didn't, and ten identical variants can all look like losers. How our new test avoids that, and what it can't tell you."
 date: 2027-01-11
 tags: [engineering, configurator, release]
 ---
@@ -42,7 +42,7 @@ Both come from a textbook formula. The formula wasn't our problem. Our problem w
 
 **Draft one counted people several times.** It compared the sessions that saw a variant with the sum of all
 the other rows. But somebody who looked at five variants is in five rows, so the test believed it had far more
-visitors than it did. The simulation above hardly shows it, so we made another one: half the visitors see only
+visitors than it did. The simulation above doesn't show it, so we made another one: half the visitors see only
 one variant, the other half see all of the other nine, and one in five buys at the end, after seeing
 everything. Nothing makes a difference there either, but the draft called that one variant better or worse in
 one run out of seven. It should be one in twenty.
@@ -220,9 +220,10 @@ This release came out on 29 December, a day after the one in the last round-up. 
 
 - **The subpath `@uptimizr/db/summary`** will go in the next major version. This only matters if your own code
   imports it. Import the functions, such as `summarizeRows`, from `@uptimizr/metrics/summary`, and the schemas
-  from the root of `@uptimizr/db`. The functions no longer need a database driver, so they also run in a
-  browser. See [the package's README](https://github.com/RaananW/Uptimizr/tree/main/oss/packages/db#readme).
-  (`@uptimizr/db` 2.4.0, `@uptimizr/metrics` 0.4.0)
+  from the root of `@uptimizr/db`. You no longer have to install a database driver to use them, not even for a
+  browser app. See [the package's
+  README](https://github.com/RaananW/Uptimizr/tree/main/oss/packages/db#readme). (`@uptimizr/db` 2.4.0,
+  `@uptimizr/metrics` 0.4.0)
 
 ### Fixed
 
@@ -234,10 +235,10 @@ This release came out on 29 December, a day after the one in the last round-up. 
   [Babylon.js](/docs/connectors/babylon/#if-a-pick-throws) and [the other
   engines](/docs/guides/mesh-tracking/#engine-support). (`@uptimizr/three` 1.3.1, `@uptimizr/r3f` 1.0.18,
   `@uptimizr/aframe` 1.0.18, `@uptimizr/playcanvas` 1.3.1, `@uptimizr/babylon` 1.3.3)
-- **An error in your `actors` function no longer stops the capture.** It costs only that scene actor that
-  sample, and the first error is logged. This includes Babylon Lite. See [scene
-  actors](/docs/guides/mesh-tracking/#engine-support). (`@uptimizr/three` 1.3.1, `@uptimizr/playcanvas` 1.3.1,
-  `@uptimizr/babylon` 1.3.3, `@uptimizr/babylon-lite` 1.2.3)
+- **An error in a function you pass in `actors` no longer stops the capture.** Only that actor misses that
+  sample, and its first error is logged. This includes Babylon Lite. See [scene
+  actors](/docs/guides/mesh-tracking/#engine-support). (`@uptimizr/three` 1.3.1, `@uptimizr/r3f` 1.0.18,
+  `@uptimizr/playcanvas` 1.3.1, `@uptimizr/babylon` 1.3.3, `@uptimizr/babylon-lite` 1.2.3)
 - **Summaries name their groups.** If you asked an agent which operating systems your visitors click with, the
   summary called every group "(unattributed)". Now it names them. See [the query
   endpoint](/docs/api/query/#one-query-endpoint-the-query-dsl). (`@uptimizr/collector-server` 2.7.0)
