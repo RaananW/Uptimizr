@@ -41,6 +41,18 @@ single-row metric. `ranked` rows run highest first, except that a signed measure
 `insight_anomalies`) ranks by magnitude with each `value` keeping its sign, and `insight_scene_health`
 ranks lowest first.
 
+The `label` names its row. Different rows have different labels, save for rare cases such as a value that
+is literally `(unattributed)`. Where a row is more than one mesh, scene or session, its label joins
+everything that tells it apart: `door · mouse` in `mesh_sources`, `s1 · door · 2026-12-14T09:31:04.000Z`
+in `rage_clicks`. A missing value among them reads `(unattributed)`, and a bare number comes with the
+name of its column, as in `door · bucket 3`. Four metrics would get very long labels: `perf_by_device`,
+`rendering_technology`, `aggregate_paths` and `session_trajectory`. Theirs have only the parts that this
+result needs, so `Apple GPU` in one answer can be `Apple GPU · macOS` in another.
+
+A label is for reading. To read the values one by one, use `table` or `full`. To narrow a query, use the
+row's `drill` or `drillQuery` where it has one. A `drill` has only what the metric's own endpoint can
+filter by, which can be less than the whole row, and `drillQuery` comes only with the query endpoint.
+
 ```bash
 curl -H "x-api-key: $KEY" \
   "https://collect.example.com/api/v1/meshes/top?since=$SINCE&limit=100&format=summary"
@@ -350,16 +362,17 @@ tier, which recomputes them at any grain they declare:
 A session that doesn't report `cameraMode` or a `device.*` value is counted under `null`, on every
 store. In a comparison, that row has an empty name.
 
-`format=summary` names each row after the `dimensions` you sent. Two or more are joined in that order,
-as in `door · macOS`, and a missing value among them reads `(unattributed)`, as in
-`door · (unattributed)`. With one dimension, the `label` of a missing value is `""`, and `reading` calls
-it `(unattributed)`. The `reading` also says what the rows are:
+For a metric in that table, `format=summary` names each row after the `dimensions` you sent. Two or
+more are joined in that order, as in `door · macOS`, and a missing value among them reads
+`(unattributed)`, as in `door · (unattributed)`. With one dimension, the `label` of a missing value is
+`""`, and `reading` calls it `(unattributed)`. The `reading` also says what the rows are:
 
 ```text
 Most-interacted meshes (grouped by device.os): macOS leads on count with 6 (60% of 10), followed by (unattributed) with 3 (30%). Sample: 10 events.
 ```
 
-Without `dimensions`, a summary names its rows as the metric's own endpoint does.
+Without `dimensions`, and for every other metric, a summary names its rows as the metric's own endpoint
+does.
 
 ### Comparing, explaining, drilling
 
@@ -381,7 +394,9 @@ and joins the two results on the dimension key, so each row is
 `previous: null` is an arrival and `current: null` a disappearance. `significance` is attached only
 where the measure is a count and both windows clear the metric's own minimum (a pooled
 two-proportion *z* with Wilson intervals); for a mean-shaped measure the field is absent and a caveat
-says why. `format=summary` returns the biggest **movers** with a one-sentence reading.
+says why. `format=summary` returns the biggest **movers** with a one-sentence reading. If you named
+`dimensions`, it says what the rows are, as a summary does: "Most-interacted meshes (grouped by
+device.os): … Biggest mover: group `macOS`, …".
 
 **`explain: true`** answers with the plan instead of the rows: the tier that would run, the dialect,
 the SQL with its parameters left as placeholders, `params` as names and logical types (never values),

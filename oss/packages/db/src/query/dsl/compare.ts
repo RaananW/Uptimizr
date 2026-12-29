@@ -58,7 +58,9 @@ import {
   labelColumn,
   measureColumn,
   numberAt,
+  regroupedBy,
   sampleSizeOf,
+  titleOf,
   type AppliedFilters,
   type ResultRange,
   type SampleSize,
@@ -465,11 +467,14 @@ function movement(delta: number): string {
  * The sentence is templated from the registry's column semantics — the measure's
  * name and unit, the metric's `comparable.direction` — and never written by a
  * model, so two identical results always read identically.
+ *
+ * `dimensions` are those of the query, if it named any. They decide what the sentence calls
+ * the rows: a metric's own keep its noun, and other groupings are "groups", as in a summary.
  */
 export function summarizeComparison(
   metric: MetricId | MetricDefinition,
   comparison: ComparisonResult,
-  ctx: { maxRows?: number } = {},
+  ctx: { maxRows?: number; dimensions?: readonly string[] } = {},
 ): MoversSummary | null {
   const definition = typeof metric === "string" ? getMetric(metric) : metric;
   if (definition == null) return null;
@@ -482,6 +487,9 @@ export function summarizeComparison(
   );
 
   const { meta } = comparison;
+  const regrouped = regroupedBy(definition, ctx.dimensions);
+  const title = titleOf(definition, regrouped);
+  const noun = regrouped == null ? labelNoun(definition) : "group";
   const measureName = meta.measure?.column ?? "the measure";
   const totalDelta =
     meta.current.total != null && meta.previous.total != null
@@ -496,8 +504,8 @@ export function summarizeComparison(
     meta.basis === "range" ? "against the comparison window" : "against the comparison segment";
   const headline =
     totalDelta == null
-      ? emptySideHeadline(definition.title, measureName, meta)
-      : `${definition.title}: \`${measureName}\` ${movement(totalDelta)} from ` +
+      ? emptySideHeadline(title, measureName, meta)
+      : `${title}: \`${measureName}\` ${movement(totalDelta)} from ` +
         `${formatNumber(meta.previous.total)} to ${formatNumber(meta.current.total)} ` +
         `(${totalDelta >= 0 ? "+" : ""}${formatNumber(totalDelta)}` +
         `${totalPct == null ? "" : `, ${totalPct >= 0 ? "+" : ""}${formatShare(totalPct)}`}) ${window}.`;
@@ -512,7 +520,7 @@ export function summarizeComparison(
   const mover =
     biggest == null || biggest.delta == null || biggest.label.length === 0
       ? ""
-      : ` Biggest mover: ${labelNoun(definition)} \`${biggest.label}\`, ` +
+      : ` Biggest mover: ${noun} \`${biggest.label}\`, ` +
         `${formatNumber(biggest.previous)} → ${formatNumber(biggest.current)} ` +
         `(${biggest.delta >= 0 ? "+" : ""}${formatNumber(biggest.delta)})` +
         `${
@@ -545,7 +553,7 @@ export function summarizeComparison(
   };
 }
 
-/** What one row of this metric is called, for the reading sentence. */
+/** What one of the metric's own rows is called, for the reading sentence. */
 function labelNoun(metric: MetricDefinition): string {
   return labelColumn(metric)?.[0] ?? metric.grain;
 }

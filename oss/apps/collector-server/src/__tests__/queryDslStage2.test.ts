@@ -406,13 +406,13 @@ describe("drill hints", () => {
     // never took one — so the mesh is held fixed as a segment instead, which is
     // the narrowing the generic tier makes possible (#304).
     const segment = first?.drillQuery?.segment as Record<string, unknown>;
-    expect(segment.mesh).toBe(first?.label);
+    expect(first?.label).toBe(`${String(segment.mesh)} · ${first?.drill?.source}`);
 
     // …and it is a query the collector actually answers.
     const drilled = await post({ ...(first?.drillQuery ?? {}), format: "full" });
     expect(drilled.statusCode).toBe(200);
     const drilledRows = drilled.json() as Record<string, unknown>[];
     expect(drilledRows.length).toBeGreaterThan(0);
-    expect(drilledRows.every((row) => row.mesh === first?.label)).toBe(true);
+    expect(drilledRows.every((row) => row.mesh === segment.mesh)).toBe(true);
   });
 });

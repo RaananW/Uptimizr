@@ -95,7 +95,12 @@ const clusterRestSchema = z.object({
 });
 
 const rankedRowSchema = z.object({
-  label: z.string(),
+  label: z
+    .string()
+    .describe(
+      "What the row is called. A long name has only the parts this result needs, so the same " +
+        "row can have a longer one in another answer.",
+    ),
   value: z.number().nullable(),
   share: z.number().nullable(),
   shareInterval: shareIntervalSchema.optional(),

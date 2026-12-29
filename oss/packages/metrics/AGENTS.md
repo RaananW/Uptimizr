@@ -150,6 +150,10 @@ per-axis early exit; `spatialLabels.test.ts` holds the largest shape under 50 ms
 
 - A metric's summary comes from its **column semantics**, never from a per-metric special case. If a
   metric summarises badly, fix its `unit` / `measure` / `label` / `axis` / `rateOf` declarations.
+- **No two different rows of a ranked summary may share a name.** If the `label` column repeats, because
+  the SQL groups by more than that column, declare every column of the group as `rowKey`. The collector's
+  `summaryRowNames.test.ts` fails if one is missing, or if its fixture (`support/variedEvents.ts`) has no
+  rows for a new metric.
 - A `bucket`-grain metric must declare exactly one `axis: true` column, and no other grain may
   declare one (`registry.test.ts`). `label` cannot stand in — `mesh_trend`
   labels rows by mesh.

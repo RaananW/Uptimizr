@@ -45,7 +45,6 @@ import {
   type Column,
   gateColumn,
   gridColumns,
-  groupLabel,
   labelColumn,
   measureColumn,
   numberAt,
@@ -53,8 +52,9 @@ import {
   sumColumn,
   weightColumn,
 } from "./columns.js";
-import { isAdditiveUnit, UNATTRIBUTED } from "./format.js";
+import { isAdditiveUnit } from "./format.js";
 import { labelClusters } from "./labels.js";
+import { nameRows, regroupedBy } from "./names.js";
 import { readingFor, type UnreadSummary } from "./reading.js";
 import { leastSquaresSlope, trendOf, wilsonInterval, Z_95 } from "./stats.js";
 import type {
@@ -322,21 +322,9 @@ function baseOf(
   };
 }
 
-/**
- * The dimensions a regrouped result has to be named by, because the metric's own label
- * column is missing from its rows or doesn't tell them apart. `undefined` when that
- * column does name them: the caller asked for no grouping, or for that column alone.
- */
-function regroupedBy(
-  metric: MetricDefinition,
-  ctx: SummaryContext,
-): readonly DimensionId[] | undefined {
-  const asked = ctx.query?.dimensions as readonly DimensionId[] | undefined;
-  if (metric.genericGroupBy == null || asked == null || asked.length === 0) return undefined;
-  const byOwnLabel = asked.every(
-    (dimension) => dimensionColumn(metric, dimension) === labelColumn(metric)?.[0],
-  );
-  return byOwnLabel ? undefined : [...new Set(asked)];
+/** The `dimensions` of the query that produced the rows, if it named any. */
+function dimensionsOf(ctx: SummaryContext): readonly string[] | undefined {
+  return ctx.query?.dimensions as readonly string[] | undefined;
 }
 
 /** What a ranked row sorts on, biggest first. The reported value keeps its sign. */
@@ -355,21 +343,16 @@ function rankedSummary(
   cap: number,
 ): UnreadSummary<RankedSummary> {
   const measureCol = measureColumn(metric);
-  const labelCol = labelColumn(metric);
-  const labelCols =
-    regroupedBy(metric, ctx)?.map((dimension) => dimensionColumn(metric, dimension)) ??
-    (labelCol == null ? [] : [labelCol[0]]);
-  // Alone, a missing value stays `""`. Joined, it needs a word, or nothing shows which is missing.
-  const missing = labelCols.length > 1 ? UNATTRIBUTED : "";
-  const labelOf = (row: ResultRow): string => groupLabel(row, labelCols, missing);
+  const names = nameRows(metric, rows, dimensionsOf(ctx));
   const measure = measureOf(measureCol);
   const total = measure?.additive === true ? sumColumn(rows, measureCol?.[0]) : null;
 
   // Rank by the measure, highest first unless the column says otherwise. A row its
-  // gate rules out never outranks one it admits, and ties fall back to the label, so
+  // gate rules out never outranks one it admits, and ties fall back to the name, so
   // the order is a function of the row *set* rather than of what the store emitted.
   const gate = gateColumn(metric)?.[0];
-  const ordered = [...rows].sort((a, b) => {
+  const named = rows.map((row, index) => ({ row, ...names[index]! }));
+  named.sort(({ row: a, alphabetical: aNames }, { row: b, alphabetical: bNames }) => {
     if (gate != null && (a[gate] === false) !== (b[gate] === false)) {
       return a[gate] === false ? 1 : -1;
     }
@@ -380,16 +363,15 @@ function rankedSummary(
       if (right == null) return -1;
       return right - left;
     }
-    const leftLabel = labelOf(a);
-    const rightLabel = labelOf(b);
-    return leftLabel < rightLabel ? -1 : leftLabel > rightLabel ? 1 : 0;
+    const differing = aNames.findIndex((name, index) => name !== bNames[index]);
+    return differing < 0 ? 0 : aNames[differing]! < bNames[differing]! ? -1 : 1;
   });
 
-  const listed = ordered.slice(0, cap);
+  const listed = named.slice(0, cap);
   // A Wilson interval is only meaningful where the share really is a proportion
   // of a count — the same condition that decides whether `confidence` is present.
   const proportional = confidenceFor(measure, total) != null;
-  const top: RankedRow[] = listed.map((row) => {
+  const top: RankedRow[] = listed.map(({ row, name }) => {
     const value = measureCol == null ? null : numberAt(row, measureCol[0]);
     const share = total != null && total > 0 && value != null ? value / total : null;
     const interval =
@@ -397,7 +379,7 @@ function rankedSummary(
     const drill = drillFor(metric, row);
     const drillQuery = drillQueryFor(metric, ctx, row, drill);
     return {
-      label: labelOf(row),
+      label: name,
       value,
       share,
       ...(interval != null ? { shareInterval: interval } : {}),
@@ -406,7 +388,8 @@ function rankedSummary(
     };
   });
 
-  const listedValue = measureCol == null ? null : sumColumn(listed, measureCol[0]);
+  const listedRows = listed.map(({ row }) => row);
+  const listedValue = measureCol == null ? null : sumColumn(listedRows, measureCol[0]);
   const restValue = total != null && listedValue != null ? total - listedValue : null;
   return {
     ...baseOf(metric, rows, ctx, measure, total),
@@ -673,7 +656,7 @@ export function summarizeRows(
 
   const reading = readingFor(definition, summary, {
     cut: isTruncated(definition, rows, ctx),
-    regroupedBy: regroupedBy(definition, ctx),
+    regroupedBy: regroupedBy(definition, dimensionsOf(ctx)),
   });
   return { ...summary, reading } as ResultSummary;
 }

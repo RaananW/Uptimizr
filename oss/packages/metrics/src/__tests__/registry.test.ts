@@ -36,6 +36,7 @@ import {
   metricForBuilder,
   type MetricDefinition,
 } from "../registry.js";
+import { dimensionColumn } from "../query.js";
 
 /**
  * The tool names already shipped by `@uptimizr/agent-core`'s `readTools`
@@ -190,6 +191,25 @@ describe("metric registry — internal consistency", () => {
       for (const [name, column] of entries) {
         if (column.rateOf == null) continue;
         expect(metric.columns[column.rateOf], `${metric.id}.${name}.rateOf`).toBeDefined();
+      }
+    }
+  });
+
+  it("declares a row key only of its own columns, the label among them", () => {
+    for (const metric of metrics) {
+      if (metric.rowKey == null) continue;
+      const label = Object.entries(metric.columns).find(([, column]) => column.label)?.[0];
+      expect(metric.rowKey.length, metric.id).toBeGreaterThan(1);
+      expect(new Set(metric.rowKey).size, metric.id).toBe(metric.rowKey.length);
+      expect(metric.rowKey, metric.id).toContain(label);
+      // A longer key is named in part, starting with its first column.
+      if (metric.rowKey.length > 3) expect(metric.rowKey[0], metric.id).toBe(label);
+      for (const column of metric.rowKey) expect(metric.columns, metric.id).toHaveProperty(column);
+      // The key adds to the grain, so a dimension the rows are keyed by has to be in it.
+      for (const dimension of metric.grainDimensions) {
+        // The scene of an anomaly is the one that was asked for, so it is the same in every row.
+        if (metric.id === "insight_anomalies") continue;
+        expect(metric.rowKey, metric.id).toContain(dimensionColumn(metric, dimension));
       }
     }
   });
