@@ -1,6 +1,6 @@
 ---
 title: "Comparing product variants without falling for false winners"
-description: "Test ten identical variants the obvious way, and most look like losers. How our variant leaderboard now compares them, and what it still can't tell you."
+description: "Compare who saw a variant with who didn't, and ten identical variants can all look like losers. How our leaderboard test avoids that, and what it can't tell you."
 date: 2027-01-11
 tags: [engineering, configurator, release]
 ---
@@ -25,8 +25,9 @@ configurator in which nothing makes a difference. It has ten variants. Each visi
 four of them, picked at random. One visitor in five buys, at a random moment during the visit, and then leaves.
 Which variants they see has no influence on whether they buy.
 
-With 1,200 sessions, the best of the ten converted 17.8% of its viewers on average, and the worst 12.0%. That
-looks like a clear winner, and it's pure chance. Run it again, and another variant will probably be on top.
+With 1,200 sessions, the best of the ten converted 18% of its viewers on average, and the worst 12%. (The
+average variant is at 15%, not 20%, because buyers leave before they see the rest.) That looks like a clear
+winner, and it's pure chance. Run it again, and another variant will probably be on top.
 
 So you need a way to tell a real difference from a lucky one. That's what these two numbers are for:
 
@@ -39,29 +40,30 @@ Both come from a textbook formula. The formula wasn't our problem. Our problem w
 
 ## Three drafts, three kinds of false result
 
-**Draft one counted people several times.** It compared the sessions that saw a variant with the sum of all the
-other rows. But somebody who looked at five variants is in five rows, so the test believed it had far more
-visitors than it did. We tried it on a simulation where half the visitors see only one variant, and the other
-half see all of the other nine. Nothing makes a difference there either, but the draft called that one variant
-better or worse in 17% of the runs. It should be about 5%.
+**Draft one counted people several times.** It compared the sessions that saw a variant with the sum of all
+the other rows. But somebody who looked at five variants is in five rows, so the test believed it had far more
+visitors than it did. The simulation above hardly shows it, so we made another one: half the visitors see only
+one variant, the other half see all of the other nine, and one in five buys at the end, after seeing
+everything. Nothing makes a difference there either, but the draft called that one variant better or worse in
+one run out of seven. It should be one in twenty.
 
 **Draft two compared viewers with everybody else.** Now each session was on one side only: it saw oak, or it
-didn't. That sounds right, but it fails as soon as buyers leave. In our simulation it called 72% of the variants
-worse than the rest, although they're all the same. More data made it worse:
+didn't. That sounds right, but it fails as soon as buyers leave. In our first simulation it called 71% of the
+variants worse than the rest, although they're all the same. More data made it worse:
 
-![Bar chart of simulated results. Equal variants called better or worse by the discarded draft: 28.5% with 400 sessions, 72% with 1,200 and 100% with 6,000. By the released test: 4.4%, 4.5% and 5.6%.](./equal-variants.png)
+![Bar chart of simulated results. Equal variants called better or worse by the discarded draft: 28.3% with 400 sessions, 70.7% with 1,200 and 100% with 6,000. By the released test: 4.8%, 4.9% and 5.1%.](./equal-variants.png)
 
 The reason is that people who buy leave. Somebody who buys the first variant they see has seen one variant and
 missed nine. That's one purchase in favour of a single variant, and one against each of the nine others. In
 this simulation, 15% of the people who saw a given variant buy, but 22% of those who didn't see it. Nothing is
 wrong with the variant. Buying is what kept people from seeing it.
 
-**Draft three compared by the first event.** Each session now counted only for the variant it started with. You
-have that one before you can buy it, so buying can't change it. That fixed the problem above. But the draft took
-every custom event for a variant, and apps send other events too. We simulated a shop that sends a
-`purchase_confirmed` event along with each purchase, where some people buy before they look at any variant. The
-receipt became a "variant" with a perfect conversion rate, and won in every run. Next to it, 32% of the real,
-equal variants looked worse than the rest.
+**Draft three compared by the first event.** Each session now counted only for the variant it started with.
+You have that one before you can buy it, so buying can't change it. That fixed the problem above. But like the
+two before it, the draft took every custom event for a variant, and apps send other events too. We simulated a
+shop that sends a `purchase_confirmed` event in the same millisecond as each purchase, where some people buy
+before they look at any variant. The receipt became a "variant" with a perfect conversion rate, and won in
+every run. Next to it, 32% of the real, equal variants looked worse than the rest.
 
 ## What the test does now
 
@@ -145,7 +147,7 @@ in twenty, and this was one of those times. A single result is never the last wo
 **Which variant is better, if people can walk on to the next one.** The test is about where a session _starts_. We
 gave the same collector 1,200 visitors who browse freely, with walnut again twice as likely to be bought each
 time somebody looks at it. The answer for walnut was `p` = 0.45: can't tell. People who start on oak get to
-walnut too, and buy it there. Over 4,000 simulated repeats, the test found walnut in 35% of them. With visitors
+walnut too, and buy it there. Over 20,000 simulated repeats, the test found walnut in 35% of them. With visitors
 who stay on one finish, it found walnut in 99%.
 
 So there are two questions, and two ways to set them up. For "which finish should the table open in?", randomise
@@ -156,7 +158,7 @@ time, there's nobody to compare with, and every `p` is `null`.
 
 **The right winner, in a carousel with a random start.** We simulated one where people move on in a fixed order, and
 the last variant they see decides: usually 20% buy, but 60% if they stop at the good one. The test called the good
-one better in fewer than 1% of the runs, and worse in 18%. The two variants _before_ it came out better in about
+one better in fewer than 1% of the runs, and worse in 17%. The two variants _before_ it came out better in about
 70%. As an answer about the start, that's correct: those starts lead to the good one. As a verdict on the variant,
 it's wrong.
 
@@ -164,13 +166,20 @@ it's wrong.
 they may simply be keener to buy. A small `p` says the groups differ, not why. Without a random start, this isn't
 an experiment.
 
-**That a variant was reported too late.** If the event for a variant is sent only with the purchase, everyone who
-"starts" on it buys. We simulated that for one of ten equal variants, and with 6,000 sessions it came out better
-in 83% of the runs. Nothing in the data gives it away, so check where your app sends the event.
+**That a variant was reported too late.** If the event for a variant is sent only with the purchase, everyone
+who "starts" on it buys. We simulated that for one of ten equal variants, with 6,000 sessions. It came out
+better in 84% of the runs, and in the other 16% there was too little data for any result. How often it happens
+depends on how people browse. A variant that converts at 100% is a warning sign. But if the event is late for
+only some visitors, nothing in the data gives it away, so check where your app sends it.
 
-**That you looked in too many places.** Each row is a test of its own. With ten equal variants and 1,200 sessions,
-about a third of our runs had at least one false result somewhere in the table. Choose the names before you look.
-If one of ten comes out ahead, test it again on new data.
+**That you looked in too many places.** Each row is a test of its own. With ten equal variants and 1,200
+sessions, nearly four in ten of our runs had at least one false result somewhere in the table. Choose the
+names before you look. If one of ten comes out ahead, test it again on new data.
+
+**That you looked too often.** One look at the end gives a false result one time in twenty. If you check every
+day and stop as soon as `p` drops below 0.05, you get many more chances to be wrong. We simulated four equal
+finishes and looked after every 100 sessions, up to 1,200. A given finish was below 0.05 at some point in 19%
+of the runs. Decide how many sessions you want before you start, and judge the result then.
 
 As of January 2027, the test is in the API and in the [tools for AI agents](/docs/guides/mcp/) (`@uptimizr/mcp`
 1.4.0). The dashboard's variant panel doesn't show it yet. The
@@ -179,11 +188,21 @@ As of January 2027, the test is in the API and in the [tools for AI agents](/doc
 
 ## How the simulations were made
 
-Each run draws its sessions from a random number generator with a fixed seed and loads them into DuckDB. For the
-drafts and the released test, we ran the query code from the pull request's own commits, not a
-re-implementation. A variant counts as better or worse if `p` is below 0.05. The ten-variant numbers come from 400
-runs of 1,200 sessions, with these exceptions: 300 runs for draft one and for 6,000 sessions in the chart, and 260
-runs for late events. For the 4,000 repeats, we counted the starts directly and used only the released formula.
+Each run draws its sessions from a random number generator with a fixed seed. A variant counts as better or
+worse if `p` is below 0.05. We counted with short scripts that use the released formula. To check the counting
+of the drafts and the released test, we also ran the query code from the pull request's own commits. It gave
+the same result in all 3,432 rows we compared.
+
+| Simulation                               | Sessions   | Runs        |
+| ---------------------------------------- | ---------- | ----------- |
+| Ten equal variants, buyers leave         | 400, 1,200 | 20,000 each |
+| The same with more data                  | 6,000      | 5,000       |
+| Draft one, buying at the end             | 1,200      | 80,000      |
+| Draft three, with receipts               | 1,200      | 10,000      |
+| Walnut, browsing freely or on one finish | 1,200      | 20,000      |
+| Carousel                                 | 1,200      | 10,000      |
+| Event sent only with the purchase        | 6,000      | 5,000       |
+| Repeated looks                           | 1,200      | 20,000      |
 
 ## Shipped since last time
 
@@ -197,18 +216,28 @@ This release came out on 29 December, a day after the one in the last round-up. 
   endpoint](/docs/api/query/#one-query-endpoint-the-query-dsl). (`@uptimizr/collector-server` 2.7.0,
   `@uptimizr/db` 2.4.0)
 
+### Deprecated
+
+- **The subpath `@uptimizr/db/summary`** will go in the next major version. This only matters if your own code
+  imports it. Import the functions, such as `summarizeRows`, from `@uptimizr/metrics/summary`, and the schemas
+  from the root of `@uptimizr/db`. The functions no longer need a database driver, so they also run in a
+  browser. See [the package's README](https://github.com/RaananW/Uptimizr/tree/main/oss/packages/db#readme).
+  (`@uptimizr/db` 2.4.0, `@uptimizr/metrics` 0.4.0)
+
 ### Fixed
 
 - **A bug in your own raycast no longer costs you the click.** If a custom raycast or predicate throws, the
   event still arrives, without the object it hit, and the first error is logged to the console. The Babylon.js
-  docs name one exception: a pointer predicate that throws when Babylon calls it itself. A function
-  that finds a scene actor and throws no longer stops the rest of the capture either. See
+  docs name one exception: a pointer predicate that throws when Babylon calls it itself. See
   [three.js](/docs/connectors/three/#if-a-raycast-throws),
   [PlayCanvas](/docs/connectors/playcanvas/#raycast-probes),
   [Babylon.js](/docs/connectors/babylon/#if-a-pick-throws) and [the other
   engines](/docs/guides/mesh-tracking/#engine-support). (`@uptimizr/three` 1.3.1, `@uptimizr/r3f` 1.0.18,
-  `@uptimizr/aframe` 1.0.18, `@uptimizr/playcanvas` 1.3.1, `@uptimizr/babylon` 1.3.3, `@uptimizr/babylon-lite`
-  1.2.3)
+  `@uptimizr/aframe` 1.0.18, `@uptimizr/playcanvas` 1.3.1, `@uptimizr/babylon` 1.3.3)
+- **An error in your `actors` function no longer stops the capture.** It costs only that scene actor that
+  sample, and the first error is logged. This includes Babylon Lite. See [scene
+  actors](/docs/guides/mesh-tracking/#engine-support). (`@uptimizr/three` 1.3.1, `@uptimizr/playcanvas` 1.3.1,
+  `@uptimizr/babylon` 1.3.3, `@uptimizr/babylon-lite` 1.2.3)
 - **Summaries name their groups.** If you asked an agent which operating systems your visitors click with, the
   summary called every group "(unattributed)". Now it names them. See [the query
   endpoint](/docs/api/query/#one-query-endpoint-the-query-dsl). (`@uptimizr/collector-server` 2.7.0)
