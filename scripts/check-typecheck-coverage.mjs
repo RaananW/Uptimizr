@@ -25,13 +25,23 @@ const TS_FILE = /\.[cm]?tsx?$/;
 const TEST_FILE = /\.(test|spec)\.[cm]?tsx?$/;
 const isTest = (file) => TEST_FILE.test(file) || file.split("/").includes("__tests__");
 
+const commandsOf = (script = "") => script.split(/&&|\|\||;/).map((command) => command.trim());
+
+/** The config a command hands to `tsc -p`, if it does. */
+const projectOf = (command) => /\btsc\b.*\s(?:-p|--project)[\s=]+(\S+)/.exec(command)?.[1];
+
+/** The `tsc` calls in a script without `-p`, whose files this check can't tell. */
+function unreadableCalls(script) {
+  return commandsOf(script).filter((command) => /\btsc\b/.test(command) && !projectOf(command));
+}
+
 /** The configs a package script hands to `tsc -p` or, for Astro sites, `astro check`. */
-export function configsOf(script = "") {
+export function configsOf(script) {
   const configs = [];
-  for (const command of script.split(/&&|\|\||;/)) {
+  for (const command of commandsOf(script)) {
     if (/\bastro check\b/.test(command)) configs.push("tsconfig.json");
-    const project = /\btsc\b.*\s(?:-p|--project)[\s=]+(\S+)/.exec(command);
-    if (project) configs.push(project[1]);
+    const project = projectOf(command);
+    if (project) configs.push(project);
   }
   return configs;
 }
@@ -66,6 +76,13 @@ export function packageProblems(dir, files) {
   }
 
   const problems = [];
+  for (const name of ["typecheck", "build"]) {
+    for (const call of unreadableCalls(scripts[name])) {
+      problems.push(
+        `\`${name}\` runs \`${call}\`, which this check can't read; use \`tsc -p <config>\``,
+      );
+    }
+  }
   const covered = new Set(configs.flatMap((config) => filesOf(dir, config)));
   for (const file of sources) {
     if (!covered.has(file)) problems.push(`${file} is not type-checked`);
@@ -111,8 +128,10 @@ function main() {
   }
   if (count > 0) {
     console.error(
-      `\n${count} problem(s). Give the package a tsconfig.test.json that includes its tests, and run` +
-        " it from `typecheck` as the other packages do (e.g. oss/packages/schema).",
+      `\n${count} problem(s). If a file is not type-checked, give the package a tsconfig.test.json that` +
+        " includes its tests, and run it from `typecheck` as the other packages do (e.g." +
+        " oss/packages/schema). If tests are built into the output, add them to the `exclude` of the" +
+        " config the build uses.",
     );
     process.exit(1);
   }

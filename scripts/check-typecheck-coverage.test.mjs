@@ -84,6 +84,19 @@ test("reports test files the build would emit", () => {
   ]);
 });
 
+test("reports a `tsc` call without `-p`", () => {
+  for (const build of ["tsc", "tsc -b tsconfig.json", "vite build && tsc --build"]) {
+    const problems = check(
+      { build, typecheck: "tsc -p tsconfig.json --noEmit" },
+      { "tsconfig.json": { include: ["src/**/*.ts"], exclude: ["dist"] } },
+    );
+    const call = build.split("&& ").at(-1);
+    assert.deepEqual(problems, [
+      `\`build\` runs \`${call}\`, which this check can't read; use \`tsc -p <config>\``,
+    ]);
+  }
+});
+
 test("reports a package with TypeScript files and no typecheck script", () => {
   assert.equal(check({ build: "vite build" }, {}).length, 1);
   assert.deepEqual(check({}, {}, []), []);
