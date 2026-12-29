@@ -3152,6 +3152,9 @@ schema: a key that stopped being sent long ago will be absent, and a rarely-sent
 optional key can be missed. A key seen with more than one JSON kind is reported
 as `"mixed"`; `"null"` means every sampled value was null.
 
+`POST /api/v1/query` with `"metric": "custom_event_vocabulary"` returns the same rows.
+In both, `limit` counts event names.
+
 ### Insights (`/api/v1/insights/*`) — baselines, movers, anomalies, significance and health (ADR 0051 §4)
 
 Five questions come up on every look at a dashboard, and none is answerable from

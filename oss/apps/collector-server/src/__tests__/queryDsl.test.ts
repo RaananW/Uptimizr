@@ -27,9 +27,17 @@ import { buildApp } from "../app.js";
 import { createDuckdbStore } from "../duckdbStore.js";
 import type { CollectorStore } from "../store.js";
 import { TEST_CONFIG as config, TEST_PROXY as PROXY } from "./support/registryRequests.js";
+import {
+  VARIED_EVENTS,
+  VARIED_PROJECT_ID,
+  VARIED_RANGE,
+  VARIED_SESSION_ID,
+} from "./support/variedEvents.js";
 
 const QUERY_KEY = "query-dsl-key";
 const INGEST_KEY = "query-dsl-ingest-key";
+/** A query key for a second project, with the event types the parity fixtures have no rows for. */
+const VARIED_KEY = "query-dsl-varied-key";
 
 /** Values for the filters a metric cannot be queried without. */
 const REQUIRED_VALUES: Readonly<Record<string, unknown>> = {
@@ -50,6 +58,7 @@ let app: FastifyInstance;
 beforeAll(async () => {
   const base = await createDuckdbStore(":memory:");
   await base.insertEvents(PARITY_EVENTS);
+  await base.insertEvents(VARIED_EVENTS);
   await base.putSceneProxy(PARITY_PROJECT_ID, PROXY, "Main Lobby");
   await base.putSceneRegions(PARITY_PROJECT_ID, "lobby", [
     { id: "entrance", label: "Entrance", bounds: [-2, 0, -2, 0, 3, 0] },
@@ -58,10 +67,14 @@ beforeAll(async () => {
     ...base,
     resolveApiKey: async (key) => {
       const capabilities: ApiKeyCapability[] | null =
-        key === QUERY_KEY ? ["query"] : key === INGEST_KEY ? ["ingest"] : null;
+        key === QUERY_KEY || key === VARIED_KEY
+          ? ["query"]
+          : key === INGEST_KEY
+            ? ["ingest"]
+            : null;
       if (!capabilities) return null;
       return {
-        projectId: PARITY_PROJECT_ID,
+        projectId: key === VARIED_KEY ? VARIED_PROJECT_ID : PARITY_PROJECT_ID,
         keyId: `${key}-id`,
         capabilities,
         label: null,
@@ -433,6 +446,27 @@ describe("every registry aggregation is reachable through the DSL", () => {
     expect(res.statusCode, res.body).toBe(200);
   });
 
+  it.each(AGGREGATIONS.map((metric) => [metric.id, metric] as const))(
+    "%s answers with the columns of its registry row and no others",
+    async (id, metric) => {
+      const varied = {
+        range: VARIED_RANGE,
+        filters: metric.filters.includes("session") ? { session: VARIED_SESSION_ID } : {},
+      };
+      const answers = [
+        await post(query(id, { format: "full" })),
+        await post(query(id, { format: "full", ...varied }), VARIED_KEY),
+      ];
+      const rows = answers.flatMap((res) => res.json() as Record<string, unknown>[]);
+      expect(rows.length, "the fixtures have to give this metric rows").toBeGreaterThan(0);
+      const declared = Object.keys(metric.row.shape);
+      for (const row of rows) {
+        expect(Object.keys(row).filter((column) => !declared.includes(column))).toEqual([]);
+        expect(metric.row.safeParse(row).error?.issues).toBeUndefined();
+      }
+    },
+  );
+
   it.each(["insight_baseline", "insight_movers"])(
     "%s answers 400, naming the endpoint that does serve it",
     async (id) => {
@@ -457,5 +491,96 @@ describe("every registry aggregation is reachable through the DSL", () => {
       const dsl = await post(query(id, { format: "full" }));
       expect(sorted(dsl.json()), id).toEqual(sorted(canned.json()));
     }
+  });
+});
+
+describe("custom_event_vocabulary answers like its own endpoint", () => {
+  type Row = Record<string, unknown>;
+  const half = (VARIED_RANGE.since + VARIED_RANGE.until) / 2;
+  const HALVES = [
+    { since: VARIED_RANGE.since, until: half },
+    { since: half, until: VARIED_RANGE.until },
+  ] as const;
+
+  /** The endpoint's own answer. */
+  async function own<T = Row[]>(params: Record<string, unknown> = {}): Promise<T> {
+    const search = new URLSearchParams(
+      Object.entries({ ...VARIED_RANGE, ...params }).map(([key, value]) => [key, String(value)]),
+    );
+    const res = await app.inject({
+      url: `/api/v1/vocabulary/custom-events?${search}`,
+      headers: { "x-api-key": VARIED_KEY },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json() as T;
+  }
+
+  /** The query endpoint's answer, which has to be the same over both transports. */
+  async function ask<T = Row[]>(extra: Record<string, unknown> = {}): Promise<T> {
+    const body = query("custom_event_vocabulary", {
+      range: VARIED_RANGE,
+      format: "full",
+      ...extra,
+    });
+    const [posted, got] = [await post(body, VARIED_KEY), await get(body, VARIED_KEY)];
+    expect(posted.statusCode, posted.body).toBe(200);
+    expect(got.body).toBe(posted.body);
+    return posted.json() as T;
+  }
+
+  it("with one row per name", async () => {
+    const rows = await ask();
+    expect(rows.map((row) => row.name).sort()).toEqual(["add_to_cart", "level_complete", "share"]);
+    for (const row of rows) expect(row.props).toEqual({ step: "number" });
+    expect(rows).toEqual(await own());
+    expect(await ask({ filters: { scene: "arena" } })).toEqual(await own({ scene: "arena" }));
+  });
+
+  it("counts names, not events, against the limit", async () => {
+    const all = await own();
+    expect(all).toHaveLength(3);
+    for (const limit of [1, 2, 3]) {
+      expect(await ask({ limit })).toEqual(all.slice(0, limit));
+      const table = await ask<{ meta: Row; rows: Row[] }>({ limit, format: "table" });
+      expect(table.rows).toEqual(all.slice(0, limit));
+      expect(table.meta).toMatchObject({ rows: limit });
+    }
+    // Far more events than names, so the default limit of 100 isn't reached.
+    const { meta } = await ask<{ meta: Row }>({ format: "table" });
+    expect(meta).toMatchObject({ rows: 3, truncated: false });
+  });
+
+  it("orders the names", async () => {
+    const counts = (await ask({ order: { by: "count", dir: "asc" } })).map((row) => row.count);
+    expect(counts).toEqual((await own()).map((row) => row.count).reverse());
+  });
+
+  it("names each row of a summary once, with its own total", async () => {
+    type Summary = { top: { label: string; value: number }[] };
+    const { top } = await ask<Summary>({ format: "summary" });
+    expect(top.map(({ label, value }) => ({ name: label, count: value }))).toEqual(
+      (await own()).map(({ name, count }) => ({ name, count })),
+    );
+  });
+
+  it("compares the totals of two ranges", async () => {
+    const [before, after] = [await own(HALVES[0]), await own(HALVES[1])];
+    const countIn = (rows: Row[], name: unknown) => rows.find((row) => row.name === name)?.count;
+    const { meta, rows } = await ask<{
+      meta: Record<"current" | "previous", { rows: number; total: number }>;
+      rows: Row[];
+    }>({ range: HALVES[1], compare: { range: HALVES[0] }, format: "table" });
+
+    expect(rows).toHaveLength(3);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        current: countIn(after, row.label),
+        previous: countIn(before, row.label),
+      });
+      expect(row).not.toHaveProperty("props");
+    }
+    const total = (side: Row[]) => side.reduce((sum, row) => sum + (row.count as number), 0);
+    expect(meta.current).toMatchObject({ rows: 3, total: total(after) });
+    expect(meta.previous).toMatchObject({ rows: 3, total: total(before) });
   });
 });

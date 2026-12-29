@@ -183,11 +183,11 @@ export function toBuilderOptions(
 /**
  * Render the `QuerySpec` for one metric and an already-assembled option bag.
  *
- * This is the seam the stores use: a store's `runMetric` is exactly
- * `run<Engine>Query(compileMetric(metric, projectId, options, <engine>Dialect))`,
- * so the DSL reaches every engine through the one code path aggregations already
- * take — and therefore through the same parity harness and the same numeric
- * coercion.
+ * This is the seam the stores use: a store's `runMetric` is
+ * `run<Engine>Query(compileMetric(metric, projectId, options, <engine>Dialect))`
+ * followed by `foldMetricRows`, so the DSL reaches every engine through the one
+ * code path aggregations already take — and therefore through the same parity
+ * harness and the same numeric coercion.
  */
 export function compileMetric(
   metric: MetricId,
