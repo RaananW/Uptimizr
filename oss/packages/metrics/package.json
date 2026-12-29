@@ -34,6 +34,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./summary": {
+      "types": "./dist/summary/index.d.ts",
+      "import": "./dist/summary/index.js"
     }
   },
   "files": [

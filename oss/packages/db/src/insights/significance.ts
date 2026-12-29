@@ -44,7 +44,7 @@
 // the same reason `stats.ts` reuses `leastSquaresSlope`: two places in one API
 // must not disagree about the interval around the same proportion. It is
 // imported rather than re-exported — `@uptimizr/db` already exports it once.
-import { Z_95, wilsonInterval } from "../query/summary/stats.js";
+import { Z_95, wilsonInterval } from "@uptimizr/metrics/summary";
 import type { MetricBucketRow } from "./buckets.js";
 import { round } from "./stats.js";
 

@@ -1,28 +1,41 @@
 /**
- * `format=table | summary` result envelopes (ADR 0051 §2, design sketch §B.1).
+ * `@uptimizr/db/summary` — the `format=table | summary` envelopes (ADR 0051 §2).
  *
- * Pure, registry-driven and browser-safe — no store, no I/O, no `node:` import —
- * so the same code shapes a collector response, a CLI result and (eventually) an
- * in-browser demo store's output. Re-exported from both `@uptimizr/db` and the
- * browser-safe `@uptimizr/db/query` subpath.
+ * The summariser lives in `@uptimizr/metrics/summary`, next to the registry it reads;
+ * these are the same functions under the names this package has always exported. The
+ * list is explicit, so what is added there doesn't become part of this package's API.
+ *
+ * @deprecated The subpath will go in the next major version. Import the summariser from
+ * `@uptimizr/metrics/summary` and the schemas from the root of this package.
  */
 
-export { summarizeRows, tableResult } from "./summarize.js";
-export type { ResultRow } from "./summarize.js";
-export { clusterCells } from "./cluster.js";
-export type { ClusterOptions, ClusterResult, GridCell } from "./cluster.js";
-export { isWorldSpatialMetric, labelClusters, labelPoint, worldAxisMap } from "./labels.js";
-export type { LabelOptions, LabelledClusters } from "./labels.js";
-export { wilsonInterval, leastSquaresSlope, trendOf, Z_95 } from "./stats.js";
-export { sampleSizeOf } from "./columns.js";
-export { isAdditiveUnit } from "./format.js";
-export { RESULT_FORMATS } from "./types.js";
+export {
+  RESULT_FORMATS,
+  Z_95,
+  clusterCells,
+  isAdditiveUnit,
+  isWorldSpatialMetric,
+  labelClusters,
+  labelPoint,
+  leastSquaresSlope,
+  sampleSizeOf,
+  summarizeRows,
+  tableResult,
+  trendOf,
+  wilsonInterval,
+  worldAxisMap,
+} from "@uptimizr/metrics/summary";
 export type {
   AppliedFilters,
+  ClusterOptions,
   ClusterRest,
+  ClusterResult,
   ClusterSummary,
   DrillHints,
   DrillQuery,
+  GridCell,
+  LabelledClusters,
+  LabelOptions,
   RankedRow,
   RankedSummary,
   RecordSummary,
@@ -31,6 +44,7 @@ export type {
   ResultFormat,
   ResultLimits,
   ResultRange,
+  ResultRow,
   ResultSummary,
   SampleSize,
   SeriesDigest,
@@ -46,7 +60,7 @@ export type {
   TableMeta,
   TableResult,
   TrendDirection,
-} from "./types.js";
+} from "@uptimizr/metrics/summary";
 export {
   comparisonResultSchema,
   moversSummarySchema,

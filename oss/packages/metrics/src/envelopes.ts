@@ -20,9 +20,7 @@
  *   `dependencies.test.ts` in both packages fails if it reappears) — which is
  *   exactly why the *pure* schemas live in this dependency-free package.
  *
- * Only the schemas moved. The summariser that *builds* an envelope
- * (`summarizeRows`, `tableResult`, `clusterCells`, …) is still
- * `@uptimizr/db/summary`'s; relocating it is #337.
+ * The summariser that *builds* an envelope is next door, in `summary/`.
  */
 
 import { z } from "zod";

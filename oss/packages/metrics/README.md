@@ -91,8 +91,8 @@ const byCategory = Object.groupBy(allMetrics(), (m) => m.category);
 The Zod mirrors of `format=full | table | summary`. They live here, next to the row schemas they
 wrap, because the collector (`@uptimizr/db`, which re-exports them from `@uptimizr/db/summary`
 under its own names), the generated tool catalog and the MCP server all need them and none of
-those may depend on the others. The summariser that _builds_ an envelope stays in
-`@uptimizr/db/summary`.
+those may depend on the others. The summariser that _builds_ an envelope is on
+its own subpath, see [Summaries](#summaries).
 
 - `resultFormatSchema` — the `full | table | summary` enum.
 - `tableEnvelopeSchema(row)` — `{ meta, rows }`; `tableMetaSchema` — the `meta` block alone.
@@ -129,6 +129,43 @@ nothing to repair.
 `MetricCategory`, `MetricComparison`, `ColumnSemantics`, `ColumnUnit`, `DimensionId`, `FilterId`,
 `FilterTarget`, `FilterOptionInterface`, `AggregationBuilderName`, `UnregisteredAggregation`,
 `NoUnregisteredAggregations`.
+
+## Summaries
+
+The registry knows enough about a metric to **summarise** it, so `@uptimizr/metrics/summary` builds
+the collector's `format=table | summary` envelopes from a metric's rows. Pure functions with no store
+and no I/O, on a subpath of their own: a bundle that only uses the registry doesn't contain them, and
+one that uses them grows by about 6 KB gzipped.
+
+```ts
+import { summarizeRows, tableResult, clusterCells } from "@uptimizr/metrics/summary";
+
+tableResult("top_meshes", rows, { range, filters, limit });
+// { meta: { metric, range, filters, sampleSize, rows, truncated, limits }, rows }
+
+summarizeRows("top_meshes", rows, { range, filters });
+// { kind: "ranked", total, measure, top: [{ label, value, share, … }], rest, reading, caveats, … }
+```
+
+The metric's `grain` picks the shape: `ranked` top rows for a leaderboard, a `series`
+(first/last/min/max/trend/slope over the column flagged `axis`) for a time bucket, merged `clusters`
+for a `bin`/`voxel` grid (`clusterCells` — a deterministic greedy merge of adjacent occupied cells
+above a density threshold, 8-neighbourhood in 2D and 26 in 3D), and the `record` itself plus its
+`rateOf` rates for a single-row metric. Everything is capped at `limits.maxSummaryRows`.
+
+Two invariants worth knowing before extending it:
+
+- **`reading` is templated, not generated.** It is assembled from `ColumnSemantics` alone, so the
+  same rows always produce the same sentence. Every number goes through total formatters — a
+  `reading` containing `undefined` or `NaN` is a test failure.
+- **Shares are only claimed where they are true.** `total`, `share` and the Wilson `confidence` note
+  appear only when the measure's unit is additive; an FPS or ratio measure reports `null` and says
+  so in the `reading` rather than summing values that cannot be summed.
+
+The subpath also exports what a comparison in `@uptimizr/db` shares with a summary: `columnsOf`,
+`measureColumn`, `labelColumn`, `axisColumn` and `numberAt` to read a metric, `formatNumber` and
+`formatShare` to print. The three `*Column` functions return `[name, semantics]`; those of the same name
+in the package root return the name alone. `axisColumn` here falls back to the label column.
 
 ## Adding a metric
 

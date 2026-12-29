@@ -45,7 +45,7 @@
  * collector loads the regions and the proxy once per request and hands them in.
  */
 
-import type { MetricDefinition } from "@uptimizr/metrics";
+import type { MetricDefinition } from "../registry.js";
 import { gridColumns } from "./columns.js";
 import type { SpatialCluster, SpatialLabel, SpatialScene } from "./types.js";
 

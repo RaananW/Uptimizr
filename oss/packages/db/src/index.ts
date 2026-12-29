@@ -299,9 +299,8 @@ export type {
 
 // --- Agent-shaped result envelopes (ADR 0051 §2, design sketch §B.1) ---
 // `format=table | summary`: pure, registry-driven summarisation of a metric's
-// rows. Re-exported here for the collector's convenience; also published on its
-// own browser-safe `@uptimizr/db/summary` subpath, which — like `/registry` —
-// carries no DuckDB driver and no `node:` import.
+// rows, from `@uptimizr/metrics/summary`. Re-exported here for the collector's
+// convenience.
 export * from "./query/summary/index.js";
 
 // --- Insight primitives (ADR 0051 §4, design sketch §D) ---

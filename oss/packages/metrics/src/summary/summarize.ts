@@ -36,15 +36,8 @@
  * number of tokens as a 5-bin one.
  */
 
-import {
-  dimensionColumn,
-  genericDimensions,
-  getMetric,
-  rowCap,
-  type DimensionId,
-  type MetricDefinition,
-  type MetricId,
-} from "@uptimizr/metrics";
+import { dimensionColumn, genericDimensions, rowCap } from "../query.js";
+import { getMetric, type DimensionId, type MetricDefinition, type MetricId } from "../registry.js";
 import { clusterCells, type GridCell } from "./cluster.js";
 import {
   axisColumn,

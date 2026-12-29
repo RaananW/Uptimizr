@@ -97,9 +97,10 @@ flowchart LR
   | `mssql`                | `@uptimizr/db-mssql`      | Shops standardised on SQL Server / Azure SQL.                                     |
   | `clickhouse`           | `@uptimizr/db-clickhouse` | High-volume ingestion; the scale tier.                                            |
 
-  `@uptimizr/db` also owns the aggregation builders and the result-envelope shaping (`tableResult` /
-  `summarizeRows`); each store owns its own migrations. A parity suite proves every optional store
-  returns the same rows as DuckDB for the same fixtures.
+  `@uptimizr/db` also owns the aggregation builders. The result-envelope shaping (`tableResult` /
+  `summarizeRows`) is in `@uptimizr/metrics/summary`, next to the metric registry. Each store owns its
+  own migrations. A parity suite proves every optional store returns the same rows as DuckDB for the
+  same fixtures.
 
 ### Consume — humans
 

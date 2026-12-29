@@ -33,7 +33,7 @@ import {
   type ResultRow,
   type SpatialCluster,
   type SpatialScene,
-} from "../query/summary/index.js";
+} from "../summary/index.js";
 
 /** World axes of a 3D voxel grid (`vx`,`vy`,`vz`). */
 const XYZ = [0, 1, 2] as const;
