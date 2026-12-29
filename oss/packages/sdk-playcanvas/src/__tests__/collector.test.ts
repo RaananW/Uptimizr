@@ -171,6 +171,7 @@ function makeCtx(now = { value: 1000 }) {
         ...(typeof opts.button === "number" ? { button: opts.button } : {}),
         ...(typeof opts.pressed === "boolean" ? { pressed: opts.pressed } : {}),
       } as EventInput),
+    reportCapabilityChange: () => {},
     setScene: () => {},
     setPositionProvider: () => {},
     createAggregation: (config: AggregatorConfig) => {

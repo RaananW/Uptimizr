@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { anyEventSchema } from "@uptimizr/schema";
+import { anyEventSchema, type AnyEvent } from "@uptimizr/schema";
 
 import { UptimizrClient } from "../client.js";
 import { createAggregator, type Aggregator } from "../aggregation/aggregator.js";
@@ -134,12 +134,12 @@ describe("connector-side aggregation offload (ADR 0031 follow-up)", () => {
     await client.flush();
     const batches = fake.msgs("batch");
     const events = batches.flatMap(
-      (b) => (b.message as { batch: { events: EventInput[] } }).batch.events,
+      (b) => (b.message as { batch: { events: AnyEvent[] } }).batch.events,
     );
-    const perf = events.find((e) => (e as { type: string }).type === "frame_perf");
+    const perf = events.find((e) => e.type === "frame_perf");
     expect(perf).toBeDefined();
     // The page-stamped capturedAt is carried onto the event ts (no round-trip skew).
-    expect((perf as { ts: number }).ts).toBe(4242);
+    expect(perf?.ts).toBe(4242);
     expect(anyEventSchema.safeParse(perf).success).toBe(true);
   });
 

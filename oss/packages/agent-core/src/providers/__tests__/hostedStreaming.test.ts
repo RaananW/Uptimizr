@@ -36,23 +36,23 @@ const request: ProviderRequest = {
   ],
 };
 
-function openaiProvider(fetchImpl: unknown) {
+function openaiProvider(fetchImpl: typeof fetch) {
   return createHostedProvider({
     api: "openai",
     endpoint: "https://api.example.com/v1",
     apiKey: "k",
     model: "m",
-    fetchImpl: fetchImpl as typeof fetch,
+    fetchImpl,
   });
 }
 
-function anthropicProvider(fetchImpl: unknown) {
+function anthropicProvider(fetchImpl: typeof fetch) {
   return createHostedProvider({
     api: "anthropic",
     endpoint: "https://api.anthropic.com/v1",
     apiKey: "k",
     model: "m",
-    fetchImpl: fetchImpl as typeof fetch,
+    fetchImpl,
   });
 }
 
@@ -62,17 +62,17 @@ const oaDelta = (content: string) =>
 
 describe("hosted provider streaming — OpenAI-compatible", () => {
   it("does not request a stream when no onToken listener is supplied", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ choices: [{ message: { content: "42." } }] }),
     );
     const res = await openaiProvider(fetchImpl).complete(request);
     expect(res).toEqual({ kind: "final", content: "42." });
-    const body = JSON.parse((fetchImpl.mock.calls[0]![1] as RequestInit).body as string);
+    const body = JSON.parse(fetchImpl.mock.calls[0]![1]?.body as string);
     expect("stream" in body).toBe(false);
   });
 
   it("requests stream:true, forwards each delta in order and returns the assembled final", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       sseResponse([
         // Chunk boundaries fall mid-event and mid-line on purpose.
         oaDelta("You ").slice(0, 20),
@@ -88,14 +88,14 @@ describe("hosted provider streaming — OpenAI-compatible", () => {
     });
     expect(tokens).toEqual(["You ", "had ", "42 sessions."]);
     expect(res).toEqual({ kind: "final", content: "You had 42 sessions." });
-    const body = JSON.parse((fetchImpl.mock.calls[0]![1] as RequestInit).body as string);
+    const body = JSON.parse(fetchImpl.mock.calls[0]![1]?.body as string);
     expect(body.stream).toBe(true);
   });
 
   it("assembles streamed tool-call deltas into tool calls without emitting them as text", async () => {
     const chunk = (toolCall: unknown) =>
       `data: ${JSON.stringify({ choices: [{ delta: { content: null, tool_calls: [toolCall] } }] })}\n\n`;
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       sseResponse([
         chunk({
           index: 0,
@@ -122,7 +122,7 @@ describe("hosted provider streaming — OpenAI-compatible", () => {
   });
 
   it("falls back to the JSON body (one delta) when the provider ignores stream:true", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse({ choices: [{ message: { content: "whole answer" } }] }),
     );
     const tokens: string[] = [];
@@ -135,7 +135,7 @@ describe("hosted provider streaming — OpenAI-compatible", () => {
   });
 
   it("skips malformed data lines and keep-alive comments without dropping the stream", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       sseResponse([": keep-alive\n\n", "data: {not json\n\n", oaDelta("ok"), "data: [DONE]\n\n"]),
     );
     const tokens: string[] = [];
@@ -148,7 +148,9 @@ describe("hosted provider streaming — OpenAI-compatible", () => {
   });
 
   it("still throws HostedProviderError on a non-2xx response when streaming", async () => {
-    const fetchImpl = vi.fn(async () => new Response("rate limited", { status: 429 }));
+    const fetchImpl = vi.fn<typeof fetch>(
+      async () => new Response("rate limited", { status: 429 }),
+    );
     await expect(
       openaiProvider(fetchImpl).complete({ ...request, onToken: () => {} }),
     ).rejects.toMatchObject({ name: "HostedProviderError", status: 429 });
@@ -171,7 +173,7 @@ describe("hosted provider streaming — Anthropic", () => {
       ev("message_stop", {}),
     ].join("");
     // Deliver in uneven slices so events straddle reads.
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       sseResponse([stream.slice(0, 70), stream.slice(70, 210), stream.slice(210)]),
     );
     const tokens: string[] = [];
@@ -181,12 +183,12 @@ describe("hosted provider streaming — Anthropic", () => {
     });
     expect(tokens).toEqual(["hel", "lo"]);
     expect(res).toEqual({ kind: "final", content: "hello" });
-    const body = JSON.parse((fetchImpl.mock.calls[0]![1] as RequestInit).body as string);
+    const body = JSON.parse(fetchImpl.mock.calls[0]![1]?.body as string);
     expect(body.stream).toBe(true);
   });
 
   it("assembles a streamed tool_use block (input_json_delta) into a tool call", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       sseResponse([
         ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
         ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "checking" } }),
@@ -220,7 +222,7 @@ describe("hosted provider streaming — Anthropic", () => {
   });
 
   it("surfaces a mid-stream `error` event as HostedProviderError", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       sseResponse([
         ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "par" } }),
         ev("error", { error: { type: "overloaded_error", message: "Overloaded" } }),
@@ -232,7 +234,9 @@ describe("hosted provider streaming — Anthropic", () => {
   });
 
   it("falls back to the JSON body when the endpoint does not stream", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ content: [{ type: "text", text: "hi" }] }));
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ content: [{ type: "text", text: "hi" }] }),
+    );
     const tokens: string[] = [];
     const res = await anthropicProvider(fetchImpl).complete({
       ...request,

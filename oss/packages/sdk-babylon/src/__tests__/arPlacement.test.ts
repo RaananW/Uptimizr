@@ -190,6 +190,6 @@ describe("babylonArPlacementCollector (#156, ADR 0048)", () => {
     onSettleObservable.fire({ final: true });
 
     expect(emit).toHaveBeenCalledTimes(2);
-    expect(emit.mock.calls[1][0]).toMatchObject({ attempts: 1, timeToPlaceMs: 500, final: true });
+    expect(emit.mock.calls[1]![0]).toMatchObject({ attempts: 1, timeToPlaceMs: 500, final: true });
   });
 });

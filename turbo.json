@@ -17,6 +17,12 @@
     "typecheck": {
       "dependsOn": ["^build"]
     },
+    // The playground's E2E specs import this repo script, which isn't in the package, so a
+    // change there has to invalidate its cached result.
+    "@uptimizr/example-playground#typecheck": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/godot-common.mjs"]
+    },
     "test": {
       "dependsOn": ["^build"]
     },

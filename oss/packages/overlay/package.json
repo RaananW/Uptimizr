@@ -62,7 +62,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "lint": "eslint .",
     "clean": "rimraf dist"
@@ -90,6 +90,7 @@
   "devDependencies": {
     "@babylonjs/core": "^9.38.1",
     "@babylonjs/lite": "^1.44.0",
+    "@types/three": "^0.187.0",
     "@uptimizr/sdk-core": "workspace:*",
     "jsdom": "^31.0.1",
     "playcanvas": "2.24.3",

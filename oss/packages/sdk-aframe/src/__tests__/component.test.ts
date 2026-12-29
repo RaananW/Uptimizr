@@ -10,7 +10,7 @@ const h = vi.hoisted(() => {
   const stop = vi.fn(() => Promise.resolve());
   const client = { use, stop, sessionId: "sess_test" };
   use.mockReturnValue(client);
-  const trackScene = vi.fn(() => client);
+  const trackScene = vi.fn((..._args: unknown[]) => client);
   return { use, stop, client, trackScene };
 });
 

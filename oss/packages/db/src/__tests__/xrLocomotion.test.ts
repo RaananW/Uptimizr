@@ -85,15 +85,15 @@ describe("buildXrLocomotionComfort (per XR-session locomotion + comfort)", () =>
     const rows = await run(db);
     const byId = Object.fromEntries(rows.map((r) => [r.session_id, r]));
 
-    expect(Number(byId.xr1.fly_gestures)).toBe(3);
-    expect(Number(byId.xr1.navigate_gestures)).toBe(1);
-    expect(Number(byId.xr1.teleports)).toBe(2);
-    expect(Number(byId.xr1.locomotion_ms)).toBe(750);
+    expect(Number(byId.xr1!.fly_gestures)).toBe(3);
+    expect(Number(byId.xr1!.navigate_gestures)).toBe(1);
+    expect(Number(byId.xr1!.teleports)).toBe(2);
+    expect(Number(byId.xr1!.locomotion_ms)).toBe(750);
 
-    expect(Number(byId.xr2.fly_gestures)).toBe(1);
-    expect(Number(byId.xr2.navigate_gestures)).toBe(0);
-    expect(Number(byId.xr2.teleports)).toBe(1);
-    expect(Number(byId.xr2.locomotion_ms)).toBe(500);
+    expect(Number(byId.xr2!.fly_gestures)).toBe(1);
+    expect(Number(byId.xr2!.navigate_gestures)).toBe(0);
+    expect(Number(byId.xr2!.teleports)).toBe(1);
+    expect(Number(byId.xr2!.locomotion_ms)).toBe(500);
 
     // Ordered by locomotion effort so the highest-risk sessions surface first.
     expect(rows.map((r) => r.session_id)).toEqual(["xr1", "xr2"]);
@@ -120,10 +120,10 @@ describe("buildXrLocomotionComfort (per XR-session locomotion + comfort)", () =>
 
     const rows = await run(db);
     expect(rows).toHaveLength(1);
-    expect(Number(rows[0].fly_gestures)).toBe(0);
-    expect(Number(rows[0].navigate_gestures)).toBe(0);
-    expect(Number(rows[0].teleports)).toBe(0);
-    expect(Number(rows[0].locomotion_ms)).toBe(0);
+    expect(Number(rows[0]!.fly_gestures)).toBe(0);
+    expect(Number(rows[0]!.navigate_gestures)).toBe(0);
+    expect(Number(rows[0]!.teleports)).toBe(0);
+    expect(Number(rows[0]!.locomotion_ms)).toBe(0);
   });
 
   it("returns no rows when the range excludes every event", async () => {

@@ -135,7 +135,7 @@ describe("the SSE connection budget", () => {
         headers: { accept: "text/event-stream" },
       });
       expect(refused.status).toBe(503);
-      expect((await refused.json()).error).toContain("connection limit");
+      expect(((await refused.json()) as { error: string }).error).toContain("connection limit");
     } finally {
       abort.abort();
     }
@@ -145,13 +145,13 @@ describe("the SSE connection budget", () => {
 describe("GET /api/v1/subscriptions/stream", () => {
   it("delivers a firing to a connected listener", async () => {
     const { base } = await listen();
-    const created = await (
+    const created = (await (
       await fetch(`${base}/api/v1/subscriptions`, {
         method: "POST",
         headers: { "x-api-key": "agent-key", "content-type": "application/json" },
         body: JSON.stringify(declaration),
       })
-    ).json();
+    ).json()) as { id: string };
 
     const { token } = mintLiveToken("p1", ["query"], TEST_CONFIG.liveTokenSecret, 60_000);
     const frames = await readSse(`${base}/api/v1/subscriptions/stream?token=${token}`, 1, () => {
@@ -180,20 +180,20 @@ describe("GET /api/v1/subscriptions/stream", () => {
   it("honours the `?id=` filter", async () => {
     const { base } = await listen();
     const headers = { "x-api-key": "agent-key", "content-type": "application/json" };
-    const a = await (
+    const a = (await (
       await fetch(`${base}/api/v1/subscriptions`, {
         method: "POST",
         headers,
         body: JSON.stringify({ ...declaration, name: "a" }),
       })
-    ).json();
-    const b = await (
+    ).json()) as { id: string };
+    const b = (await (
       await fetch(`${base}/api/v1/subscriptions`, {
         method: "POST",
         headers,
         body: JSON.stringify({ ...declaration, name: "b" }),
       })
-    ).json();
+    ).json()) as { id: string };
 
     const { token } = mintLiveToken("p1", ["query"], TEST_CONFIG.liveTokenSecret, 60_000);
     const frames = await readSse(
@@ -220,35 +220,39 @@ describe("GET /api/v1/subscriptions/stream", () => {
 
   it("records the firing in the bounded log a dashboard reads", async () => {
     const { base } = await listen();
-    const created = await (
+    const created = (await (
       await fetch(`${base}/api/v1/subscriptions`, {
         method: "POST",
         headers: { "x-api-key": "agent-key", "content-type": "application/json" },
         body: JSON.stringify(declaration),
       })
-    ).json();
+    ).json()) as { id: string };
 
     await fetch(`${base}/api/v1/subscriptions/${created.id}/test?deliver=true`, {
       method: "POST",
       headers: { "x-api-key": "agent-key" },
     });
 
-    const events = await (
+    const events = (await (
       await fetch(`${base}/api/v1/subscriptions/${created.id}/events`, {
         headers: { "x-api-key": "agent-key" },
       })
-    ).json();
+    ).json()) as { at: string; payload: unknown }[];
 
     expect(events).toHaveLength(1);
-    expect(events[0].payload).toMatchObject({ metric: "perf_summary", value: 12 });
-    expect(events[0].at).toMatch(/^\d{4}-/);
+    expect(events[0]!.payload).toMatchObject({ metric: "perf_summary", value: 12 });
+    expect(events[0]!.at).toMatch(/^\d{4}-/);
 
     // And the subscription itself now reports when it last fired.
-    const sub = await (
+    const sub = (await (
       await fetch(`${base}/api/v1/subscriptions/${created.id}`, {
         headers: { "x-api-key": "agent-key" },
       })
-    ).json();
+    ).json()) as {
+      lastFiredAt: string | null;
+      failures: number;
+      lastError: string | null;
+    };
     expect(sub.lastFiredAt).toMatch(/^\d{4}-/);
     expect(sub.failures).toBe(0);
     expect(sub.lastError).toBeNull();

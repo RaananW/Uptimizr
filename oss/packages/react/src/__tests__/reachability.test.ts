@@ -15,10 +15,10 @@ describe("summarizeReachability", () => {
       { mesh: "panel", bucket: 7, count: 1, avg_distance: 3.5 },
     ];
     const [row] = summarizeReachability(bins, 0.5, 2);
-    expect(row.mesh).toBe("panel");
-    expect(row.count).toBe(4);
-    expect(row.meanDistance).toBeCloseTo((0.75 + 3.5) / 4, 5);
-    expect(row.maxBandDistance).toBeCloseTo(3.5, 5); // bucket 7 * 0.5
+    expect(row?.mesh).toBe("panel");
+    expect(row?.count).toBe(4);
+    expect(row?.meanDistance).toBeCloseTo((0.75 + 3.5) / 4, 5);
+    expect(row?.maxBandDistance).toBeCloseTo(3.5, 5); // bucket 7 * 0.5
   });
 
   it("flags meshes whose mean clears the threshold and sorts farthest first", () => {

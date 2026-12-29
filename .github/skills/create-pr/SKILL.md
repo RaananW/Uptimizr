@@ -18,17 +18,17 @@ record significant decisions as ADRs.
 The PR workflow (`.github/workflows/pr.yml`) has ten jobs; CodeQL runs separately
 (`.github/workflows/codeql.yml`). All must pass:
 
-| Gate (CI job)        | What it runs                                                                                                                                             | Reproduce locally                                                                        |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **checks**           | `pnpm format:check`, `pnpm gen:skills:check`, `pnpm audit --prod --audit-level=high`, `pnpm license-check`, `pnpm blog:notes:check`, `pnpm test:scripts` | same commands                                                                            |
-| **build**            | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm site:links:check`, `pnpm gen:docs:check`, `pnpm test`                                                 | same commands                                                                            |
-| **store-parity-\***  | parity suites against Postgres, SQL Server and ClickHouse service containers (three jobs)                                                                | `pnpm stack:up`, then `pnpm test:parity:postgres` / `:mssql` / `:clickhouse`             |
-| **e2e**              | `pnpm test:e2e` (Playwright)                                                                                                                             | `pnpm --filter @uptimizr/example-playground test:e2e:install` once, then `pnpm test:e2e` |
-| **godot-export-e2e** | headless Godot Web export, then its Playwright spec                                                                                                      | `pnpm godot:fetch && pnpm godot:export && pnpm test:e2e:godot`                           |
-| **changeset**        | requires a new `.changeset/*.md` (not README) added vs `main`                                                                                            | `pnpm changeset` (or `--empty`)                                                          |
-| **scrub-gate**       | `bash scripts/scrub-gate.sh` — no reserved non-OSS tokens leak in                                                                                        | `pnpm scrub-gate`                                                                        |
-| **secret-scan**      | `gitleaks detect` over the commits the PR adds (`base..HEAD`) — no secrets committed                                                                     | `gitleaks detect --source . --log-opts="--all" --redact -v` (if installed)               |
-| **CodeQL**           | static security analysis of JS/TS                                                                                                                        | covered by lint + a clean self-review                                                    |
+| Gate (CI job)        | What it runs                                                                                                                                                                              | Reproduce locally                                                                        |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| **checks**           | `pnpm format:check`, `pnpm gen:skills:check`, `pnpm audit --prod --audit-level=high`, `pnpm license-check`, `pnpm blog:notes:check`, `pnpm typecheck:coverage:check`, `pnpm test:scripts` | same commands                                                                            |
+| **build**            | `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm site:links:check`, `pnpm gen:docs:check`, `pnpm test`                                                                                  | same commands                                                                            |
+| **store-parity-\***  | parity suites against Postgres, SQL Server and ClickHouse service containers (three jobs)                                                                                                 | `pnpm stack:up`, then `pnpm test:parity:postgres` / `:mssql` / `:clickhouse`             |
+| **e2e**              | `pnpm test:e2e` (Playwright)                                                                                                                                                              | `pnpm --filter @uptimizr/example-playground test:e2e:install` once, then `pnpm test:e2e` |
+| **godot-export-e2e** | headless Godot Web export, then its Playwright spec                                                                                                                                       | `pnpm godot:fetch && pnpm godot:export && pnpm test:e2e:godot`                           |
+| **changeset**        | requires a new `.changeset/*.md` (not README) added vs `main`                                                                                                                             | `pnpm changeset` (or `--empty`)                                                          |
+| **scrub-gate**       | `bash scripts/scrub-gate.sh` — no reserved non-OSS tokens leak in                                                                                                                         | `pnpm scrub-gate`                                                                        |
+| **secret-scan**      | `gitleaks detect` over the commits the PR adds (`base..HEAD`) — no secrets committed                                                                                                      | `gitleaks detect --source . --log-opts="--all" --redact -v` (if installed)               |
+| **CodeQL**           | static security analysis of JS/TS                                                                                                                                                         | covered by lint + a clean self-review                                                    |
 
 A PR that changes the Postgres, ClickHouse or SQL Server store, or how the E2E harness selects a store,
 also starts `.github/workflows/e2e-stores.yml`, which runs the Playwright suite on those stores. It isn't
@@ -92,6 +92,7 @@ pnpm gen:skills:check
 pnpm audit --prod --audit-level=high
 pnpm license-check
 pnpm blog:notes:check
+pnpm typecheck:coverage:check
 pnpm test:scripts
 pnpm exec turbo run lint --ui=stream
 pnpm exec turbo run typecheck --ui=stream
@@ -106,6 +107,8 @@ pnpm exec turbo run test --ui=stream
   tracked `**/*.{ts,tsx,js,jsx,json,md,yml,yaml}`, including the changeset you just added.
 - `gen:skills:check` red → run `pnpm gen:skills`. `gen:docs:check` red → run `pnpm gen:docs` (after
   the build) and commit the result.
+- `typecheck:coverage:check` red → a package leaves a test file out of `typecheck`, or builds one into
+  `dist`. Fix its `tsconfig.test.json` or the `exclude` of its `tsconfig.json` (see `CONTRIBUTING.md`).
 - `site:links:check` red → fix the link or anchor it names; the page paths are those of the built site.
 - `audit` red → a production dependency has a high+ advisory; bump/replace it or, if it has no
   patched release and cannot see untrusted input, add a commented `auditConfig.ignoreGhsas` entry in
@@ -169,7 +172,7 @@ the table above, reproduce it locally, fix it, and push again — don't leave a 
 - [ ] Changeset added (`pnpm changeset` or `--empty`), **Prettier-formatted**, and committed
 - [ ] `pnpm scrub-gate` passes
 - [ ] No secrets anywhere in branch history (gitleaks-clean)
-- [ ] `format:check`, `gen:skills:check`, `audit --prod --audit-level=high`, `license-check` all pass
+- [ ] `format:check`, `gen:skills:check`, `audit --prod --audit-level=high`, `license-check`, `typecheck:coverage:check` all pass
 - [ ] `lint`, `typecheck`, `build`, `site:links:check`, `gen:docs:check`, `test` all pass
 - [ ] Playwright E2E added/updated for user-visible features
 - [ ] Docs / `docs/integration.md` / ADR / packaged `AGENTS.md`+`llms.txt` updated where applicable

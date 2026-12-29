@@ -718,7 +718,7 @@ describe("PlayCanvas", () => {
     const { app, rig, camera, script, frames, look, rendered } = setup();
     class Sway extends pc.Script {
       static override scriptName = "sway";
-      override update(): void {
+      update(): void {
         this.entity.rotateLocal(0, 5, 0);
         this.entity.camera!.fov += 1;
         rig.rotate(0, 3, 1);
@@ -750,11 +750,11 @@ describe("PlayCanvas", () => {
       input = new pc.KeyboardMouseSource();
       yaw = 0;
       forward = 0;
-      override initialize(): void {
+      initialize(): void {
         this.input.attach(canvas);
         this.on("destroy", () => this.input.destroy());
       }
-      override update(): void {
+      update(): void {
         const { key, mouse } = this.input.read();
         this.yaw += mouse[0]!;
         this.forward += key[pc.KeyboardMouseSource.keyCode.W!]!;

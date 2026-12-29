@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentMessage, ProviderRequest } from "../provider.js";
+import type { AgentMessage, ProviderRequest } from "../../provider.js";
 import {
   clearCachedModels,
   CURATED_MODELS,
@@ -28,19 +28,16 @@ const request: ProviderRequest = {
 };
 
 /** A fake engine returning a scripted completion and recording create calls. */
-function fakeRuntime(completion: unknown): {
-  runtime: WebLlmRuntime;
-  load: ReturnType<typeof vi.fn>;
-  createEngine: ReturnType<typeof vi.fn>;
-  create: ReturnType<typeof vi.fn>;
-  unload: ReturnType<typeof vi.fn>;
-} {
-  const create = vi.fn(async () => completion as never);
+function fakeRuntime(completion: unknown) {
+  const create = vi.fn<WebLlmEngine["chat"]["completions"]["create"]>(
+    async () => completion as never,
+  );
   const unload = vi.fn(async () => undefined);
   const engine: WebLlmEngine = { chat: { completions: { create } }, unload };
-  const createEngine = vi.fn(async () => engine);
-  const load = vi.fn(async () => ({ CreateMLCEngine: createEngine }) as WebLlmRuntime);
-  return { runtime: { CreateMLCEngine: createEngine }, load, createEngine, create, unload };
+  const createEngine = vi.fn<WebLlmRuntime["CreateMLCEngine"]>(async () => engine);
+  const runtime: WebLlmRuntime = { CreateMLCEngine: createEngine };
+  const load = vi.fn(async () => runtime);
+  return { runtime, load, createEngine, create, unload };
 }
 
 afterEach(() => {
@@ -462,14 +459,7 @@ describe("WebLLM provider — browser storage errors", () => {
  * spied cache APIs so tests can assert exactly what was probed and deleted.
  * Nothing is ever downloaded: `CreateMLCEngine` returns a scripted engine.
  */
-function cachingRuntime(cached: readonly string[]): {
-  runtime: WebLlmRuntime;
-  load: ReturnType<typeof vi.fn>;
-  createEngine: ReturnType<typeof vi.fn>;
-  hasModelInCache: ReturnType<typeof vi.fn>;
-  deleteModelAllInfoInCache: ReturnType<typeof vi.fn>;
-  cache: Set<string>;
-} {
+function cachingRuntime(cached: readonly string[]) {
   const cache = new Set(cached);
   const engine: WebLlmEngine = {
     chat: { completions: { create: async () => ({ choices: [{ message: { content: "ok" } }] }) } },

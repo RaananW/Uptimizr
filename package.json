@@ -54,6 +54,7 @@
     "scrub-gate": "bash scripts/scrub-gate.sh",
     "license-check": "node scripts/license-check.mjs",
     "changeset": "changeset",
+    "typecheck:coverage:check": "node scripts/check-typecheck-coverage.mjs",
     "changeset:check": "node scripts/check-changesets.mjs",
     "blog:notes:check": "node scripts/blog-notes-check.mjs",
     "blog:digest": "node scripts/blog-digest.mjs",

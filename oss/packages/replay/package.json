@@ -64,7 +64,7 @@
     "build": "tsc -p tsconfig.json && pnpm run bundle:global",
     "bundle:global": "esbuild src/global.ts --bundle --format=iife --log-override:empty-import-meta=silent --global-name=UptimizrReplay --platform=browser --target=es2022 --minify --legal-comments=none --external:@babylonjs/core/Loading/sceneLoader.js --banner:js=\"/* @uptimizr/replay standalone bundle (global) — Apache-2.0. Inject via a <script> tag into any page (e.g. playground.babylonjs.com); exposes window.UptimizrReplay. Bundles the Babylon Vector3 it constructs; the host page owns the scene (and its asset loader). */\" --outfile=dist/uptimizr-replay.global.js",
     "dev": "tsc -p tsconfig.json --watch",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "lint": "eslint .",
     "clean": "rimraf dist"
@@ -98,6 +98,7 @@
   "devDependencies": {
     "@babylonjs/core": "^9.38.1",
     "@babylonjs/lite": "^1.44.0",
+    "@types/three": "^0.187.0",
     "esbuild": "^0.28.2",
     "jsdom": "^31.0.1",
     "playcanvas": "2.24.3",

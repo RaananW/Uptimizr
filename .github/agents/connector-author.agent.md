@@ -29,7 +29,8 @@ collector adapters for 3D engines, mirroring `@uptimizr/babylon`, by following t
 ## Approach
 
 1. Scaffold `oss/packages/sdk-<engine>/` (`@uptimizr/<engine>`) with its own `package.json` and a
-   `tsconfig.json` extending the base; ESM only; engine as a peer dep.
+   `tsconfig.json` extending the base; ESM only; engine as a peer dep. Add a `tsconfig.test.json`
+   that `typecheck` also runs, so the tests are type-checked.
 2. Build capture on `@uptimizr/sdk-core`, emitting the standard events where the engine supports
    them: `session_start`/`session_end` (device/GPU caps), `frame_perf`, `camera_sample`,
    `pointer_move`/`pointer_click` (screen + raycast hit + object name), `mesh_interaction`,

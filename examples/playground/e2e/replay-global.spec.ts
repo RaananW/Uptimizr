@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import type { ReplayInSceneOptions } from "../../../oss/packages/replay/src/global.js";
-import type { ReplaySession } from "../../../oss/packages/replay/src/session.js";
+import type { ReplayInSceneOptions } from "../../../oss/packages/replay/dist/global.js";
+import type { ReplaySession } from "../../../oss/packages/replay/dist/session.js";
 import { API_KEY, COLLECTOR_URL, PLAYGROUND_URL, PROJECT_ID, RAW_API_KEY } from "./constants.js";
 
 /**
@@ -89,7 +89,7 @@ async function open(page: Page): Promise<string[]> {
 const start = (page: Page, options: object): Promise<void> =>
   page.evaluate(async (given) => {
     const host = window as unknown as Host;
-    const { token, ...rest } = given as { token?: string };
+    const { token, ...rest } = given as { token?: string } & Omit<ReplayInSceneOptions, "scene">;
     host.replay = await host.UptimizrReplay.replayInScene({
       scene: host.scene,
       overlay: { cursor: true, clicks: { durationMs: 60_000 } },
@@ -101,12 +101,12 @@ const start = (page: Page, options: object): Promise<void> =>
   }, options);
 
 const read = <K extends keyof Host>(page: Page, key: K): Promise<Host[K]> =>
-  page.evaluate((name) => (window as unknown as Host)[name], key);
+  page.evaluate((name) => (window as unknown as Host)[name as K], key);
 const eye = (page: Page): Promise<Vec3> =>
   page.evaluate(() => (window as unknown as Host).camera.position.asArray());
 
 const near = (values: readonly number[], digits = 3): Vec3 =>
-  values.map((v) => expect.closeTo(v, digits) as number) as Vec3;
+  values.map((v) => expect.closeTo(v, digits) as unknown as number) as Vec3;
 
 /** Whether a drag on the canvas moves the camera. */
 async function dragMoves(page: Page): Promise<boolean> {

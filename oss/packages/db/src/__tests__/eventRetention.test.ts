@@ -104,7 +104,7 @@ async function seedEverythingElse(db: DuckdbClient): Promise<void> {
   ]);
   await createAnnotation(db, project.id, {
     ...author,
-    annotation: { targetKind: "session", targetId: "s1", text: "odd session" },
+    annotation: { targetKind: "scene", targetId: "lobby", text: "odd scene" },
   });
   await putGlossaryEntry(db, project.id, { entry: { term: "TTFR", meaning: "first render" } });
   await createSavedAnalysis(db, project.id, {

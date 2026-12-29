@@ -149,7 +149,7 @@ describe("registryToTools", () => {
   });
 
   it("accepts variant rows from a collector that predates its test (#365)", () => {
-    const { outputSchema } = byName("variant_leaderboard");
+    const outputSchema = byName("variant_leaderboard").outputSchema!;
     const old = { variant: "red", views: 3, sessions: 2, conversions: 1, avg_dwell_ms: 40 };
     expect(outputSchema.parse({ rows: [old] })).toEqual({ rows: [old] });
     const counts = {

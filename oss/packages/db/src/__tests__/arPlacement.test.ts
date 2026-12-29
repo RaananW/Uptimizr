@@ -149,12 +149,12 @@ describe("AR placement funnel builders (#156, ADR 0048)", () => {
       buildArPlacementSurfaces(PID, RANGE, duckdbDialect),
     );
     const bySurface = Object.fromEntries(rows.map((r) => [r.surface, r]));
-    expect(Number(bySurface.floor.placements)).toBe(2);
-    expect(Number(bySurface.floor.avg_scale)).toBeCloseTo(1);
-    expect(Number(bySurface.table.placements)).toBe(1);
-    expect(Number(bySurface.table.avg_scale)).toBeCloseTo(0.5);
+    expect(Number(bySurface.floor!.placements)).toBe(2);
+    expect(Number(bySurface.floor!.avg_scale)).toBeCloseTo(1);
+    expect(Number(bySurface.table!.placements)).toBe(1);
+    expect(Number(bySurface.table!.avg_scale)).toBeCloseTo(0.5);
     // Most-used surface first.
-    expect(rows[0].surface).toBe("floor");
+    expect(rows[0]!.surface).toBe("floor");
   });
 
   it("falls back to 'unknown' when the connector could not classify the surface", async () => {
@@ -174,8 +174,8 @@ describe("AR placement funnel builders (#156, ADR 0048)", () => {
       buildArPlacementSurfaces(PID, RANGE, duckdbDialect),
     );
     expect(rows).toHaveLength(1);
-    expect(rows[0].surface).toBe("unknown");
-    expect(Number(rows[0].placements)).toBe(1);
+    expect(rows[0]!.surface).toBe("unknown");
+    expect(Number(rows[0]!.placements)).toBe(1);
   });
 
   it("returns no rows when the range excludes every settle", async () => {

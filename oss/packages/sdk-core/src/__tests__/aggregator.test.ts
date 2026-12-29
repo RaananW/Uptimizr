@@ -141,7 +141,7 @@ describe("aggregator: perf channel", () => {
     agg.ingest({ channel: "perf", frameTimes: empty(), fps: 60, jankFrameMs: 50 }); // first → emit
     agg.ingest({ channel: "perf", frameTimes: empty(), fps: 60.5, jankFrameMs: 50 }); // within 1 → drop
     agg.ingest({ channel: "perf", frameTimes: empty(), fps: 45, jankFrameMs: 50 }); // jump → emit
-    expect(events.map((e) => (e as Record<string, number>).fps)).toEqual([60, 45]);
+    expect(events.map((e) => (e as Record<string, unknown>).fps)).toEqual([60, 45]);
   });
 });
 
@@ -225,7 +225,11 @@ describe("aggregator: visibility channel", () => {
     const events: EventInput[] = [];
     const agg = createAggregator({
       emit: (e) => events.push(e),
-      visibility: { centeredCos: Math.cos((12 * Math.PI) / 180), boundingBox: true },
+      visibility: {
+        centeredCos: Math.cos((12 * Math.PI) / 180),
+        boundingBox: true,
+        boundsEps: 1e-3,
+      },
     });
     // three's empty Box3 is (+Inf, +Inf, +Inf, -Inf, -Inf, -Inf); JSON serializes
     // Infinity as null, which the schema rejects — and with it the whole batch.

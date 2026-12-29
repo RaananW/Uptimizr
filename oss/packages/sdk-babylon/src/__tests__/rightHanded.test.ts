@@ -86,7 +86,7 @@ function addContent(scene: Scene, handedness: CoordinateHandedness, cameraType: 
       camera.position = point(eye);
       camera.setTarget(point(target));
     }
-    camera.computeWorldMatrix(true);
+    camera.computeWorldMatrix();
   };
   look(EYE, TARGET);
 

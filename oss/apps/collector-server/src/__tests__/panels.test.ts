@@ -48,6 +48,12 @@ const config: CollectorConfig = {
   auditRetentionDays: 30,
   eventRetentionDays: 0,
   auditDashboardRequests: false,
+  mcpHttpEnabled: false,
+  mcpMaxSessions: 50,
+  mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 /** A writer key and a read-only key, both on the same project. */
@@ -259,7 +265,7 @@ describe("the capability gate", () => {
 });
 
 describe("what the edge refuses", () => {
-  const post = (app: Awaited<ReturnType<typeof makeApp>>, payload: unknown) =>
+  const post = (app: Awaited<ReturnType<typeof makeApp>>, payload: object) =>
     app.inject({ method: "POST", url: "/api/v1/panels", headers: writer, payload });
 
   it("rejects a malformed spec on shape alone", async () => {

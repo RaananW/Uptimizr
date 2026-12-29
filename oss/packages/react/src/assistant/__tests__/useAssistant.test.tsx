@@ -31,7 +31,11 @@ vi.mock("@uptimizr/agent-core/providers/hosted", async (importActual) => ({
 /** A provider that replays a fixed script of responses, one per turn. */
 function scriptedProvider(steps: ProviderResponse[]): LlmProvider {
   let i = 0;
-  return { complete: vi.fn(async () => steps[i++] ?? { kind: "final", content: "" }) };
+  return {
+    complete: vi.fn<LlmProvider["complete"]>(
+      async () => steps[i++] ?? { kind: "final", content: "" },
+    ),
+  };
 }
 
 /** A fake collector client that records reads and never touches the network. */
@@ -463,7 +467,7 @@ describe("useAssistant", () => {
     // A provider that only ever tool-calls forces the loop to hit its cap; the
     // hook must report that outcome (with N) from runAgent's own signals.
     const alwaysToolCalls: LlmProvider = {
-      complete: vi.fn(async () => ({
+      complete: vi.fn<LlmProvider["complete"]>(async () => ({
         kind: "tool_calls",
         toolCalls: [{ id: "t", name: "list_sessions", arguments: {} }],
       })),

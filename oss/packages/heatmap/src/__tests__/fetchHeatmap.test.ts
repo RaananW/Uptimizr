@@ -11,7 +11,9 @@ function jsonResponse(body: unknown, ok = true, status = 200): Response {
 
 describe("fetchWorldHeatmap", () => {
   it("builds the query string and returns the requested cellSize", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse([{ vx: 0, vy: 1, vz: 2, count: 3 }]));
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse([{ vx: 0, vy: 1, vz: 2, count: 3 }]),
+    );
     const result = await fetchWorldHeatmap({
       endpoint: "https://collect.example.com",
       apiKey: "k",
@@ -21,7 +23,7 @@ describe("fetchWorldHeatmap", () => {
       since: 100,
       until: 200,
       limit: 500,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const url = fetchImpl.mock.calls[0]![0] as string;
@@ -38,11 +40,13 @@ describe("fetchWorldHeatmap", () => {
   });
 
   it("defaults cellSize to 0.5 and coerces string counts", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse([{ vx: "1", vy: "2", vz: "3", count: "42" }]));
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse([{ vx: "1", vy: "2", vz: "3", count: "42" }]),
+    );
     const result = await fetchWorldHeatmap({
       endpoint: "https://c",
       apiKey: "k",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     expect(result.cellSize).toBe(0.5);
     expect(result.voxels).toEqual([{ vx: 1, vy: 2, vz: 3, count: 42 }]);
@@ -52,22 +56,22 @@ describe("fetchWorldHeatmap", () => {
   });
 
   it("throws on a non-ok response", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(null, false, 401));
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(null, false, 401));
     await expect(
       fetchWorldHeatmap({
         endpoint: "https://c",
         apiKey: "k",
-        fetchImpl: fetchImpl as unknown as typeof fetch,
+        fetchImpl,
       }),
     ).rejects.toThrow(/401/);
   });
 
   it("returns an empty voxel list for a non-array body", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ unexpected: true }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ unexpected: true }));
     const result = await fetchWorldHeatmap({
       endpoint: "https://c",
       apiKey: "k",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     expect(result.voxels).toEqual([]);
   });
@@ -75,7 +79,7 @@ describe("fetchWorldHeatmap", () => {
 
 describe("fetchGazeHeatmap", () => {
   it("builds the camera query string and echoes the requested bins as gridSize", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse([{ azimuth_bin: 3, elevation_bin: 7, count: 12 }]),
     );
     const result = await fetchGazeHeatmap({
@@ -86,7 +90,7 @@ describe("fetchGazeHeatmap", () => {
       bins: 24,
       since: 100,
       until: 200,
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
 
     const url = fetchImpl.mock.calls[0]![0] as string;
@@ -102,13 +106,13 @@ describe("fetchGazeHeatmap", () => {
   });
 
   it("defaults bins to 36 and coerces string counts", async () => {
-    const fetchImpl = vi.fn(async () =>
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
       jsonResponse([{ azimuth_bin: "1", elevation_bin: "2", count: "9" }]),
     );
     const result = await fetchGazeHeatmap({
       endpoint: "https://c",
       apiKey: "k",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     expect(result.gridSize).toBe(36);
     expect(result.bins).toEqual([{ azimuthBin: 1, elevationBin: 2, count: 9 }]);
@@ -118,22 +122,22 @@ describe("fetchGazeHeatmap", () => {
   });
 
   it("throws on a non-ok response", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(null, false, 403));
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse(null, false, 403));
     await expect(
       fetchGazeHeatmap({
         endpoint: "https://c",
         apiKey: "k",
-        fetchImpl: fetchImpl as unknown as typeof fetch,
+        fetchImpl,
       }),
     ).rejects.toThrow(/403/);
   });
 
   it("returns an empty bin list for a non-array body", async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse({ unexpected: true }));
+    const fetchImpl = vi.fn<typeof fetch>(async () => jsonResponse({ unexpected: true }));
     const result = await fetchGazeHeatmap({
       endpoint: "https://c",
       apiKey: "k",
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl,
     });
     expect(result.bins).toEqual([]);
   });

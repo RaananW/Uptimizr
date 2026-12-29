@@ -23,7 +23,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "secret-key");
     await api.sessions({ since: 1000, limit: 5 });
 
-    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/sessions");
     expect(parsed.searchParams.get("since")).toBe("1000");
@@ -123,7 +123,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.reachability({ bucketSize: 1, scene: "lobby" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/meshes/reachability",
@@ -163,7 +163,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.topMeshesBySource({ scene: "lobby" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/meshes/sources");
     expect(rows[0]).toEqual({ mesh: "door", source: "touch", count: 5 });
@@ -175,7 +175,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.topMeshesTrend({ interval: 3600 });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/meshes/trend");
     expect(rows[0]).toEqual({ mesh: "door", bucket: 1718532000000, count: 3 });
@@ -196,7 +196,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.meshBlindSpots({ scene: "lobby", limit: 10 });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/meshes/blind-spots");
     expect(rows[0]).toEqual({
@@ -215,7 +215,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.topInputActions();
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/input-actions/top");
     expect(rows[0]).toEqual({ action: "rotate-left", source: "keyboard", count: 12 });
@@ -234,7 +234,7 @@ describe("CollectorApi", () => {
     ];
     const rows = await api.funnel(steps, { scene: "lobby" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/funnel");
     expect(parsed.searchParams.get("scene")).toBe("lobby");
@@ -254,7 +254,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.loadBounce({ scene: "lobby", bands: [1000, 3000, 5000] });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/load-bounce");
     expect(parsed.searchParams.get("scene")).toBe("lobby");
@@ -271,7 +271,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     await api.loadBounce({ scene: "lobby" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.searchParams.has("bands")).toBe(false);
   });
@@ -288,7 +288,7 @@ describe("CollectorApi", () => {
       { scene: "shop", limit: 10 },
     );
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/variant-leaderboard",
@@ -308,7 +308,7 @@ describe("CollectorApi", () => {
       avgDwellMs: 1500,
       conversionRate: 0.75,
     });
-    expect(rows[1].conversionRate).toBe(0);
+    expect(rows[1]!.conversionRate).toBe(0);
   });
 
   it("coerces camera-gesture rows and hits the camera-gestures endpoint", async () => {
@@ -319,7 +319,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.cameraGestures({ scene: "s" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/camera-gestures");
     expect(rows[0]).toEqual({
@@ -347,7 +347,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.xrLocomotion({ scene: "arena", session: "xr1" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/xr/locomotion");
     expect(parsed.searchParams.get("scene")).toBe("arena");
@@ -378,7 +378,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.trackingQuality({ scene: "arena", session: "xr1" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/xr/tracking");
     expect(parsed.searchParams.get("scene")).toBe("arena");
@@ -402,7 +402,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.graphicsDiagnosticCounts({ scene: "s", session: "s1" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/graphics-diagnostics",
@@ -422,7 +422,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.arPlacementTimeToPlace({ scene: "room", bucketMs: 1000 });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/ar/placement/time-to-place",
@@ -438,7 +438,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.arPlacementAttempts({ session: "s1" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/ar/placement/attempts",
@@ -453,7 +453,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.arPlacementSurfaces({ scene: "room" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/ar/placement/surfaces",
@@ -476,7 +476,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "k");
     const rows = await api.renderingTechnology({ scene: "s", session: "s1" });
 
-    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe(
       "http://localhost:4318/api/v1/rendering-technology",
@@ -496,7 +496,7 @@ describe("CollectorApi", () => {
     const api = new CollectorApi("http://localhost:4318", "secret-key");
     await api.read("api/v1/top-meshes", { scene: "lobby", limit: 5 });
 
-    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/top-meshes");
     expect(parsed.searchParams.get("scene")).toBe("lobby");
@@ -520,7 +520,7 @@ describe("CollectorApi live (ADR 0032)", () => {
     const result = await api.liveToken();
 
     expect(result).toEqual({ token: "tok123", expiresAt: 9999 });
-    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    const [url, init] = (fetchMock as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     const parsed = new URL(String(url));
     expect(parsed.origin + parsed.pathname).toBe("http://localhost:4318/api/v1/live/token");
     expect((init as RequestInit).method).toBe("POST");

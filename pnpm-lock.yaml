@@ -656,6 +656,9 @@ importers:
       '@babylonjs/lite':
         specifier: ^1.44.0
         version: 1.48.0(@webgpu/types@0.1.74)
+      '@types/three':
+        specifier: ^0.187.0
+        version: 0.187.0
       '@uptimizr/sdk-core':
         specifier: workspace:*
         version: link:../sdk-core
@@ -745,6 +748,9 @@ importers:
       '@babylonjs/lite':
         specifier: ^1.44.0
         version: 1.48.0(@webgpu/types@0.1.74)
+      '@types/three':
+        specifier: ^0.187.0
+        version: 0.187.0
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

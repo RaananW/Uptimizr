@@ -119,7 +119,9 @@ describe("the summary of a regrouped query", () => {
 
   const metrics = allMetrics().filter((metric) => metric.genericGroupBy != null);
 
-  it.each(metrics.map((metric) => metric.id))("names every group of %s", async (id) => {
+  // Some metrics take dozens of queries, which can pass the default 5 s on a busy computer.
+  const options = { timeout: 30_000 };
+  it.each(metrics.map((metric) => metric.id))("names every group of %s", options, async (id) => {
     const metric = metrics.find((candidate) => candidate.id === id)!;
     const all = genericDimensions(metric);
     const groupings: DimensionId[][] = all.flatMap((a, index) => [

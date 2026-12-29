@@ -139,7 +139,7 @@ test("Godot web export drives the bridged tier through the shipped autoload", as
   expect(pick?.mesh, "pick carries the StaticBody3D name the ray hit").toBe("Crate");
   expect(pick?.kind).toBe("pick");
   expect(pick?.point, "pick carries a world hit point").toHaveLength(3);
-  expect(Math.abs(pick!.point![0]), "hit is on the camera axis").toBeLessThan(0.15);
+  expect(Math.abs(pick!.point![0]!), "hit is on the camera axis").toBeLessThan(0.15);
   expect(pick!.point![1]).toBeCloseTo(1.5, 0);
   expect(pick!.point![2], "Godot hit z=+0.5 → canonical z=-0.5").toBeCloseTo(-CRATE_FRONT_Z, 1);
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentAuditEntry, ResolvedApiKey } from "@uptimizr/db";
+import type { AgentAuditEntry, AgentAuditInput, ResolvedApiKey } from "@uptimizr/db";
 import { buildApp } from "../app.js";
 import { requireCapability } from "../auth.js";
 import type { CollectorConfig } from "../config.js";
@@ -37,6 +37,9 @@ const config: CollectorConfig = {
   mcpHttpEnabled: false,
   mcpMaxSessions: 50,
   mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 /**
@@ -101,7 +104,7 @@ function makeStore(overrides: Partial<CollectorStore> = {}): FakeStore {
     ],
     getSessionEvents: async () => [],
     streamSessionEvents: async function* () {},
-    recordAudit: async (entry) => {
+    recordAudit: async (entry: AgentAuditInput) => {
       audit.push({
         id: `a${audit.length}`,
         projectId: entry.projectId,
@@ -115,7 +118,7 @@ function makeStore(overrides: Partial<CollectorStore> = {}): FakeStore {
         status: entry.status,
       });
     },
-    listAudit: async (projectId, opts = {}) =>
+    listAudit: async (projectId: string, opts: { limit?: number } = {}) =>
       audit
         .filter((row) => row.projectId === projectId)
         .slice()
