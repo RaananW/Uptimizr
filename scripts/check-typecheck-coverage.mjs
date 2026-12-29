@@ -22,7 +22,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const TS_FILE = /\.[cm]?tsx?$/;
-const TEST_FILE = /(^|\/)__tests__\/|\.(test|spec)\.[cm]?tsx?$/;
+const TEST_FILE = /\.(test|spec)\.[cm]?tsx?$/;
+const isTest = (file) => TEST_FILE.test(file) || file.split("/").includes("__tests__");
 
 /** The configs a package script hands to `tsc -p` or, for Astro sites, `astro check`. */
 export function configsOf(script = "") {
@@ -71,7 +72,7 @@ export function packageProblems(dir, files) {
   }
   for (const config of configsOf(scripts.build)) {
     for (const file of filesOf(dir, config)) {
-      if (TEST_FILE.test(file)) problems.push(`${file} is built into the output by ${config}`);
+      if (isTest(file)) problems.push(`${file} is built into the output by ${config}`);
     }
   }
   return problems;

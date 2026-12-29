@@ -76,9 +76,12 @@ test("reports test files the build would emit", () => {
   const problems = check(
     { build: "tsc -p tsconfig.json", typecheck: "tsc -p tsconfig.json --noEmit" },
     { "tsconfig.json": { include: ["src/**/*.ts"], exclude: ["dist"] } },
-    ["src/index.ts", "src/__tests__/helper.ts"],
+    ["src/index.ts", "src/index.test.ts", "src/__tests__/helper.ts"],
   );
-  assert.deepEqual(problems, ["src/__tests__/helper.ts is built into the output by tsconfig.json"]);
+  assert.deepEqual(problems.sort(), [
+    "src/__tests__/helper.ts is built into the output by tsconfig.json",
+    "src/index.test.ts is built into the output by tsconfig.json",
+  ]);
 });
 
 test("reports a package with TypeScript files and no typecheck script", () => {
