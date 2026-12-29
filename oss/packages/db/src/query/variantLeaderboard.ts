@@ -38,7 +38,6 @@
  * sessions.
  */
 
-import type { MetricId } from "@uptimizr/metrics";
 import { SIGNIFICANCE_PRECISION, twoProportionTest } from "../insights/significance.js";
 import { round } from "../insights/stats.js";
 import type { VariantLeaderboardCountsRow, VariantLeaderboardRow } from "./types.js";
@@ -93,18 +92,4 @@ export function foldVariantLeaderboard(
       ci95: [round(ci95[0], SIGNIFICANCE_PRECISION), round(ci95[1], SIGNIFICANCE_PRECISION)],
     };
   });
-}
-
-/**
- * The same fold for a store's generic `runMetric`, which runs any metric by id:
- * leaderboard rows are judged, every other metric's rows pass through untouched.
- */
-export function foldMetricRows(
-  metric: MetricId,
-  rows: Record<string, unknown>[],
-): Record<string, unknown>[] {
-  if (metric !== "variant_leaderboard") return rows;
-  return foldVariantLeaderboard(
-    rows as unknown as readonly VariantLeaderboardCountsRow[],
-  ) as unknown as Record<string, unknown>[];
 }

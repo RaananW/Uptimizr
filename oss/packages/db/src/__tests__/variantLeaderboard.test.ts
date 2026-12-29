@@ -562,7 +562,7 @@ describe("foldVariantLeaderboard", () => {
     expect(judged).toMatchObject(counted([10, 100], [40, 100]));
   });
 
-  it("applies to variant_leaderboard only when run by metric id", () => {
+  it("applies to variant_leaderboard and not to top_meshes when run by metric id", () => {
     const rows = [
       {
         ...row,
