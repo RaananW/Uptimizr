@@ -106,10 +106,11 @@ describe("duckdb subscriptions", () => {
     // The one accessor that may see it, and the raw column behind it.
     expect(await getWebhookSecret(db, PID, created.id)).toBe("s".repeat(32));
 
-    const [{ config }] = await db.all<{ config: string }>(
+    const [row] = await db.all<{ config: string }>(
       `SELECT config FROM subscriptions WHERE id = $id`,
       { id: created.id },
     );
+    const { config } = row!;
     expect(config).not.toContain("ssssssss");
   });
 
@@ -197,11 +198,11 @@ describe("duckdb subscriptions", () => {
     expect(rows[0]?.payload).toEqual({ seq: total - 1 });
     expect(rows.at(-1)?.payload).toEqual({ seq: total - MAX_SUBSCRIPTION_EVENTS });
 
-    const [{ n }] = await db.all<{ n: number }>(
+    const [row] = await db.all<{ n: number }>(
       `SELECT count(*) AS n FROM subscription_events WHERE subscription_id = $id`,
       { id: created.id },
     );
-    expect(Number(n)).toBe(MAX_SUBSCRIPTION_EVENTS);
+    expect(Number(row?.n)).toBe(MAX_SUBSCRIPTION_EVENTS);
   });
 
   it("drops a subscription's firings with the subscription", async () => {
@@ -213,11 +214,11 @@ describe("duckdb subscriptions", () => {
     });
 
     await deleteSubscription(db, PID, created.id);
-    const [{ n }] = await db.all<{ n: number }>(
+    const [row] = await db.all<{ n: number }>(
       `SELECT count(*) AS n FROM subscription_events WHERE subscription_id = $id`,
       { id: created.id },
     );
-    expect(Number(n)).toBe(0);
+    expect(Number(row?.n)).toBe(0);
   });
 
   it("refuses to exceed the per-project cap", async () => {

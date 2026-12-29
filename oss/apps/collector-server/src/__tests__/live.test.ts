@@ -32,6 +32,9 @@ const baseConfig: CollectorConfig = {
   mcpHttpEnabled: false,
   mcpMaxSessions: 50,
   mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 /** `raw-key` additionally holds `query:raw` (#309); `valid-key` is a plain reader. */
@@ -230,8 +233,8 @@ describe("live SSE streams", () => {
       60_000,
     );
     const { frames } = await readSse(`${base}/api/v1/live/presence?token=${token}`, 1);
-    expect(frames[0].event).toBe("presence");
-    const snap = JSON.parse(frames[0].data) as { activeSessions: number };
+    expect(frames[0]!.event).toBe("presence");
+    const snap = JSON.parse(frames[0]!.data) as { activeSessions: number };
     expect(snap).toHaveProperty("activeSessions");
     expect(snap).toHaveProperty("activeVisitors");
   });
@@ -255,8 +258,8 @@ describe("live SSE streams", () => {
     });
 
     const { frames } = await streamPromise;
-    expect(frames[0].event).toBe("event");
-    const ev = JSON.parse(frames[0].data) as AnyEvent;
+    expect(frames[0]!.event).toBe("event");
+    const ev = JSON.parse(frames[0]!.data) as AnyEvent;
     expect(ev.sessionId).toBe("s9");
   });
 
@@ -293,7 +296,7 @@ describe("live SSE streams", () => {
       });
 
       const { frames } = await streamPromise;
-      const received = JSON.parse(frames[0].data) as Record<string, unknown>;
+      const received = JSON.parse(frames[0]!.data) as Record<string, unknown>;
       const signal = { type: "session_start", sessionId: "s9", ts: sent.ts, sceneId: "lobby" };
       if (full) {
         expect(received).toMatchObject({ ...signal, url: sent.url, user: sent.user });
@@ -321,7 +324,7 @@ describe("live SSE streams", () => {
     });
 
     const { frames } = await readSse(`${base}/api/v1/live/sessions/follow-me?token=${token}`, 1);
-    const ev = JSON.parse(frames[0].data) as AnyEvent;
+    const ev = JSON.parse(frames[0]!.data) as AnyEvent;
     expect(ev.sessionId).toBe("follow-me");
   });
 });

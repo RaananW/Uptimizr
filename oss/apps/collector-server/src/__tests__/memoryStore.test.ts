@@ -158,9 +158,9 @@ describe("memory store", () => {
     // Ranked by views: red (3), blue (2), then add_to_cart / green tie by name.
     expect(rows.map((r) => r.variant)).toEqual(["red", "blue", "add_to_cart", "green"]);
     expect(byVariant.red).toMatchObject({ views: 3, sessions: 2, conversions: 1 });
-    expect(byVariant.red.avg_dwell_ms).toBeCloseTo(13000 / 3, 3);
+    expect(byVariant.red!.avg_dwell_ms).toBeCloseTo(13000 / 3, 3);
     expect(byVariant.blue).toMatchObject({ views: 2, sessions: 2, conversions: 1 });
-    expect(byVariant.blue.avg_dwell_ms).toBeCloseTo(3000, 3);
+    expect(byVariant.blue!.avg_dwell_ms).toBeCloseTo(3000, 3);
     expect(byVariant.green).toMatchObject({ views: 1, conversions: 0, avg_dwell_ms: 0 });
     // A handful of sessions says nothing about either variant (#365).
     expect(byVariant.red).toMatchObject({ p: null, ci95: [null, null] });

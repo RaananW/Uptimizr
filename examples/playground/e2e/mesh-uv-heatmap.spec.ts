@@ -72,7 +72,7 @@ test("mesh UV heatmap bins captured texture coordinates for a picked mesh", asyn
   );
   expect(withUv.length, "at least one interaction should carry a captured uv").toBeGreaterThan(0);
 
-  const mesh = withUv[0].mesh ?? withUv[0].hitMesh;
+  const mesh = withUv[0]!.mesh ?? withUv[0]!.hitMesh;
   expect(mesh, "the interaction with a uv should name its mesh").toBeTruthy();
 
   // 3) Poll the mesh-uv heatmap until the interaction has flushed + aggregated, then

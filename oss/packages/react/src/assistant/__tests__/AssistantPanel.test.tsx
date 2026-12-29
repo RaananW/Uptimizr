@@ -14,7 +14,11 @@ vi.mock("@uptimizr/agent-core/providers/hosted", async (importActual) => ({
 
 function scriptedProvider(steps: ProviderResponse[]): LlmProvider {
   let i = 0;
-  return { complete: vi.fn(async () => steps[i++] ?? { kind: "final", content: "" }) };
+  return {
+    complete: vi.fn<LlmProvider["complete"]>(
+      async () => steps[i++] ?? { kind: "final", content: "" },
+    ),
+  };
 }
 
 function fakeApi(rows: unknown = []): CollectorApi {
@@ -150,7 +154,7 @@ describe("<AssistantPanel>", () => {
     // A provider that only ever tool-calls drives the loop to its cap; the panel
     // must explain that outcome (with N) instead of silence, and offer a next step.
     nextProvider = {
-      complete: vi.fn(async () => ({
+      complete: vi.fn<LlmProvider["complete"]>(async () => ({
         kind: "tool_calls",
         toolCalls: [{ id: "t", name: "list_sessions", arguments: {} }],
       })),
@@ -169,7 +173,7 @@ describe("<AssistantPanel>", () => {
     // A small model often calls the same tool every step; the panel folds the
     // near-duplicate lines into a single `✓ top_meshes ×N` row instead of N rows.
     nextProvider = {
-      complete: vi.fn(async () => ({
+      complete: vi.fn<LlmProvider["complete"]>(async () => ({
         kind: "tool_calls",
         toolCalls: [{ id: "t", name: "top_meshes", arguments: {} }],
       })),
@@ -182,10 +186,10 @@ describe("<AssistantPanel>", () => {
     const list = await screen.findByRole("list", { name: "Tool activity" });
     await waitFor(() => expect(list.querySelectorAll("li")).toHaveLength(1));
     const [row] = list.querySelectorAll("li");
-    expect(row.textContent).toContain("top_meshes");
+    expect(row?.textContent).toContain("top_meshes");
     // Folded into a single counted row (the exact N depends on the loop's forced
     // final pass; what matters is that N repeats collapse to one `×N` line).
-    expect(row.textContent).toContain("×");
+    expect(row?.textContent).toContain("×");
   });
 
   it("first run asks for a provider and nothing else (ADR 0053)", () => {

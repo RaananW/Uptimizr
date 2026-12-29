@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { FlowLink } from "../../../../api";
+import type { FlowLink, SceneProxyMesh } from "../../../../api";
 import type { TwoStageGraph } from "../../../lib/flowGraph";
 import { aggregateContent, ALL, frameAggregate, sourceKey, twoStageContent } from "../model";
 
@@ -9,7 +9,7 @@ const links: FlowLink[] = [
   { azimuth_bin: 2, elevation_bin: 1, mesh: "door", count: 2 },
   { azimuth_bin: 2, elevation_bin: 1, mesh: "lamp", count: 3 },
 ];
-const proxies = [{ name: "door", aabb: [3, 0, -1, 5, 2, 1] }];
+const proxies: SceneProxyMesh[] = [{ name: "door", aabb: [3, 0, -1, 5, 2, 1] }];
 const meshCounts: [string, number][] = [
   ["door", 8],
   ["lamp", 3],

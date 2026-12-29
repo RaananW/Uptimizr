@@ -9,6 +9,7 @@ import {
   buildShaderCompileDiagnostic,
 } from "../graphicsDiagnostics.js";
 import type {
+  GpuDeviceErrorTargetLike,
   WebGlShaderContextLike,
   WebGpuShaderDeviceLike,
   WebGlErrorContextLike,
@@ -217,15 +218,21 @@ class GPUOutOfMemoryError {
   constructor(public message: string) {}
 }
 
+type ErrorListener = Parameters<NonNullable<GpuDeviceErrorTargetLike["addEventListener"]>>[1];
+
 /** A device that records its `uncapturederror` listener so tests can fire errors. */
 function makeErrorDevice() {
-  let handler: ((e: { error?: unknown }) => void) | undefined;
+  let handler: ErrorListener | undefined;
   return {
     device: {
-      addEventListener: (_t: string, h: (e: { error?: unknown }) => void) => (handler = h),
-      removeEventListener: () => (handler = undefined),
+      addEventListener: (_t: string, h: ErrorListener) => {
+        handler = h;
+      },
+      removeEventListener: () => {
+        handler = undefined;
+      },
     },
-    fire: (error: unknown) => handler?.({ error }),
+    fire: (error: { message: string }) => handler?.({ error }),
   };
 }
 
@@ -411,7 +418,7 @@ function makeGl(opts?: {
   source?: string;
 }) {
   const calls = { compileShader: 0, linkProgram: 0 };
-  const gl = {
+  const gl: WebGlShaderContextLike = {
     COMPILE_STATUS: 0x8b81,
     LINK_STATUS: 0x8b82,
     compileShader: () => {
@@ -425,7 +432,7 @@ function makeGl(opts?: {
     getShaderInfoLog: () => opts?.infoLog ?? "info log",
     getProgramInfoLog: () => opts?.infoLog ?? "link failed",
     getShaderSource: () => opts?.source ?? "void main(){}",
-  } satisfies WebGlShaderContextLike;
+  };
   return { gl, calls };
 }
 
@@ -517,11 +524,11 @@ describe("wireGlShaderDiagnostics", () => {
 describe("wireGpuShaderDiagnostics", () => {
   it("emits a shader-compile diagnostic for WebGPU compilation errors", async () => {
     const { ctx, events } = makeCtx(true);
-    const device = {
+    const device: WebGpuShaderDeviceLike = {
       createShaderModule: () => ({
         getCompilationInfo: async () => ({ messages: [{ type: "error", message: "wgsl bad" }] }),
       }),
-    } satisfies WebGpuShaderDeviceLike;
+    };
     wireGpuShaderDiagnostics(ctx, device, () => true);
     device.createShaderModule({ code: "fn main(){}" });
     await Promise.resolve();

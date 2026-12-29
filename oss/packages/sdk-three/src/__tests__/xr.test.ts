@@ -86,7 +86,7 @@ describe("xrCollector — pose sampling", () => {
   it("emits a canonical pointer_move ray per input source, with source + handedness", () => {
     const { xr } = makeXr();
     const { ctx, emit } = makeCtx();
-    const handle = xrCollector({ renderer: { xr }, sampleMs: 100 }).start(ctx);
+    const handle = xrCollector({ renderer: { xr }, sampleMs: 100 }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
 
@@ -120,7 +120,7 @@ describe("xrCollector — pose sampling", () => {
     const { xr } = makeXr();
     const { ctx, emit } = makeCtx();
     const raycast: XrRayProbe = () => ({ point: [4, 5, 6], name: "cube" });
-    const handle = xrCollector({ renderer: { xr }, sampleMs: 100, raycast }).start(ctx);
+    const handle = xrCollector({ renderer: { xr }, sampleMs: 100, raycast }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
 
@@ -142,7 +142,7 @@ describe("xrCollector — discrete actions", () => {
       sampleMs: 100,
       capture: { pointerMove: false },
       raycast,
-    }).start(ctx);
+    }).start(ctx)!;
 
     // Fire the WebXR `select` event for the left controller.
     sessionListeners["select"]![0]!({ inputSource: inputLeft });
@@ -178,7 +178,7 @@ describe("xrCollector — discrete actions", () => {
       sampleMs: 100,
       capture: { pointerMove: false },
       raycast,
-    }).start(ctx);
+    }).start(ctx)!;
 
     sessionListeners["squeeze"]![0]!({ inputSource: inputLeft });
 
@@ -199,7 +199,7 @@ describe("xrCollector — discrete actions", () => {
       renderer: { xr },
       sampleMs: 100,
       capture: { pointerMove: false },
-    }).start(ctx);
+    }).start(ctx)!;
 
     sessionListeners["select"]![0]!({ inputSource: inputLeft });
 
@@ -219,14 +219,14 @@ describe("xrCollector — lifecycle", () => {
     const { xr, session, xrListeners, sessionListeners } = makeXr();
     xr.isPresenting = false; // not presenting at start
     const { ctx, emit } = makeCtx();
-    const handle = xrCollector({ renderer: { xr }, sampleMs: 100 }).start(ctx);
+    const handle = xrCollector({ renderer: { xr }, sampleMs: 100 }).start(ctx)!;
 
     // No session yet: sampling has not begun.
     vi.advanceTimersByTime(100);
     expect(emit).not.toHaveBeenCalled();
 
     // A session starts → the collector attaches and begins sampling.
-    xrListeners["sessionstart"]![0]!(undefined);
+    xrListeners["sessionstart"]![0]!({});
     expect(session.addEventListener).toHaveBeenCalledWith("select", expect.any(Function));
     vi.advanceTimersByTime(100);
     expect(emit).toHaveBeenCalledTimes(2);
@@ -247,12 +247,12 @@ describe("xrCollector — lifecycle", () => {
   it("detaches on sessionend (stops sampling)", () => {
     const { xr, xrListeners } = makeXr();
     const { ctx, emit } = makeCtx();
-    const handle = xrCollector({ renderer: { xr }, sampleMs: 100 }).start(ctx);
+    const handle = xrCollector({ renderer: { xr }, sampleMs: 100 }).start(ctx)!;
 
     vi.advanceTimersByTime(100);
     expect(emit).toHaveBeenCalledTimes(2);
 
-    xrListeners["sessionend"]![0]!(undefined);
+    xrListeners["sessionend"]![0]!({});
     emit.mockClear();
     vi.advanceTimersByTime(300);
     expect(emit).not.toHaveBeenCalled();
@@ -277,7 +277,7 @@ describe("xrCollector when a custom raycast throws", () => {
   it("sends every controller's pose without a hit, and warns once", () => {
     const { xr } = makeXr();
     const { ctx, emit } = makeCtx();
-    const handle = xrCollector({ renderer: { xr }, sampleMs: 100, raycast }).start(ctx);
+    const handle = xrCollector({ renderer: { xr }, sampleMs: 100, raycast }).start(ctx)!;
 
     vi.advanceTimersByTime(300);
 
@@ -299,7 +299,7 @@ describe("xrCollector when a custom raycast throws", () => {
   it("sends the click of a select without a hit, and a squeeze does not throw", () => {
     const { xr, inputLeft, sessionListeners } = makeXr();
     const { ctx, emit } = makeCtx();
-    const handle = xrCollector({ renderer: { xr }, sampleMs: 100, raycast }).start(ctx);
+    const handle = xrCollector({ renderer: { xr }, sampleMs: 100, raycast }).start(ctx)!;
 
     sessionListeners["select"]![0]!({ inputSource: inputLeft });
     sessionListeners["squeeze"]![0]!({ inputSource: inputLeft });

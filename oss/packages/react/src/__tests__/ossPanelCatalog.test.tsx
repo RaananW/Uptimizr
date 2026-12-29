@@ -116,7 +116,7 @@ const data = {
 };
 
 function renderPanel(panel: PanelDefinition<unknown>): ReactElement {
-  const el = panel.render({ data, ctx } as unknown as PanelDataContext<unknown>);
+  const el = panel.render({ data, ctx });
   expect(isValidElement(el)).toBe(true);
   return el as ReactElement;
 }

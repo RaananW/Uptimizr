@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { LIMITS, SCENE_PROXY_VERSION, sceneProxySchema, type SceneProxy } from "../index.js";
+import {
+  LIMITS,
+  SCENE_PROXY_VERSION,
+  sceneProxySchema,
+  type SceneProxy,
+  type SceneProxyMesh,
+} from "../index.js";
 
 function validProxy(overrides: Partial<SceneProxy> = {}): SceneProxy {
   return {
@@ -40,9 +46,9 @@ describe("sceneProxySchema", () => {
   });
 
   it("rejects a proxy carrying more meshes than the cap (#3)", () => {
-    const meshes = Array.from({ length: LIMITS.maxSceneProxyMeshes + 1 }, () => ({
+    const meshes = Array.from({ length: LIMITS.maxSceneProxyMeshes + 1 }, (): SceneProxyMesh => ({
       name: "m",
-      aabb: [0, 0, 0, 1, 1, 1] as const,
+      aabb: [0, 0, 0, 1, 1, 1],
     }));
     expect(() => sceneProxySchema.parse(validProxy({ meshes }))).toThrow();
   });

@@ -80,10 +80,10 @@ describe("liveBus presence", () => {
     bus.publish([ev({ sessionId: "new" })]);
 
     const snap = bus.presence("p1");
-    expect(snap.sessions[0].sessionId).toBe("new");
-    expect(snap.sessions[0].activity).toBe("active");
-    expect(snap.sessions[1].activity).toBe("recent"); // mid: 15s old
-    expect(snap.sessions[2].activity).toBe("idle"); // old: 20s old
+    expect(snap.sessions[0]!.sessionId).toBe("new");
+    expect(snap.sessions[0]!.activity).toBe("active");
+    expect(snap.sessions[1]!.activity).toBe("recent"); // mid: 15s old
+    expect(snap.sessions[2]!.activity).toBe("idle"); // old: 20s old
   });
 
   it("exposes only non-identifying roster fields (no visitorId)", () => {
@@ -97,13 +97,13 @@ describe("liveBus presence", () => {
       lastSeen: 0,
       activity: "active",
     });
-    expect(Object.keys(item)).not.toContain("visitorId");
+    expect(Object.keys(item!)).not.toContain("visitorId");
   });
 
   it("defaults the sceneId when the event carries none", () => {
     const bus = createLiveBus({ now: () => 0 });
     bus.publish([ev({ sessionId: "s1", sceneId: undefined })]);
-    expect(bus.presence("p1").sessions[0].sceneId).toBe("default");
+    expect(bus.presence("p1").sessions[0]!.sceneId).toBe("default");
   });
 });
 

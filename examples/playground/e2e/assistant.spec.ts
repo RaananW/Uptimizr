@@ -56,7 +56,7 @@ function completion(message: {
 /** Pull the most-recent `role:"tool"` message's parsed JSON content, if any. */
 function latestToolResult(messages: OpenAiRequestMessage[]): unknown {
   for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
+    const m = messages[i]!;
     if (m.role === "tool" && typeof m.content === "string") {
       try {
         return JSON.parse(m.content);
@@ -125,14 +125,14 @@ function requestHasTools(body: { tools?: unknown }): boolean {
 function toolCallsSinceLastUser(messages: OpenAiRequestMessage[]): number {
   let lastUser = -1;
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === "user") {
+    if (messages[i]!.role === "user") {
       lastUser = i;
       break;
     }
   }
   let count = 0;
   for (let i = lastUser + 1; i < messages.length; i++) {
-    if (messages[i].role === "tool") count += 1;
+    if (messages[i]!.role === "tool") count += 1;
   }
   return count;
 }

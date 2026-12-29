@@ -41,7 +41,9 @@ async function seedSessions(request: APIRequestContext): Promise<void> {
     direction: [0, 0, 1] as [number, number, number],
   });
 
-  const events = [start(STAIRS_SESSION, "free", now - 60_000)];
+  const events: ReturnType<typeof start | typeof sample>[] = [
+    start(STAIRS_SESSION, "free", now - 60_000),
+  ];
   // Across the lobby at eye height, then up a staircase to a balcony four metres higher.
   for (let i = 0; i < 20; i++) {
     const t = i / 19;

@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { AgentAuditEntry, ResolvedApiKey } from "@uptimizr/db";
+import type { AgentAuditEntry, AgentAuditInput, ResolvedApiKey } from "@uptimizr/db";
 import { NARRATIVE_LIMITS, type SessionNarrativeEntry } from "@uptimizr/metrics";
 import type { AnyEvent } from "@uptimizr/schema";
 import { buildApp } from "../app.js";
@@ -46,6 +46,12 @@ const baseConfig: CollectorConfig = {
   auditRetentionDays: 30,
   eventRetentionDays: 0,
   auditDashboardRequests: false,
+  mcpHttpEnabled: false,
+  mcpMaxSessions: 50,
+  mcpSessionTtlMs: 1_800_000,
+  subscriptions: false,
+  subscriptionsMaxConcurrent: 4,
+  webhookAllowedHosts: [],
 };
 
 const KEYS: Record<string, ResolvedApiKey> = {
@@ -106,7 +112,7 @@ function makeStore(events: readonly AnyEvent[] = EVENTS): FakeStore {
       if (sessionId !== "s1") return;
       for (const event of events) yield event;
     },
-    recordAudit: async (entry) => {
+    recordAudit: async (entry: AgentAuditInput) => {
       audit.push({
         id: `a${audit.length}`,
         projectId: entry.projectId,

@@ -56,7 +56,7 @@ All tasks run through Turborepo from the repo root:
 pnpm build       # build all packages
 pnpm dev         # run dev tasks (watch)
 pnpm lint        # eslint
-pnpm typecheck   # tsc --noEmit per package
+pnpm typecheck   # type-check every package, its tests included (see below)
 pnpm test        # unit/integration tests
 pnpm test:e2e    # Playwright end-to-end tests (playground → collector → dashboard/replay)
 E2E_MATRIX=full pnpm test:e2e  # …with the interaction matrix over every engine and scene
@@ -75,6 +75,20 @@ the store's address, as described in the
 [playground's README](./examples/playground/README.md#run-it-on-postgres-clickhouse-or-sql-server).
 A separate workflow (`.github/workflows/e2e-stores.yml`) does so for Postgres, ClickHouse and SQL Server
 every night, on demand, and on pull requests that change one of those stores. It is not a required check.
+
+### Tests are type-checked too
+
+Vitest and Playwright run TypeScript without checking its types, so `pnpm typecheck` does that for
+the tests. A package that builds with `tsc` has two configs, and its `typecheck` script runs both:
+
+- `tsconfig.json` covers the source that ships and leaves the tests out. The build uses it, so tests
+  stay out of `dist`, and a browser package that uses a Node global by mistake fails here.
+- `tsconfig.test.json` covers the source and the tests, test helpers and `vitest.config.ts`, with
+  Node's types. It never emits.
+
+`pnpm typecheck:coverage:check` fails when a package has a TypeScript file that `typecheck` doesn't
+cover, or when its build would emit tests. For a new package, copy `tsconfig.test.json` and the
+`typecheck` script from `oss/packages/schema`.
 
 ### Generated metric tables — don't edit them by hand
 

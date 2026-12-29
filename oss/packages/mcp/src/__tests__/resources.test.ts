@@ -82,7 +82,13 @@ describe("registerResources", () => {
     expect(skills.config.mimeType).toBe("application/json");
 
     const parsed = JSON.parse(result.contents[0]!.text) as {
-      skills: { name: string; tools: string[]; capabilities: string[]; file: string }[];
+      skills: {
+        name: string;
+        description: string;
+        tools: string[];
+        capabilities: string[];
+        file: string;
+      }[];
     };
     expect(parsed.skills.map((skill) => skill.name)).toEqual(
       AGENT_SKILLS.map((skill) => skill.name),

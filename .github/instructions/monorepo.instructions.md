@@ -16,6 +16,9 @@ applyTo: "**"
 
 - Every package/app has its own `package.json` and a `tsconfig.json` that extends
   `../../tsconfig.base.json` (adjust relative depth as needed).
+- A package's `typecheck` must cover its tests. Leave them out of the `tsconfig.json` the build uses,
+  and check them through a `tsconfig.test.json` that `typecheck` also runs (copy
+  `oss/packages/schema`). `pnpm typecheck:coverage:check` is the CI gate.
 - Scope packages as `@uptimizr/<name>`. Mark internal-only apps `"private": true`.
 - ESM only: `"type": "module"`. Use `import type { ... }` for type-only imports
   (`verbatimModuleSyntax` is on).

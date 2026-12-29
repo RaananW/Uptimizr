@@ -15,7 +15,7 @@ describe("randomId", () => {
 
   it("builds a v4 UUID from getRandomValues on an insecure page without randomUUID", () => {
     const real = globalThis.crypto;
-    const getRandomValues = vi.fn((bytes: Uint8Array) => real.getRandomValues(bytes));
+    const getRandomValues = vi.fn((bytes: Uint8Array<ArrayBuffer>) => real.getRandomValues(bytes));
     vi.stubGlobal("crypto", { getRandomValues });
     const id = randomId();
     expect(id).toMatch(UUID_V4);

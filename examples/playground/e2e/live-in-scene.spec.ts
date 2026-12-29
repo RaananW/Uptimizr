@@ -50,7 +50,7 @@ async function settledView(page: Page): Promise<CameraView> {
 }
 
 /** Within 1.6 px. */
-const closeTo = (px: number): number => expect.closeTo(px, -0.5) as number;
+const closeTo = (px: number): number => expect.closeTo(px, -0.5) as unknown as number;
 
 const at = (page: Page, fx: number, fy: number): [number, number] => {
   const { width, height } = page.viewportSize()!;
@@ -83,7 +83,8 @@ function findCursor([x, y]: [number, number]): { x: number; y: number } | null {
 /** Notes where each click ripple is drawn. One lasts 700 ms, which a slow test could miss. */
 function recordRipples(): void {
   const drawn = ((window as unknown as { ripples: number[][] }).ripples = []) as number[][];
-  const { arc, stroke } = CanvasRenderingContext2D.prototype;
+  const { arc } = CanvasRenderingContext2D.prototype;
+  const stroke: () => void = CanvasRenderingContext2D.prototype.stroke;
   let center: number[] = [];
   CanvasRenderingContext2D.prototype.arc = function (...args) {
     center = args.slice(0, 2) as number[];

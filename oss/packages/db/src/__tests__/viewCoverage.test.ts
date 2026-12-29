@@ -27,12 +27,12 @@ const RANGE = { since: T0 - 60_000, until: T0 + 60_000 };
  * `z`, the elevation split the sign of `y`; `x` is a small non-zero constant so
  * `atan2(z, x)` stays clear of the ±π wrap boundary.
  */
-const CELL: Record<string, [number, number, number]> = {
+const CELL = {
   c0: [0.2, -0.7, -0.7],
   c1: [0.2, 0.7, -0.7],
   c2: [0.2, -0.7, 0.7],
   c3: [0.2, 0.7, 0.7],
-};
+} satisfies Record<string, [number, number, number]>;
 
 function sample(sessionId: string, ts: number, direction: [number, number, number]): AnyEvent {
   return {

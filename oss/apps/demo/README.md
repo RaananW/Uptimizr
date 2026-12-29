@@ -66,7 +66,7 @@ SKIP_EMBEDS=1 pnpm --filter @uptimizr/demo dev
 | `dev`            | Vite dev server (port 4320); `predev` stages the embeds first           |
 | `build`          | `prebuild` stages embeds, then Vite production build → `dist/`          |
 | `prepare-embeds` | Builds the playground + dashboard with collector URL `/` into `public/` |
-| `typecheck`      | `tsc --noEmit`                                                          |
+| `typecheck`      | `tsc --noEmit` over the app, its tests and the Playwright specs         |
 | `lint`           | ESLint                                                                  |
 | `test`           | Vitest unit tests                                                       |
 | `test:e2e`       | Playwright smoke tests of the built demo (`pnpm build` first)           |

@@ -111,7 +111,9 @@ complete.
 - **Module system:** ESM (`"type": "module"`), `verbatimModuleSyntax`; use
   `import type { ... }` for type-only imports.
 - **Packages:** scoped `@uptimizr/*`; each package has its own `package.json` + `tsconfig.json`
-  extending `tsconfig.base.json`.
+  extending `tsconfig.base.json`. A package that leaves its tests out of `tsconfig.json`, so its build
+  doesn't emit them, also has a `tsconfig.test.json` that covers them, and `typecheck` runs both.
+  `pnpm typecheck:coverage:check` is the CI gate.
 - **Commits:** Conventional Commits (`feat(...)`, `fix(...)`, `docs(...)`, `chore(...)`).
 - **Tests:** Vitest for unit/integration. **Major / user-visible features also require a
   Playwright E2E** under `examples/playground/e2e/` that drives the real browser → SDK → collector

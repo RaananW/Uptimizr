@@ -9,8 +9,8 @@ import type {
   Snapshot,
 } from "@uptimizr/sdk-core";
 import { createAggregator, UptimizrClient } from "@uptimizr/sdk-core";
-import { liteCollector } from "../collector.js";
-import { createScenePicker, type LitePickProbe } from "../picker.js";
+import { liteCollector, type LiteActorNode } from "../collector.js";
+import { createScenePicker, type LitePickHit, type LitePickProbe } from "../picker.js";
 
 vi.mock("../picker.js");
 
@@ -86,6 +86,8 @@ function makeCtx(now = { value: 1000 }) {
     sessionId: "s1",
     emit: (e: EventInput) => events.push(e),
     track: () => {},
+    trackInput: () => {},
+    reportCapabilityChange: () => {},
     setScene: () => {},
     setPositionProvider: () => {},
     createAggregation: (config: AggregatorConfig) => {
@@ -119,7 +121,7 @@ describe("liteCollector — camera", () => {
         buttons: false,
         meshPicks: false,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     // Lite is left-handed → canonical is identity.
     const sample = events.find((e) => e.type === "camera_sample");
@@ -142,7 +144,7 @@ describe("liteCollector — camera", () => {
         buttons: false,
         meshPicks: false,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     const sample = events.find((e) => e.type === "camera_sample");
     expect(sample).toMatchObject({ target: [5, 0, -2] });
@@ -162,7 +164,7 @@ describe("liteCollector — camera", () => {
       camera: Object.assign(makeCamera({ fov: 0.8 }), { viewport }),
       canvas: Object.assign(makeCanvas(), size) as unknown as HTMLCanvasElement,
       capture: { perf: false, meshPicks: false },
-    }).start(ctx);
+    }).start(ctx)!;
 
     const sample = events.find((e) => e.type === "camera_sample") as { aspect?: number };
     expect(sample.aspect).toBe(aspect);
@@ -196,7 +198,7 @@ describe("liteCollector — gaze", () => {
       suppressIdleSamples: false,
       capture: { ...gazeCapture, gaze: true },
       picker,
-    }).start(ctx);
+    }).start(ctx)!;
 
     await flush(); // let the primed center-pixel pick resolve
     vi.advanceTimersByTime(1000); // next camera sample carries the cached hit
@@ -218,7 +220,7 @@ describe("liteCollector — gaze", () => {
       suppressIdleSamples: false,
       capture: { ...gazeCapture, gaze: false },
       picker,
-    }).start(ctx);
+    }).start(ctx)!;
 
     await flush();
     vi.advanceTimersByTime(1000);
@@ -246,7 +248,7 @@ describe("liteCollector — gaze", () => {
       capture: { ...gazeCapture, gaze: true },
       sampleCameraMs: 1000,
       suppressIdleSamples: false,
-    }).start(ctx);
+    }).start(ctx)!;
     await vi.advanceTimersByTimeAsync(3000);
     handle.stop();
 
@@ -269,7 +271,7 @@ describe("liteCollector — gaze", () => {
       suppressIdleSamples: false,
       capture: { ...gazeCapture, gaze: true },
       picker,
-    }).start(ctx);
+    }).start(ctx)!;
 
     await flush();
     vi.advanceTimersByTime(1000);
@@ -304,7 +306,7 @@ describe("liteCollector — perf", () => {
         buttons: false,
         meshPicks: false,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     // Drive a few 20ms frames (≈50fps) then let the perf timer fire.
     for (let i = 0; i < 5; i++) frameCb?.(20);
@@ -333,7 +335,7 @@ describe("liteCollector — pointer/picking", () => {
       ...(own ? { picker } : {}),
       pickPixelRatio: 2,
       capture: { camera: false, perf: false, pointerMove: false },
-    }).start(makeCtx().ctx);
+    }).start(makeCtx().ctx)!;
     canvas.dispatch("click", { clientX: 100, clientY: 50, button: 0, pointerType: "mouse" });
     await flush();
     expect(picker.pick).toHaveBeenCalledWith(...expected);
@@ -357,7 +359,7 @@ describe("liteCollector — pointer/picking", () => {
         buttons: false,
         meshPicks: true,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     canvas.dispatch("click", { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
     await flush();
@@ -386,7 +388,7 @@ describe("liteCollector — pointer/picking", () => {
       canvas: canvas as unknown as HTMLCanvasElement,
       picker,
       capture: { camera: false, perf: false, pointerMove: false, clicks: true, meshPicks: true },
-    }).start(ctx);
+    }).start(ctx)!;
     const clicks = () =>
       events.filter((e) => e.type === "pointer_click" || e.type === "mesh_interaction");
 
@@ -421,7 +423,7 @@ describe("liteCollector — pointer/picking", () => {
         buttons: true,
         meshPicks: true,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(canvas.count("click")).toBe(1);
     handle.stop();
@@ -456,7 +458,7 @@ describe("liteCollector — camera_gesture (ADR 0025)", () => {
         buttons: false,
         meshPicks: false,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     canvas.dispatch("pointerdown", { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
     // Turn the forward ~45° around the pivot.
@@ -502,7 +504,7 @@ describe("liteCollector — camera_gesture (ADR 0025)", () => {
           buttons: false,
           meshPicks: false,
         },
-      }).start(ctx);
+      }).start(ctx)!;
       expect(canvas.count("wheel")).toBe(1);
 
       canvas.dispatch("wheel", { deltaY: -100 });
@@ -541,7 +543,7 @@ describe("liteCollector — camera_gesture (ADR 0025)", () => {
         buttons: false,
         meshPicks: false,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     canvas.dispatch("pointerdown", { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
     canvas.dispatch("pointerup", { clientX: 400, clientY: 300, button: 0, pointerType: "mouse" });
@@ -566,7 +568,7 @@ describe("liteCollector — camera_gesture (ADR 0025)", () => {
         meshPicks: false,
         cameraGesture: false,
       },
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(canvas.count("pointerdown")).toBe(0);
     expect(canvas.count("pointerup")).toBe(0);
@@ -592,7 +594,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
     wm[13] = pos[1];
     wm[14] = pos[2];
     wm[15] = 1;
-    return { worldMatrix: wm, ...over };
+    return { worldMatrix: wm, ...over } as unknown as LiteActorNode;
   }
 
   const canvasOpt = () => makeCanvas() as unknown as HTMLCanvasElement;
@@ -615,7 +617,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       capture: baseCapture,
       actors: { lift: makeNode([1, 2, 3]) },
       sampling: { nodes: { lift: 10 } },
-    }).start(ctx);
+    }).start(ctx)!;
 
     const nt = events.find((e) => e.type === "node_transform");
     expect(nt).toMatchObject({
@@ -637,7 +639,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       capture: baseCapture,
       actors: { lift: makeNode([0, 0, 0], [2, 3, 4]) },
       sampling: { nodes: { lift: 10 } },
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(events.find((e) => e.type === "node_transform")).toMatchObject({
       scale: [2, 3, 4],
@@ -653,7 +655,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       canvas: canvasOpt(),
       capture: baseCapture,
       actors: { lift: makeNode() },
-    }).start(ctx);
+    }).start(ctx)!;
 
     vi.advanceTimersByTime(5000);
     expect(events.some((e) => e.type === "node_transform")).toBe(false);
@@ -669,7 +671,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       canvas: canvasOpt(),
       capture: baseCapture,
       sampling: { nodes: { ghost: 10 } },
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("ghost"));
     expect(events.some((e) => e.type === "node_transform")).toBe(false);
@@ -689,7 +691,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       capture: baseCapture,
       actors: { guard: "Patrol" },
       sampling: { nodes: { guard: 10 } },
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(events.find((e) => e.type === "node_transform")).toMatchObject({
       nodeId: "guard",
@@ -709,7 +711,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       capture: baseCapture,
       actors: { cam },
       sampling: { nodes: { cam: 10 } },
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(events.some((e) => e.type === "node_transform")).toBe(false);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("camera"));
@@ -726,7 +728,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
     wm[13] = 2;
     wm[14] = 3;
     wm[15] = 1;
-    const node = { worldMatrix: wm };
+    const node = { worldMatrix: wm } as unknown as LiteActorNode;
     const { ctx, events } = makeCtx();
     const handle = liteCollector({
       scene: emptyScene,
@@ -735,7 +737,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
       capture: baseCapture,
       actors: { lift: node },
       sampling: { nodes: { lift: 10 } }, // 100 ms interval
-    }).start(ctx);
+    }).start(ctx)!;
 
     expect(events.filter((e) => e.type === "node_transform")).toHaveLength(1);
     vi.advanceTimersByTime(300);
@@ -770,7 +772,7 @@ describe("liteCollector — scene actors / node_transform (ADR 0027 Tier 1)", ()
         },
       },
       sampling: { camera: "frame", nodes: { lift: "frame" } },
-    }).start(ctx);
+    }).start(ctx)!;
     const ofType = (type: string) => events.filter((e) => e.type === type);
 
     frame!(16);
@@ -828,7 +830,7 @@ describe("liteCollector — mesh_visibility (#37)", () => {
         frameCb = cb;
       },
       capture: offCapture,
-    }).start(ctx);
+    }).start(ctx)!;
 
     now.value = 1100;
     frameCb?.(100);
@@ -855,7 +857,7 @@ describe("liteCollector — mesh_visibility (#37)", () => {
       },
       capture: { ...offCapture, meshVisibility: true },
       meshVisibility: { windowMs: 5000 },
-    }).start(ctx);
+    }).start(ctx)!;
 
     now.value = 1100;
     frameCb?.(100);
@@ -886,7 +888,7 @@ describe("liteCollector — mesh_visibility (#37)", () => {
       },
       capture: { ...offCapture, meshVisibility: true },
       meshVisibility: { windowMs: 5000, boundingBox: true },
-    }).start(ctx);
+    }).start(ctx)!;
 
     now.value = 1100;
     frameCb?.(100);
@@ -913,7 +915,7 @@ describe("liteCollector — mesh_visibility (#37)", () => {
       },
       capture: { ...offCapture, meshVisibility: true },
       meshVisibility: { windowMs: 60_000 },
-    }).start(ctx);
+    }).start(ctx)!;
 
     now.value = 1100;
     frameCb?.(100);
@@ -963,7 +965,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       pointerMoveThrottleMs: 0,
       capture: { ...offCapture, hoverDwell: true },
       hoverDwell: { minDwellMs: 500 },
-    }).start(ctx);
+    }).start(ctx)!;
 
     canvas.dispatch("pointermove", { clientX: 400, clientY: 300, pointerType: "mouse" });
     await flush();
@@ -996,7 +998,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       pointerMoveThrottleMs: 0,
       capture: { ...offCapture, hoverDwell: true },
       hoverDwell: { minDwellMs: 500 },
-    }).start(ctx);
+    }).start(ctx)!;
 
     canvas.dispatch("pointermove", { clientX: 400, clientY: 300, pointerType: "mouse" });
     await flush();
@@ -1026,7 +1028,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       pointerMoveThrottleMs: 0,
       capture: { ...offCapture, hoverDwell: true },
       hoverDwell: { minDwellMs: 500 },
-    }).start(ctx);
+    }).start(ctx)!;
 
     canvas.dispatch("pointermove", { clientX: 400, clientY: 300, pointerType: "mouse" });
     await flush();
@@ -1059,7 +1061,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
         pointerMoveThrottleMs: 250,
         capture: { ...offCapture, hoverDwell: true, ...capture },
         hoverDwell: { minDwellMs: 500 },
-      }).start(ctx);
+      }).start(ctx)!;
       const move = () =>
         canvas.dispatch("pointermove", { clientX: 400, clientY: 300, pointerType: "mouse" });
       /** Advance the collector clock and the timers together. */
@@ -1164,12 +1166,12 @@ describe("liteCollector — hover_dwell (#48)", () => {
 
     /** A picker whose picks finish when, and in the order, the test says. */
     function manualPicker() {
-      const resolvers: Array<(hit: { mesh: string } | undefined) => void> = [];
+      const resolvers: Array<(hit: LitePickHit | undefined) => void> = [];
       const rejecters: Array<(reason: Error) => void> = [];
       const picker: LitePickProbe = {
         pick: vi.fn(
           () =>
-            new Promise<{ mesh: string } | undefined>((resolve, reject) => {
+            new Promise<LitePickHit | undefined>((resolve, reject) => {
               resolvers.push(resolve);
               rejecters.push(reject);
             }),
@@ -1178,7 +1180,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       };
       /** Finish the `n`th pick (from 0) over `mesh`, or over empty space. */
       const land = async (n: number, mesh?: string) => {
-        resolvers[n]!(mesh ? { mesh } : undefined);
+        resolvers[n]!(mesh ? { point: undefined, mesh } : undefined);
         await flush();
       };
       /** Fail the `n`th pick, as a lost device or a disposed picker does. */
@@ -1260,7 +1262,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       });
       afterEach(() => warn.mockRestore());
 
-      const hovers = (events: AnyEvent[]) => events.filter((e) => e.type === "hover_dwell");
+      const hovers = (events: EventInput[]) => events.filter((e) => e.type === "hover_dwell");
 
       /**
        * Hover the cube from t=1000, let one more pick fail, then rest until t=2000. Nobody
@@ -1573,14 +1575,14 @@ describe("liteCollector — hover_dwell (#48)", () => {
     });
 
     it("drops a trailing pick that resolves after stop()", async () => {
-      let resolvePick: ((hit: { mesh: string }) => void) | undefined;
+      let resolvePick: ((hit: LitePickHit) => void) | undefined;
       let calls = 0;
       const picker: LitePickProbe = {
-        pick: vi.fn(() => {
+        pick: vi.fn<LitePickProbe["pick"]>(() => {
           calls++;
           // The leading pick misses; the trailing pick hangs until released.
           if (calls === 1) return Promise.resolve(undefined);
-          return new Promise<{ mesh: string }>((r) => (resolvePick = r));
+          return new Promise<LitePickHit>((r) => (resolvePick = r));
         }),
         dispose: vi.fn(),
       };
@@ -1593,7 +1595,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       await advance(250); // the trailing pick starts and hangs
       expect(picker.pick).toHaveBeenCalledTimes(2);
       handle.stop();
-      resolvePick?.({ mesh: "Cube" });
+      resolvePick?.({ point: undefined, mesh: "Cube" });
       await advance(2000);
 
       expect(events.some((e) => e.type === "hover_dwell")).toBe(false);
@@ -1626,7 +1628,7 @@ describe("liteCollector — hover_dwell (#48)", () => {
       picker,
       pointerMoveThrottleMs: 0,
       capture: offCapture,
-    }).start(ctx);
+    }).start(ctx)!;
 
     // No hover listener is attached when neither pointerMove nor hoverDwell is on.
     expect(canvas.count("pointermove")).toBe(0);
@@ -1658,7 +1660,7 @@ describe("liteCollector — resource_sample (#44)", () => {
       camera: makeCamera(),
       canvas: makeCanvas() as unknown as HTMLCanvasElement,
       capture: offCapture,
-    }).start(ctx);
+    }).start(ctx)!;
 
     vi.advanceTimersByTime(60_000);
     expect(events.some((e) => e.type === "resource_sample")).toBe(false);
@@ -1677,7 +1679,7 @@ describe("liteCollector — resource_sample (#44)", () => {
         canvas: makeCanvas() as unknown as HTMLCanvasElement,
         capture: { ...offCapture, resourceSample: true },
         resourceSample: { intervalMs: 1000 },
-      }).start(ctx);
+      }).start(ctx)!;
 
       vi.advanceTimersByTime(1000);
       const samples = events.filter((e) => e.type === "resource_sample");
@@ -1707,7 +1709,7 @@ describe("liteCollector — resource_sample (#44)", () => {
         canvas: makeCanvas() as unknown as HTMLCanvasElement,
         capture: { ...offCapture, resourceSample: true },
         resourceSample: { intervalMs: 1000 },
-      }).start(ctx);
+      }).start(ctx)!;
 
       vi.advanceTimersByTime(1000);
       expect(events.some((e) => e.type === "resource_sample")).toBe(false);

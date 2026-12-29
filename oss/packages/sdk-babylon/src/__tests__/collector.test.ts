@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Scene } from "@babylonjs/core";
+import type { AbstractMesh, Scene, TransformNode } from "@babylonjs/core";
 import type { AnyEvent } from "@uptimizr/schema";
 import type {
   AggregatorConfig,
@@ -118,6 +118,7 @@ function makeCtx(now = { value: 1000 }, config: Record<string, unknown> = {}) {
         ...(typeof opts.button === "number" ? { button: opts.button } : {}),
         ...(typeof opts.pressed === "boolean" ? { pressed: opts.pressed } : {}),
       } as EventInput),
+    reportCapabilityChange: () => {},
     setScene: () => {},
     setPositionProvider: (provider: (() => [number, number, number] | undefined) | undefined) => {
       state.positionProvider = provider;
@@ -1920,7 +1921,7 @@ describe("babylonCollector — scene actors / node_transform (ADR 0027 Tier 1)",
       absoluteRotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
       absoluteScaling: { x: 1, y: 1, z: 1 },
       ...over,
-    };
+    } as unknown as TransformNode;
   }
 
   it("emits a node_transform with the world transform for a declared, sampled actor", () => {
@@ -2049,7 +2050,7 @@ describe("babylonCollector — scene actors / node_transform (ADR 0027 Tier 1)",
     vi.advanceTimersByTime(300); // 3 ticks, transform unchanged
     expect(events.filter((e) => e.type === "node_transform")).toHaveLength(1);
 
-    node.absolutePosition = { x: 9, y: 9, z: 9 };
+    Object.assign(node, { absolutePosition: { x: 9, y: 9, z: 9 } });
     vi.advanceTimersByTime(100);
     expect(events.filter((e) => e.type === "node_transform")).toHaveLength(2);
     handle.stop();
@@ -2079,7 +2080,7 @@ describe("babylonCollector — scene actors / node_transform (ADR 0027 Tier 1)",
     const nts = events.filter((e) => e.type === "node_transform") as Array<Record<string, unknown>>;
     expect(nts).toHaveLength(3); // root + Body + Body/Hand
     expect(nts[0]).toMatchObject({ nodeId: "rig", position: [1, 2, 3] });
-    expect(nts[0].childPath).toBeUndefined();
+    expect(nts[0]!.childPath).toBeUndefined();
     expect(nts.find((e) => e.childPath === "Body")).toMatchObject({ position: [0, 5, 0] });
     expect(nts.find((e) => e.childPath === "Body/Hand")).toMatchObject({ position: [4, 0, 0] });
     handle.stop();
@@ -2160,7 +2161,7 @@ describe("babylonCollector — skeleton bones / node_transform (ADR 0027 Tier 2)
 
   /** A skinned node carrying a skeleton with the given bones (Tier-2 source). */
   function makeSkinned(bones: Array<ReturnType<typeof makeBone>>) {
-    return { skeleton: { bones } };
+    return { skeleton: { bones } } as unknown as AbstractMesh;
   }
 
   it("emits a Tier-2 node_transform (boneId + skeleton-local pose) for an allowlisted bone", () => {
@@ -2290,7 +2291,7 @@ describe("babylonCollector — skeleton bones / node_transform (ADR 0027 Tier 2)
     const { scene } = makeScene();
     let m = localMatrix(0, 0, 0);
     const bone = { name: "Hips", getLocalMatrix: () => ({ m }) };
-    const node = { skeleton: { bones: [bone] } };
+    const node = { skeleton: { bones: [bone] } } as unknown as AbstractMesh;
     const { ctx, events } = makeCtx();
     const handle = babylonCollector({
       scene,
@@ -2451,8 +2452,8 @@ describe("babylonCollector — shader-compile + getError → graphics_diagnostic
       _gl: {
         COMPILE_STATUS: 0x8b81,
         LINK_STATUS: 0x8b82,
-        compileShader: () => {},
-        linkProgram: () => {},
+        compileShader: (_shader: object) => {},
+        linkProgram: (_program: object) => {},
         getShaderParameter: () => true,
         getProgramParameter: () => false, // link fails
         getShaderInfoLog: () => "ERROR",
@@ -2819,9 +2820,11 @@ describe("babylonCollector when a pick throws", () => {
       absolutePosition: { x: 1, y: 2, z: 3 },
       absoluteRotationQuaternion: { x: 0, y: 0, z: 0, w: 1 },
       absoluteScaling: { x: 1, y: 1, z: 1 },
-    };
+    } as unknown as TransformNode;
     const m = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1];
-    const npc = { skeleton: { bones: [{ name: "Hand", getLocalMatrix: () => ({ m }) }] } };
+    const npc = {
+      skeleton: { bones: [{ name: "Hand", getLocalMatrix: () => ({ m }) }] },
+    } as unknown as AbstractMesh;
     const h = start({
       capture: { perf: false },
       suppressIdleSamples: false,

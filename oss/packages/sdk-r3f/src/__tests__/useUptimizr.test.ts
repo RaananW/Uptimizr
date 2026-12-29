@@ -9,7 +9,7 @@ import { renderHook, render } from "@testing-library/react";
 const h = vi.hoisted(() => {
   const stop = vi.fn(() => Promise.resolve());
   const client = { stop, sessionId: "sess_test" };
-  const trackScene = vi.fn(() => client);
+  const trackScene = vi.fn((..._args: unknown[]) => client);
   const state = {
     camera: { name: "camera", isPerspectiveCamera: true },
     scene: { name: "scene" },

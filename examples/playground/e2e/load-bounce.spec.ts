@@ -85,8 +85,8 @@ test("load-bounce funnel panel renders bounce rate per asset-load band", async (
 }) => {
   const seeded = await seedSessions(request, `e2e-lb-${Date.now()}`);
   // Wait for both event types to land: the engaged session carries the pointer_click.
-  await waitForEventTypes(request, `${seeded[0].sessionId}`, ["asset_load", "pointer_click"]);
-  await waitForEventTypes(request, `${seeded[2].sessionId}`, ["asset_load"]);
+  await waitForEventTypes(request, `${seeded[0]!.sessionId}`, ["asset_load", "pointer_click"]);
+  await waitForEventTypes(request, `${seeded[2]!.sessionId}`, ["asset_load"]);
 
   await loadDashboard(page);
 

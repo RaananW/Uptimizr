@@ -65,7 +65,7 @@ const CONTEXT = {
  * rejects with `error`) and everything else with `[]`.
  */
 function fakeApi(options: { context?: unknown; error?: Error } = {}) {
-  const read = vi.fn(async (path: string) => {
+  const read = vi.fn(async (path: string): Promise<unknown> => {
     if (path === "api/v1/context") {
       if (options.error) throw options.error;
       return options.context ?? null;

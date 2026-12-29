@@ -216,7 +216,7 @@ describe("bridge/Uptimizr.jslib (engine-side shim)", () => {
       const sb = loadJslib({ bridge });
       sb.call("UptimizrUnityPushPose", 0, 0, 0, 0, 0, 1, 0, 1, 0, 0);
       expect(bridge.pushPose.mock.calls[0]).toHaveLength(4);
-      expect(bridge.pushPose.mock.calls[0][3]).toBe(0);
+      expect(bridge.pushPose.mock.calls[0]![3]).toBe(0);
     });
 
     it("is a no-op without a bridge", () => {
