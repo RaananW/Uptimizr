@@ -12,8 +12,9 @@ event and a mesh event, and an app's `track()` call in a click handler adds a cu
 their order undefined on the other stores. A replay from those could show an effect before its cause, or
 start with something other than `session_start`.
 
-We stored 60 sessions of each shape below, six at a time, and compared what came back with what was sent.
-Nothing was lost or repeated, and two identical reads agreed, but the order was wrong:
+We stored 60 sessions of each shape below with `@uptimizr/db` 2.4.0, six at a time, and compared what came
+back with what was sent. Nothing was lost or repeated, and two identical reads agreed, but the order was
+wrong:
 
 | Sessions in the wrong order, of 60              | DuckDB | Postgres 16 | SQL Server 2022 | ClickHouse 24.8 |
 | ----------------------------------------------- | ------ | ----------- | --------------- | --------------- |
@@ -49,8 +50,9 @@ This amends ADR 0063 §5.
    of a session even if they went through collectors with different clocks. `event_order` orders the events
    of a batch, and batches of one collector that have the same `inserted_at`.
 3. **Rows stored before the upgrade have no number**, and get an order that is the same for every read:
-   `session_start` first, `session_end` last, and in between the place of the row in the table (`ctid` on
-   Postgres, `%%physloc%%` on SQL Server). That is close to the order they were sent in. On ClickHouse, a
+   `session_start` first, `session_end` last, and in between the location of the row (`ctid` on Postgres,
+   `%%physloc%%` on SQL Server). Within a batch that is close to the order they were sent in. On SQL Server
+   it is the rougher guess, because the location sorts by the bytes of the page number. On ClickHouse, a
    session read sorts them by their content instead. Nothing better is left there, because ClickHouse sorts
    a batch by event type when it writes it, and doesn't keep the order of equal rows in larger batches.
 4. **DuckDB keeps `rowid`.** Its file format doesn't change.
@@ -60,11 +62,17 @@ This amends ADR 0063 §5.
 6. **The column is added without rewriting rows.** On Postgres and SQL Server it is nullable and has no
    default, because only the Enterprise editions of SQL Server can add a `NOT NULL` column with a default
    without writing every row. On ClickHouse it is a change of metadata.
-7. **On Postgres and SQL Server, a waiting migration doesn't stop ingest.** `ALTER TABLE` needs the table to
-   itself, and every query that comes after a waiting one waits behind it. So behind a long report or a
-   `pg_dump`, all collectors would stand still. Each attempt therefore gives up after two seconds, and the
-   next starts three seconds later. After two minutes the start fails with an error that says why. Each
-   column has a transaction of its own, so that no other table is locked meanwhile.
+7. **On Postgres and SQL Server, a migration that waits doesn't stop ingest.** `ALTER TABLE` needs the table
+   to itself, and every query that comes after a waiting one waits behind it. So behind a long report, or a
+   `pg_dump` on Postgres, all collectors would stand still. Each attempt therefore gives up after two
+   seconds, and the next starts three seconds later. After two minutes the start fails with an error that
+   says why. Each column has a transaction of its own, so that no other table is locked meanwhile.
+8. **On Postgres, the same goes for the other migrations**, which run at every start in one transaction.
+   They used to stop ingest too: `CREATE INDEX IF NOT EXISTS` locked `events` against writes although the
+   index was there, and `ALTER TABLE … ADD COLUMN IF NOT EXISTS` on another table then waited for the end of
+   a `pg_dump`. Now an index or column that exists is skipped, so the start of an up-to-date collector needs
+   no table to itself. If anything else has to wait, the whole transaction is rolled back after two seconds
+   and tried again, with the same two-minute limit. On SQL Server, the guards never locked the tables.
 
 ## Consequences
 
@@ -73,7 +81,8 @@ This amends ADR 0063 §5.
 - All 24 combinations of the table above are at 0 of 60 for events stored after the upgrade, also in pages
   of two.
 - A parity case covers equal `ts` on all four stores: concurrent writers, several batches, pages that end
-  inside a millisecond, a batch stored twice, the trajectory and the paths.
+  inside a millisecond, two collectors whose clocks differ, a batch stored twice, the trajectory and the
+  paths.
 - The previous version keeps working on an upgraded database, because it names the columns it writes. So
   collectors can be upgraded one by one, and downgraded.
 - The cost, measured with the released packages and this change on the same machine:
@@ -89,9 +98,9 @@ This amends ADR 0063 §5.
   | Trajectory, 5,000 points                      | 14 → 15 ms   | 27 → 34 ms [^s]   | 30 → 47 ms      |
   | Aggregate paths of the project, 20,000 points | 759 → 866 ms | 203 → 322 ms [^s] | 94 → 115 ms     |
 
-  The column takes 8 bytes per new row on Postgres and SQL Server, about 1% of an event there, and about
-  4 bytes on ClickHouse. No index was added. SQL Server used to get the order of a replay page from its
-  index and now sorts the page, which adds about 6 ms to each 1,000 events.
+  The column takes 8 bytes per new row on Postgres and SQL Server, about 1% of an event there, and about 4
+  bytes on ClickHouse. No index was added. SQL Server used to get the order of a replay page from its index
+  and now sorts the page, which adds about 6 ms to each 1,000 events.
 
 ### Negative / trade-offs
 
@@ -102,7 +111,10 @@ This amends ADR 0063 §5.
   read the whole `payload` column of the project.
 - **Batches that overtake each other are ordered by arrival.** That can happen when a page closes: the last
   batch leaves by beacon while the one before is still on its way.
-- **A database clock that is set back** can swap two batches that share a millisecond.
+- **A database clock that is set back** can swap two batches that share a millisecond. On SQL Server, which
+  stores a batch with a statement for every 48 events, it can also swap parts of one batch.
+- **A start can fail because of a long read of a daily view.** On Postgres, it used to wait for as long as
+  the read took. The views are written at every start, and that needs them unused for a moment.
 - **A batch that is stored twice** comes back as one copy after the other.
 - **`node_transform` samples come after all other events of their millisecond**, on every store, because
   they are in another table (ADR 0063 §5).
@@ -113,7 +125,9 @@ This amends ADR 0063 §5.
   candidates share the nearest `ts`, either can be picked.
 - Two more reads don't need one. The metadata of a session comes from its first `session_start`, and the
   examples of the custom event vocabulary are any recent ones.
-- A store or dialect outside this repository has to add the column and `Dialect.storedOrder`.
+- **The built-in dialects need the column.** Whoever runs them on tables of their own has to add
+  `inserted_at` and `event_order`, or remove `storedOrder` from the dialect. It is optional: without it,
+  rows are ordered by `ts` alone.
 
 ## Alternatives considered
 

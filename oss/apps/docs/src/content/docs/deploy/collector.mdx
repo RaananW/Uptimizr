@@ -236,6 +236,9 @@ trade-offs are worth knowing:
   so `p50`/`p95` reads pack each group's values and interpolate them in `dbo.uptimizr_quantile`
   (exact, but O(n log n) per group). Daily rollups are recomputed at query time.
 
+Replays take longer to read than on Postgres: 20,000 events took 0.28 seconds in our test, and 0.08 on
+Postgres, because SQL Server sorts them on every read.
+
 Choose SQL Server when it is the database your team already operates (on-premises SQL Server,
 Azure SQL Database / Managed Instance) and you want multiple collector instances behind a load
 balancer. Choose [Postgres](#relational-path-postgres) or [ClickHouse](#scale-path-clickhouse)
@@ -274,10 +277,13 @@ The upgrade that keeps events of the same millisecond in order adds a column to 
 `node_samples`, on Postgres, SQL Server and ClickHouse. DuckDB needs none.
 
 - **It takes a moment, whatever the size of the table.** No stored row is rewritten.
-- **On Postgres and SQL Server, it needs each table to itself for that moment.** While a long query or a
-  `pg_dump` reads the table, the starting collector prints that it is waiting. It tries for two seconds
-  at a time, so that running collectors can store events in between. After two minutes it stops with an
-  error. Start it again when the query has ended.
+- **On Postgres and SQL Server, it needs each table to itself for that moment.** While a long query reads
+  the table, or a `pg_dump` on Postgres, the starting collector prints that it is waiting. It tries for two
+  seconds at a time, and running collectors can store events in between. After two minutes it stops with
+  an error. Start it again when the query or dump has ended. A native SQL Server backup is not in the way.
+- **On Postgres, versions before this upgrade stop the others when they start during a `pg_dump`:** until the
+  dump is done, no collector can store events. From this upgrade on, an up-to-date collector starts
+  during a dump without waiting.
 - **You can upgrade several collectors one by one.** The previous version works on the upgraded database.
   The events it stores count as old ones, see the next point.
 - **The order of old events can't be fully restored**, because it was never recorded. Within a millisecond,
