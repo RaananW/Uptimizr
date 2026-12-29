@@ -76,6 +76,8 @@ Postgres, SQL Server and ClickHouse each back an optional, self-contained store 
    `uptimizr` CLI (`init` / `new-project`), which honours `COLLECTOR_STORE`.
 3. Run the store parity suites through the same `.env` so they hit the overridden ports:
    `pnpm test:parity:postgres`, `pnpm test:parity:mssql` or `pnpm test:parity:clickhouse`.
+   The Playwright suite runs on them too, with `COLLECTOR_STORE` and the store's address in the
+   environment (see "Run it on Postgres, ClickHouse or SQL Server" in `examples/playground/README.md`).
 4. Tear down: `pnpm stack:down` (or `docker compose -f infra/docker/docker-compose.yml down -v` to
    drop data volumes).
 

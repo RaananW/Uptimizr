@@ -180,7 +180,8 @@ flush every ~3s. Reload the dashboard and confirm:
 > per-engine capability matrix.
 
 > **Prefer automation?** The Playwright suite under `examples/playground/e2e`
-> reproduces this whole flow headlessly against a throwaway DuckDB store — it
+> reproduces this whole flow headlessly against a throwaway DuckDB store (or
+> another, selected with `COLLECTOR_STORE`) — it
 > synthesizes the full event set per WebGL engine, asserts each type lands in the
 > DB, and verifies the dashboard renders the captured analytics. Run it with
 > `pnpm --filter @uptimizr/example-playground test:e2e` (after `pnpm build`).

@@ -30,6 +30,10 @@ The PR workflow (`.github/workflows/pr.yml`) has ten jobs; CodeQL runs separatel
 | **secret-scan**      | `gitleaks detect` over the commits the PR adds (`base..HEAD`) — no secrets committed                                                                     | `gitleaks detect --source . --log-opts="--all" --redact -v` (if installed)               |
 | **CodeQL**           | static security analysis of JS/TS                                                                                                                        | covered by lint + a clean self-review                                                    |
 
+A PR that changes the Postgres, ClickHouse or SQL Server store, or how the E2E harness selects a store,
+also starts `.github/workflows/e2e-stores.yml`, which runs the Playwright suite on those stores. It isn't
+a required check, but look into a failure. `examples/playground/README.md` says how to run it locally.
+
 ## 1. Confirm the branch and scope
 
 - One change → one focused branch/PR. Branch from up-to-date `main`:
