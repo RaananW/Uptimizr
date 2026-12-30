@@ -70,9 +70,14 @@ This amends ADR 0063 §5.
 8. **On Postgres, the same goes for the other migrations**, which run at every start in one transaction.
    They used to stop ingest too: `CREATE INDEX IF NOT EXISTS` locked `events` against writes although the
    index was there, and `ALTER TABLE … ADD COLUMN IF NOT EXISTS` on another table then waited for the end of
-   a `pg_dump`. Now an index or column that exists is skipped, so the start of an up-to-date collector needs
-   no table to itself. If anything else has to wait, the whole transaction is rolled back after two seconds
-   and tried again, with the same two-minute limit. On SQL Server, the guards never locked the tables.
+   a `pg_dump`. Now an index, column or view that exists is skipped, so an up-to-date collector starts
+   without waiting for any reader. If a migration that is missing has to wait, the whole transaction is
+   rolled back after two seconds and tried again, with the same two-minute limit. On SQL Server, the guards
+   never locked the tables.
+9. **On Postgres, a view is changed under a new name**, in a new migration. The old name is skipped once it
+   exists. Collectors up to 2.7 also write the old definition again at every start, so during an upgrade they
+   would undo a change under the same name. A test fails if a view is defined twice or its definition is
+   edited.
 
 ## Consequences
 
@@ -113,8 +118,8 @@ This amends ADR 0063 §5.
   batch leaves by beacon while the one before is still on its way.
 - **A database clock that is set back** can swap two batches that share a millisecond. On SQL Server, which
   stores a batch with a statement for every 48 events, it can also swap parts of one batch.
-- **A start can fail because of a long read of a daily view.** On Postgres, it used to wait for as long as
-  the read took. The views are written at every start, and that needs them unused for a moment.
+- **An upgrade on Postgres can fail behind a long read.** If the tables that a migration changes stay in use
+  for two minutes, the start stops with an error. It used to wait for as long as the read took.
 - **A batch that is stored twice** comes back as one copy after the other.
 - **`node_transform` samples come after all other events of their millisecond**, on every store, because
   they are in another table (ADR 0063 §5).

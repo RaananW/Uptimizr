@@ -90,7 +90,10 @@ before the template literal, matching the surrounding entries.
   table free while it waits for a long query. Make it nullable without a default, so that no row is
   rewritten (ADR 0065). All of this goes for SQL Server too. On Postgres, start each index and column
   statement with `CREATE INDEX IF NOT EXISTS` or `ALTER TABLE … ADD COLUMN IF NOT EXISTS`: the runner
-  recognises these and skips what exists, because Postgres locks the table before it looks.
+  recognises these and skips what exists, because Postgres locks the table before it looks. It also
+  skips a `CREATE OR REPLACE VIEW` whose view exists. So never change a view under its old name: create
+  it under a new name in a new migration, point the read queries at that name, and add it to the test
+  "changes no view under its old name".
 - **SQL Server:** `IF OBJECT_ID` (tables), `IF NOT EXISTS` over `sys.indexes`, `IF COL_LENGTH`
   (columns), `CREATE OR ALTER` (views and functions). Vectors are JSON arrays in `nvarchar`, not an
   array type. The run is one transaction behind an application lock, apart from `slowIndex` and

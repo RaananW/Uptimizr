@@ -27,8 +27,7 @@ export interface MigratePostgresOptions {
    */
   onProgress?: (message: string) => void;
   /**
-   * How long to keep trying to change a table or view that is in use before the migration
-   * fails, in milliseconds. Default: two minutes.
+   * How long to keep trying to change a table that is in use before the migration fails, in milliseconds. Default: two minutes.
    */
   lockTimeoutMs?: number;
 }
@@ -218,6 +217,10 @@ export const POSTGRES_MIGRATIONS: ReadonlyArray<PostgresMigration> = [
   // `(project_id, …, day)` and recompute on every read. Column names match the
   // shared read queries, so each read GROUP BY sees exactly one source row per
   // group and the `-Merge` combinators pass the precomputed value through.
+  //
+  // A view that exists is skipped. To change one, create it under a new name in a new
+  // migration, and read that name. A new definition under the old name would never reach an
+  // existing database, and collectors up to 2.7 put the old one back whenever they start.
   {
     id: "0009_perf_daily_view",
     sql: /* sql */ `
@@ -493,7 +496,7 @@ async function migrationTransaction(
   });
 }
 
-/** How long one attempt waits for a table or view that is in use, and the pause after it. */
+/** How long one attempt waits for a table that is in use, and the pause after it. */
 const LOCK_WAIT_MS = 2_000;
 const LOCK_RETRY_PAUSE_MS = 3_000;
 
@@ -501,7 +504,7 @@ const LOCK_RETRY_PAUSE_MS = 3_000;
 const LOCK_NOT_AVAILABLE = "55P03";
 
 /**
- * Run `fn` like {@link migrationTransaction}, for statements that need a table or view to
+ * Run `fn` like {@link migrationTransaction}, for statements that need a table to
  * themselves. While one waits for a long query or a `pg_dump`, everything that comes after it
  * waits behind it, and so does whoever needs a table the transaction has already locked. That
  * would stop ingest. So a statement waits for {@link LOCK_WAIT_MS} at most. Then the
@@ -539,17 +542,17 @@ async function retriedTransaction(
   }
 }
 
-/** The names of the indexes, and of the columns as `table.column`, that `schema` has. */
+/** The names of the indexes and views, and of the columns as `table.column`, in `schema`. */
 async function existingNames(tx: PostgresExecutor, schema: string): Promise<Set<string>> {
+  // `to_regnamespace` reads the name like the unquoted one in `CREATE SCHEMA`: in lower case.
   const rows = await tx.query<{ name: string }>(
     `SELECT c.relname AS name
-     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = $1 AND c.relkind IN ('i', 'I')
+     FROM pg_class c
+     WHERE c.relnamespace = to_regnamespace($1) AND c.relkind IN ('i', 'I', 'v')
      UNION ALL
      SELECT c.relname || '.' || a.attname
-     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     JOIN pg_attribute a ON a.attrelid = c.oid
-     WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped`,
+     FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+     WHERE c.relnamespace = to_regnamespace($1) AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped`,
     [schema],
   );
   return new Set(rows.map((row) => row.name));
@@ -558,7 +561,11 @@ async function existingNames(tx: PostgresExecutor, schema: string): Promise<Set<
 /**
  * The statements of a migration that have something to do. With `IF NOT EXISTS`, Postgres
  * locks the table before it looks: `CREATE INDEX` against writes, and `ALTER TABLE` against
- * everything. Without this, every start of a collector would need each table for a moment.
+ * everything. `CREATE OR REPLACE VIEW` locks the view against reads. Without this, every
+ * start of a collector would need each table and view for a moment.
+ *
+ * So a second definition of a view under the same name is never applied. A test makes sure
+ * that there is none.
  */
 export function pendingStatements(sql: string, existing: ReadonlySet<string>): string[] {
   return sql
@@ -567,7 +574,8 @@ export function pendingStatements(sql: string, existing: ReadonlySet<string>): s
     .filter((statement) => {
       const index = /^CREATE INDEX IF NOT EXISTS (\w+)/.exec(statement);
       const column = /^ALTER TABLE (\w+) ADD COLUMN IF NOT EXISTS (\w+)/.exec(statement);
-      const name = index ? index[1]! : column ? `${column[1]}.${column[2]}` : undefined;
+      const view = /^CREATE OR REPLACE VIEW (\w+)/.exec(statement);
+      const name = column ? `${column[1]}.${column[2]}` : (index ?? view)?.[1];
       return statement !== "" && !(name && existing.has(name));
     });
 }
@@ -587,7 +595,7 @@ export function pendingStatements(sql: string, existing: ReadonlySet<string>): s
  * build isn't `CONCURRENTLY`: interrupted, that leaves an invalid index, which `IF NOT
  * EXISTS` then skips.
  *
- * On a schema that is up to date, only the views are written again. Apart from an index
+ * On a schema that is up to date, a start waits for no reader. Apart from an index
  * build, a start never keeps other collectors waiting for longer than a few seconds, see
  * {@link retriedTransaction}.
  */
@@ -602,8 +610,8 @@ export async function migratePostgres(
     client,
     options,
     {
-      waiting: "Waiting for a table or view that is in use, to migrate the database.",
-      failed: "Could not migrate the database, because a table or view stayed in use.",
+      waiting: "Waiting for a table that is in use, to migrate the database.",
+      failed: "Could not migrate the database, because a table stayed in use.",
     },
     async (tx) => {
       await tx.command(`CREATE SCHEMA IF NOT EXISTS ${schema}`);

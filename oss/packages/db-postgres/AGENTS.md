@@ -81,7 +81,8 @@ store-agnostic toolkit.
   collector boots stay safe. Give an index on a table that can be large a `slowIndex` name:
   it is then built in its own transaction, so running collectors aren't locked out of other tables.
   Write each index and column as its own `IF NOT EXISTS` statement: `pendingStatements` then skips it once
-  it exists, because Postgres would lock the table before it looks, on every start.
+  it exists, because Postgres would lock the table before it looks, on every start. A view that exists is
+  skipped too: to change one, create it under a new name in a new migration, and read that name (ADR 0065).
   Mark a new column of `events` or `node_samples` with `newColumn`, nullable and without a default: it is
   then added without rewriting rows and without stopping ingest behind a long query (ADR 0065).
 - `runPostgresQuery` must call `coerceRows(spec.metric, rows)` at the one point rows leave the

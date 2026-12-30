@@ -363,42 +363,67 @@ describe.skipIf(!available)("postgres store", () => {
       )
     ).map((row) => row.name);
 
-  it("starts during a backup without keeping anyone waiting, when the schema is up to date", async () => {
-    await pg.transaction(async (tx) => {
-      // What `pg_dump` holds until it is done.
-      const tables = await tx.query<{ name: string }>(
-        "SELECT tablename AS name FROM pg_tables WHERE schemaname = $1",
-        [SETTINGS.schema],
-      );
-      expect(tables.length).toBeGreaterThan(5);
-      await tx.command(`LOCK TABLE ${tables.map((t) => t.name).join(", ")} IN ACCESS SHARE MODE`);
-      const log: string[] = [];
-      const started = Date.now();
-      await Promise.all([
-        migratePostgres(pg, SETTINGS, { onProgress: (line) => void log.push(line) }),
-        storeAsBefore(pg),
-      ]);
-      expect(Date.now() - started).toBeLessThan(2000);
-      expect(log).toEqual([]);
-    });
-  });
+  // Postgres stores the name of the schema in lower case, whatever the setting says.
+  it.each(["lower-case", "mixed-case"])(
+    "starts while everything is being read, when the schema is up to date (%s name)",
+    async (name) => {
+      const mixed = name === "mixed-case";
+      const settings = mixed
+        ? { ...SETTINGS, schema: testSchemaName("caps").replace("caps", "Caps") }
+        : SETTINGS;
+      const client = mixed ? createPostgresClient(settings) : pg;
+      try {
+        await migratePostgres(client, settings);
+        await client.transaction(async (tx) => {
+          // What `pg_dump` holds until it is done, and what a slow dashboard query does.
+          const relations = await tx.query<{ name: string }>(
+            `SELECT relname AS name FROM pg_class
+             WHERE relnamespace = to_regnamespace($1) AND relkind IN ('r', 'v')`,
+            [settings.schema],
+          );
+          const names = relations.map((r) => r.name);
+          expect(names).toEqual(
+            expect.arrayContaining(["events", "node_samples", "events_daily", "perf_daily"]),
+          );
+          for (const relation of names) await tx.query(`SELECT * FROM ${relation} LIMIT 1`);
+          const log: string[] = [];
+          const started = Date.now();
+          await Promise.all([
+            migratePostgres(client, settings, {
+              lockTimeoutMs: 5000,
+              onProgress: (line) => void log.push(line),
+            }),
+            storeAsBefore(client),
+          ]);
+          expect(Date.now() - started).toBeLessThan(2000);
+          expect(log).toEqual([]);
+        });
+      } finally {
+        if (mixed) {
+          await dropTestSchema(client, settings.schema);
+          await client.close();
+        }
+      }
+    },
+  );
 
-  it("lets collectors store events while two starts wait for a view", async () => {
-    // An index that is missing locks `events` before the transaction gets to the view.
+  it("lets collectors store events while two starts wait for a table", async () => {
+    // The missing index locks `events` before the transaction gets to `api_keys`.
     await pg.command("DROP INDEX events_project_session_ts_idx");
+    await pg.command("ALTER TABLE api_keys DROP COLUMN label");
     const other = createPostgresClient(SETTINGS);
     const logs: string[][] = [[], []];
     let starting: Promise<unknown> | undefined;
     try {
       await pg.transaction(async (tx) => {
-        await tx.query("SELECT * FROM events_daily");
+        await tx.query("SELECT * FROM api_keys");
         starting = Promise.all(
           [pg, other].map((client, i) =>
             migratePostgres(client, SETTINGS, { onProgress: (line) => void logs[i]!.push(line) }),
           ),
         );
         await vi.waitFor(
-          () => expect(logs.flat().join()).toContain("Waiting for a table or view"),
+          () => expect(logs.flat().join()).toContain("Waiting for a table that is in use"),
           { timeout: 5000 },
         );
         for (let i = 0; i < 4; i += 1) {
@@ -417,11 +442,12 @@ describe.skipIf(!available)("postgres store", () => {
     expect(await indexes()).toContain("events_project_session_ts_idx");
   }, 40_000);
 
-  it("stops with a clear error when a view stays in use", async () => {
+  it("stops with a clear error when the table of another migration stays in use", async () => {
+    await pg.command("ALTER TABLE api_keys DROP COLUMN label");
     await pg.transaction(async (tx) => {
-      await tx.query("SELECT * FROM events_daily");
+      await tx.query("SELECT * FROM api_keys");
       await expect(migratePostgres(pg, SETTINGS, { lockTimeoutMs: 300 })).rejects.toThrow(
-        /Could not migrate the database, because a table or view stayed in use/,
+        /Could not migrate the database, because a table stayed in use/,
       );
     });
     await migratePostgres(pg, SETTINGS);

@@ -12,7 +12,7 @@ On Postgres, SQL Server and ClickHouse, events with the same `ts` came back in a
 
 **Upgrading:** the first start adds the column `event_order` to `events` and `node_samples` on these three stores. It rewrites no rows, so it takes a moment on a table of any size. On Postgres and SQL Server it needs each table to itself for that moment: while a long query reads the table, or a `pg_dump` on Postgres, the collector says that it is waiting, tries again every few seconds, and stops with an error after two minutes. Collectors that are already running can store events in the meantime. The previous version keeps working on the upgraded database.
 
-**Starting a collector on Postgres** no longer stops the others. Every start used to lock `events` against writes for a moment, and during a `pg_dump` until the dump was done. Now a start skips the indexes and columns that exist, and gives up a lock it has to wait for after two seconds, to try again. If a table or view it has to change stays in use for two minutes, it stops with an error. Before, it waited without a limit.
+**Starting a collector on Postgres** no longer stops the others. Every start used to lock `events` against writes for a moment, and during a `pg_dump` until the dump was done. Now a start skips the indexes, columns and views that exist, so an up-to-date collector starts at once, also while a dump or a long query is running. If an upgrade has to change a table that is in use, running collectors wait for a few seconds at most. If the table stays in use for two minutes, the start stops with an error. Before, it waited without a limit.
 
 **On SQL Server, replays are read more slowly:** about 6 ms more for each 1,000 events, because the store now sorts them.
 
