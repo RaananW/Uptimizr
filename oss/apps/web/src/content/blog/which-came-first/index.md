@@ -37,7 +37,7 @@ look at ten sessions and see nothing.
 Don't read the small numbers as rates. They depend on the size of the events and on what was stored just
 before. The measurements in the [decision
 record](https://github.com/RaananW/Uptimizr/blob/main/docs/adr/0065-event-order-within-a-millisecond.md) of
-the fix found the click swapped in only 1 of 60 sessions on each of the two. No event was lost or stored
+the fix found the click swapped in only 1 of 60 sessions on Postgres and on SQL Server. No event was lost or stored
 twice.
 
 ## Nobody promised you an order
@@ -64,16 +64,18 @@ One client, one insert, and still the answer goes 12, 13, 14, **138**, 15, 16. P
 ![Diagram of two Postgres pages. The first page ends with rows 10 to 14, followed by row 138. The second page starts with rows 15 to 19.](./pages.png)
 
 Our events have different sizes too, and several sessions are stored at the same time, so they compete for the
-same gaps. SQL Server does something similar. With the same 200 rows, the types of the columns decided which
-ones were swapped, if any.
+same gaps. SQL Server does something similar. Which of the same 200 rows were swapped changed with the types
+of the columns, and even between two tests of the same tables.
 
 ClickHouse is different. It sorts the rows of a table when it writes them, by the columns you choose. Our
 table is sorted by project, then type of event, then time. So events of one millisecond came back in the
 alphabet's order: `custom` before `pointer_click`, and `camera_sample` before `session_start`. That explains
 the zero in the table above as well. `custom` comes before `session_end` in the alphabet, and that happens to
-be right. With 200 events of one type, the alphabet doesn't matter. In our test, those were stored in order,
-and lost it when the read sorted them by time. The answer can even change: with three batches, reading the
-same session twice in a row gave two different orders in 5 of 180 cases.
+be right.
+
+With 200 events of one type, the alphabet doesn't matter. In our test, those were stored in the right order,
+and only got mixed up when the read sorted them by time. The answer can even change: with three batches,
+reading the same session twice in a row gave two different orders in 5 of 180 cases.
 
 ## How we found it
 
@@ -106,10 +108,11 @@ next to it. We can still add this later.
 
 **Let the database number its rows.** For a new table in a single Postgres, that's the simplest way: with an
 identity column as a second sort key, the 200 rows above come back in order. (Only sort by it. Asking for
-"everything after number 500" can miss rows of a transaction that isn't finished yet.) But the tables of a
-running collector exist already, and can be huge. Adding such a column makes Postgres and SQL Server write
-every row again. ClickHouse has no identity column. It can generate ascending ids, and they kept the order in
-our test, but that would have been a second design next to the first.
+"everything after number 500" can miss rows of a transaction that isn't finished yet.)
+
+But the tables of a running collector exist already, and can be huge. Adding such a column makes Postgres and
+SQL Server write every row again. ClickHouse has no identity column. It can generate ascending ids, and they
+kept the order in our test, but we would have needed one design for ClickHouse and another for the other two.
 
 ## What we do now
 
