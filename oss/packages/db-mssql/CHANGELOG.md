@@ -1,5 +1,11 @@
 # @uptimizr/db-mssql
 
+## 2.4.1
+
+### Patch Changes
+
+- 0e1ed6a: Refresh dependencies.
+
 ## 2.4.0
 
 ### Minor Changes

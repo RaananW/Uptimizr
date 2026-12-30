@@ -1,5 +1,14 @@
 # @uptimizr/agent-eval
 
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [0e1ed6a]
+- Updated dependencies [0e1ed6a]
+  - @uptimizr/mcp@1.4.2
+  - @uptimizr/collector-server@2.7.3
+
 ## 0.0.9
 
 ### Patch Changes

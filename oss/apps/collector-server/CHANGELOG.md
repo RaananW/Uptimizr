@@ -1,5 +1,15 @@
 # @uptimizr/collector-server
 
+## 2.7.3
+
+### Patch Changes
+
+- 0e1ed6a: Require Fastify 5.12.10. Versions before 5.12.9 let a client exhaust the collector's memory with a request body sent in tiny pieces (GHSA-5jx6-q7gq-p2vm). New installs already got a fixed Fastify; existing ones get it with this update. Also refreshes the other dependencies.
+- Updated dependencies [0e1ed6a]
+  - @uptimizr/db-clickhouse@2.4.1
+  - @uptimizr/db-mssql@2.4.1
+  - @uptimizr/mcp@1.4.2
+
 ## 2.7.2
 
 ### Patch Changes

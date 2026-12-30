@@ -1,5 +1,11 @@
 # @uptimizr/mcp
 
+## 1.4.2
+
+### Patch Changes
+
+- 0e1ed6a: Refresh dependencies.
+
 ## 1.4.1
 
 ### Patch Changes
