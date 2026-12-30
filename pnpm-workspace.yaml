@@ -14,17 +14,6 @@ allowBuilds:
   esbuild: true
   sharp: true
 
-# Advisories `pnpm audit` skips. Only for an advisory with NO patched release, on a path
-# that cannot see untrusted input; never lower `--audit-level` instead. REVIEW at each
-# dependency refresh and delete the entry once a fix ships (`npm view <pkg> version`).
-#   - GHSA-vfj7-8cjw-p6xm (braces <=3.0.3, stack-exhaustion DoS on deeply nested
-#     patterns; first_patched_version: null as of 2026-10-14). Only path:
-#     @uptimizr/docs > starlight-llms-txt > micromatch > braces — a build-time step of
-#     the private docs site that expands our own config globs, never user input.
-auditConfig:
-  ignoreGhsas:
-    - GHSA-vfj7-8cjw-p6xm
-
 minimumReleaseAgeExclude:
   - "@babylonjs/core@9.13.0"
   - "@babylonjs/lite@1.2.0"
@@ -36,10 +25,13 @@ minimumReleaseAgeExclude:
 # esbuild, js-yaml, read-yaml-file — now resolves to a patched version upstream.
 #
 # Current entries:
-#   - css-select@6>domutils (GHSA-42h4-gpjh-8xhf, domutils <=4.0.2, excessive CPU use in
-#     removeSubsets(); patched in 4.1.0 only). Path: astro > svgo > css-select@6, a
-#     build-time step of the web and docs sites. css-select 6 asks for domutils 3, so this
-#     crosses a major: delete it once svgo moves to css-select 7, which asks for domutils 4.
+#   - svgo@4>css-what (GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff and GHSA-4x64-245j-54h4,
+#     css-what <8.1.0, stack overflow or CPU use on deeply nested selectors; patched in 8.1.0
+#     only) and svgo@4>css-select (css-select 6 asks for css-what 7; css-select 7 asks for
+#     css-what 8 and domutils 4, which also covers GHSA-42h4-gpjh-8xhf, domutils <=4.0.2).
+#     Path: astro > svgo, a build-time step of the web and docs sites. svgo 4.1.0 asks for
+#     css-what 7 and css-select 6, so both cross a major: delete them once svgo moves to
+#     css-select 7.
 #
 # When adding one: document the advisory (GHSA id) and the parent that pulls it in,
 # cap it to the current major so it cannot force an incompatible major later (the
@@ -50,4 +42,5 @@ minimumReleaseAgeExclude:
 #   2. Run `pnpm audit` (advisory cleared upstream?) and `pnpm -r build && pnpm test`.
 #   3. If audit stays clean and nothing breaks, delete the entry for good.
 overrides:
-  "css-select@6>domutils": "^4.1.0"
+  "svgo@4>css-select": "^7.0.0"
+  "svgo@4>css-what": "^8.1.0"

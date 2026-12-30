@@ -61,7 +61,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "playcanvas": "2.24.3",
+    "playcanvas": "2.25.0",
     "vitest": "^5.1.2"
   }
 }
