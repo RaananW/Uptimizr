@@ -11,6 +11,7 @@
  * database that it drops on teardown.
  */
 
+import { setTimeout } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AnyEvent, SceneProxy } from "@uptimizr/schema";
 import {
@@ -52,6 +53,22 @@ const PID = PARITY_PROJECT_ID;
 const OTHER_PID = "other-project";
 /** With milliseconds, which a wrong timestamp scale would lose. */
 const CAPTURED_AT = PARITY_T0 + 123;
+
+const T0 = PARITY_T0;
+
+function ev(type: string, ts: number, extra: Record<string, unknown> = {}): AnyEvent {
+  return {
+    type,
+    projectId: PID,
+    sessionId: "s1",
+    ts,
+    sdkVersion: "0.1.0",
+    ...extra,
+  } as AnyEvent;
+}
+
+const CAMERA = { position: [0, 0, 0], direction: [0, 0, 1] };
+const END = { durationMs: 1, reason: "manual" };
 
 const SCENE_PROXY: SceneProxy = {
   version: 1,
@@ -120,6 +137,45 @@ describe.skipIf(!available)("clickhouse store", () => {
       "subscription_events",
       "subscriptions",
     ]);
+  });
+
+  it("orders rows stored before event_order, and new ones after them (ADR 0065)", async () => {
+    const at = (type: string, ts: number, n: number, extra: Record<string, unknown> = {}) =>
+      ev(type, ts, { sceneId: `n${n}`, ...extra });
+    const custom = (n: number) => at("custom", T0, n, { name: "c" });
+    const old = [
+      [at("session_start", T0, 0), custom(1), at("camera_sample", T0, 2, CAMERA)],
+      [at("camera_sample", T0, 3, CAMERA), custom(4), at("session_end", T0, 5, END)],
+    ];
+    for (const batch of old) {
+      await insertEvents(ch, batch);
+      await setTimeout(5);
+    }
+    // What the previous version leaves behind.
+    await ch.command("ALTER TABLE events DROP COLUMN event_order");
+    await ch.command("ALTER TABLE node_samples DROP COLUMN event_order");
+    const { event_order: before } = (
+      await ch.query<{ event_order?: number }>("SELECT * FROM events LIMIT 1")
+    )[0]!;
+    expect(before).toBeUndefined();
+
+    await migrateClickhouse(ch, SETTINGS);
+    const read = async () =>
+      (await getSessionEvents(ch, PID, "s1")).map((e) => (e as { sceneId?: string }).sceneId);
+    const stored = await read();
+    // The ends of the session and the order of its batches are certain, the rest is not.
+    expect(stored[0]).toBe("n0");
+    expect([...stored.slice(1, 3)].sort()).toEqual(["n1", "n2"]);
+    expect([...stored.slice(3, 5)].sort()).toEqual(["n3", "n4"]);
+    expect(stored[5]).toBe("n5");
+    expect(await read()).toEqual(stored);
+
+    await insertEvents(ch, [custom(6), at("pointer_click", T0, 7, { screen: [0, 0] }), custom(8)]);
+    expect(await read()).toEqual([...stored, "n6", "n7", "n8"]);
+    expect(
+      (await ch.query<{ n: number }>("SELECT count(*) AS n FROM events WHERE event_order > 0"))[0]!
+        .n,
+    ).toBe(3);
   });
 
   it("issues and resolves API keys (hashed, never plaintext)", async () => {

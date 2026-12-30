@@ -11,13 +11,19 @@ export interface MssqlMigration {
    * missing, so that the build keeps no other table locked.
    */
   slowIndex?: string;
+  /**
+   * The column that `sql` adds to a table that collectors use all the time. It then runs in
+   * a transaction of its own, only if the column is missing, and gives the table free every
+   * few seconds while it waits for a long query on it.
+   */
+  newColumn?: { table: "events" | "node_samples"; column: string };
 }
 
 /** Options of {@link migrateMssql}. */
 export interface MigrateMssqlOptions {
   /**
    * Called with a line of text before and after each index build that can take long, and
-   * when another instance holds the migration lock.
+   * when another instance holds the migration lock or a table is in use.
    */
   onProgress?: (message: string) => void;
   /**
@@ -571,6 +577,25 @@ export const MSSQL_MIGRATIONS: ReadonlyArray<MssqlMigration> = [
         ON dbo.node_samples (project_id, session_id, ts);
     `,
   },
+  // Orders the events of a batch that share a `ts` (ADR 0065). NULL in rows stored before
+  // it. It has no default, because only the Enterprise editions add a column with one
+  // without writing to every row. A nullable one changes metadata only, on every edition.
+  {
+    id: "0025_events_event_order",
+    newColumn: { table: "events", column: "event_order" },
+    sql: /* sql */ `
+      IF COL_LENGTH(N'dbo.events', N'event_order') IS NULL
+        ALTER TABLE dbo.events ADD event_order bigint NULL;
+    `,
+  },
+  {
+    id: "0026_node_samples_event_order",
+    newColumn: { table: "node_samples", column: "event_order" },
+    sql: /* sql */ `
+      IF COL_LENGTH(N'dbo.node_samples', N'event_order') IS NULL
+        ALTER TABLE dbo.node_samples ADD event_order bigint NULL;
+    `,
+  },
 ];
 
 /** Take the application lock that serializes migrations. A negative result means it is taken. */
@@ -608,6 +633,59 @@ async function migrationTransaction(
   });
 }
 
+/** How long one attempt to add a column waits for the table, and the pause after it. */
+const COLUMN_LOCK_WAIT_MS = 2_000;
+const COLUMN_RETRY_PAUSE_MS = 3_000;
+
+/** Error number of a statement that waited longer than `LOCK_TIMEOUT`. */
+const LOCK_TIMEOUT_EXCEEDED = 1222;
+
+/**
+ * Add a column to a table that running collectors use. That takes a moment, but needs the
+ * table to itself, and every query that comes after a waiting `ALTER TABLE` waits behind it.
+ * So a long query would stop ingest. Each attempt therefore gives up after
+ * {@link COLUMN_LOCK_WAIT_MS} and lets the others through.
+ */
+async function addColumn(
+  client: MssqlClient,
+  { table, column }: NonNullable<MssqlMigration["newColumn"]>,
+  sql: string,
+  options: MigrateMssqlOptions,
+): Promise<void> {
+  const { onProgress, lockTimeoutMs = 120_000 } = options;
+  const wait = Math.min(COLUMN_LOCK_WAIT_MS, lockTimeoutMs);
+  // Time spent on another instance's migrations doesn't count.
+  let waited = 0;
+  for (let attempt = 1; ; attempt += 1) {
+    let started = Date.now();
+    try {
+      await migrationTransaction(client, { onProgress, lockTimeoutMs: wait }, async (tx) => {
+        started = Date.now();
+        const found = await tx.query(
+          "SELECT 1 AS found FROM sys.columns WHERE object_id = OBJECT_ID(@p1) AND name = @p2",
+          [`dbo.${table}`, column],
+        );
+        if (found.length === 0) await tx.command(sql);
+      });
+      return;
+    } catch (error) {
+      if ((error as { number?: number }).number !== LOCK_TIMEOUT_EXCEEDED) throw error;
+      waited += Date.now() - started + COLUMN_RETRY_PAUSE_MS;
+      if (waited >= lockTimeoutMs) {
+        throw new Error(
+          `Could not add the column ${column} to ${table}, because the table stayed in use. ` +
+            "Wait for long queries on it to end, then start again.",
+          { cause: error },
+        );
+      }
+      if (attempt === 1) {
+        onProgress?.(`Waiting for the table ${table}, which is in use, to add a column.`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, COLUMN_RETRY_PAUSE_MS));
+    }
+  }
+}
+
 /**
  * Apply all SQL Server migrations in order. Idempotent — safe to run on every
  * boot, concurrently from multiple instances (serialized behind an application
@@ -617,9 +695,9 @@ async function migrationTransaction(
  * boot when the login is allowed to, otherwise create it up front.
  *
  * The migrations share one transaction, except for the index builds marked
- * `slowIndex`. A lock is held until its transaction ends, so a long build in the
- * shared one would stop running collectors from looking up API keys. During a
- * build of its own, they only can't write to that index's table.
+ * `slowIndex` and the columns marked `newColumn`. A lock is held until its transaction
+ * ends, so a long build in the shared one would stop running collectors from looking up
+ * API keys. During a build of its own, they only can't write to that index's table.
  */
 export async function migrateMssql(
   client: MssqlClient,
@@ -628,11 +706,12 @@ export async function migrateMssql(
   const { onProgress } = options;
   await migrationTransaction(client, options, async (tx) => {
     for (const migration of MSSQL_MIGRATIONS) {
-      if (!migration.slowIndex) await tx.command(migration.sql);
+      if (!migration.slowIndex && !migration.newColumn) await tx.command(migration.sql);
     }
   });
 
-  for (const { slowIndex, sql } of MSSQL_MIGRATIONS) {
+  for (const { slowIndex, newColumn, sql } of MSSQL_MIGRATIONS) {
+    if (newColumn) await addColumn(client, newColumn, sql, options);
     if (!slowIndex) continue;
     let started: number | undefined;
     await migrationTransaction(client, options, async (tx) => {

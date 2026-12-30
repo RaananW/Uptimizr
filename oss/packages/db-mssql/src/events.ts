@@ -4,6 +4,8 @@ import {
   nodeSampleRowToEvent,
   rangeConditions,
   readSessionPages,
+  reserveEventOrder,
+  sentOrder,
   SESSION_PAGE_ROWS,
   toEventRow,
   toMssqlTimestamp,
@@ -21,7 +23,7 @@ export type { SessionMeta };
 
 /**
  * Column order of the wide `events` table as written by {@link insertEvents}
- * (must match migration `0001_events`; `inserted_at` is engine-defaulted).
+ * (migrations `0001_events` and `0025_events_event_order`; `inserted_at` is engine-defaulted).
  */
 const EVENT_COLUMNS = [
   "project_id",
@@ -63,7 +65,8 @@ const EVENT_COLUMNS = [
   "near",
   "name",
   "payload",
-] as const satisfies ReadonlyArray<keyof EventRow>;
+  "event_order",
+] as const satisfies ReadonlyArray<keyof EventRow | "event_order">;
 
 /** Column order of `node_samples` as written by {@link insertEvents}. */
 const NODE_SAMPLE_COLUMNS = [
@@ -78,7 +81,8 @@ const NODE_SAMPLE_COLUMNS = [
   "rotation",
   "scale",
   "child_path",
-] as const satisfies ReadonlyArray<keyof NodeSampleRow>;
+  "event_order",
+] as const satisfies ReadonlyArray<keyof NodeSampleRow | "event_order">;
 
 /**
  * TDS caps a statement at 2100 bound parameters (and a row constructor at
@@ -145,11 +149,13 @@ export async function insertEvents(
 
   const wideRows: Record<string, unknown>[] = [];
   const nodeRows: Record<string, unknown>[] = [];
+  let eventOrder = reserveEventOrder(events.length);
   for (const event of events) {
+    const event_order = eventOrder++;
     if (event.type === "node_transform") {
-      nodeRows.push(bindable({ ...toNodeSampleRow(event as NodeTransformEvent) }));
+      nodeRows.push(bindable({ ...toNodeSampleRow(event as NodeTransformEvent), event_order }));
     } else {
-      wideRows.push(bindable({ ...toEventRow(event) }));
+      wideRows.push(bindable({ ...toEventRow(event), event_order }));
     }
   }
 
@@ -221,7 +227,7 @@ function sessionPageSource(
       const rows = await client.query<{ payload: unknown }>(
         `SELECT payload FROM dbo.events
          WHERE project_id = @p1 AND session_id = @p2${inRange}
-         ORDER BY ts ASC`,
+         ORDER BY ${sentOrder(mssqlDialect, "mixed")}`,
         params,
       );
       const events: AnyEvent[] = [];
@@ -240,7 +246,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM dbo.node_samples
          WHERE project_id = @p1 AND session_id = @p2${inRange}
-         ORDER BY ts ASC`,
+         ORDER BY ${sentOrder(mssqlDialect, "single")}`,
         params,
       );
       return rows.map((row) =>

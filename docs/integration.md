@@ -2395,6 +2395,12 @@ has its own `format=json|ndjson`, and a stray `format=` on the other two is igno
 | `GET`  | `/api/v1/whoami`              | The calling key's identity — project, key id, capabilities, label and the rate-limit budget in force. See [API keys](#api-keys-capabilities-rate-limits-and-the-audit-log) above.               |
 | `GET`  | `/api/v1/audit`               | The project's agent-audit trail, newest first (`since` / `until` / `limit`). Needs the ordinary `query` capability. See [API keys](#api-keys-capabilities-rate-limits-and-the-audit-log) above. |
 
+The events route returns a session by `ts`, and events with the same `ts` in the order the client sent them,
+on every store (ADR 0065). `node_transform` samples come after all other events of their millisecond.
+Two batches that arrive at the same time, as can happen when a page closes, are ordered by their arrival.
+Events that an older version stored on Postgres, SQL Server or ClickHouse have a stable order, but not
+always the original one.
+
 The live routes are Server-Sent Events, so they authenticate with a short-lived `?token=`
 from `POST /api/v1/live/token` (`{ token, expiresAt }`) rather than a key in a header. A client that
 can send headers may use `Authorization: Bearer <token>` instead. A missing or expired

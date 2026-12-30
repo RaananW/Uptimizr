@@ -1,7 +1,7 @@
 ---
 title: Session replay for 3D scenes
 description: Replay a visitor's session inside your own 3D scene with @uptimizr/replay, using recorded camera, pointer and mesh events instead of video.
-lastUpdated: 2026-12-27
+lastUpdated: 2026-12-29
 ---
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
@@ -516,6 +516,10 @@ for await (const event of fetchSessionEventsStream({ endpoint, apiKey, sessionId
   // one validated event at a time, in server order
 }
 ```
+
+That is the order in which the visitor's page sent the events, also for those of the same millisecond, such
+as a click and the custom event it triggers. The [API reference](/docs/api/query/#replay-raw-events) lists
+the exceptions.
 
 ### Replaying scene actors
 

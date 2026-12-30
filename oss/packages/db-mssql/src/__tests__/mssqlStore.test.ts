@@ -12,6 +12,7 @@
  * Works in a throwaway database dropped on teardown.
  */
 
+import { setTimeout } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnyEvent, PanelSpecV1, SceneProxy } from "@uptimizr/schema";
 // The aggregation module specifically, not the package barrel: the barrel also
@@ -175,6 +176,17 @@ const SCENE_PROXY: SceneProxy = {
   sdkVersion: "0.1.0",
 };
 
+const CAMERA = { position: [0, 0, 0], direction: [0, 0, 1] };
+const END = { durationMs: 1, reason: "manual" };
+
+/** Store one event as the previous version does, which knows no `event_order`. */
+const storeAsBefore = (client: { query(sql: string, values: unknown[]): Promise<unknown> }) =>
+  client.query(
+    `INSERT INTO dbo.events (project_id, session_id, event_type, ts, payload)
+     VALUES (@p1, 's1', 'frame_perf', '2024-06-16T10:00:00', @p2)`,
+    [PID, JSON.stringify(ev("frame_perf", T0, { fps: 60 }))],
+  );
+
 describe.skipIf(!available)("mssql store", () => {
   let ms: MssqlClient;
   let duck: DuckdbClient;
@@ -223,6 +235,70 @@ describe.skipIf(!available)("mssql store", () => {
       "subscriptions",
     ]);
   });
+
+  it("orders rows stored before event_order, and new ones after them (ADR 0065)", async () => {
+    const at = (type: string, ts: number, n: number, extra: Record<string, unknown> = {}) =>
+      ev(type, ts, { sceneId: `n${n}`, ...extra });
+    const custom = (n: number) => at("custom", T0, n, { name: "c" });
+    const old = [
+      [at("session_start", T0, 0), custom(1), at("camera_sample", T0, 2, CAMERA)],
+      [at("camera_sample", T0, 3, CAMERA), custom(4), at("session_end", T0, 5, END)],
+    ];
+    for (const batch of old) {
+      await insertEvents(ms, batch);
+      await setTimeout(5);
+    }
+    // What the previous version leaves behind.
+    await ms.command("ALTER TABLE dbo.events DROP COLUMN event_order");
+    await ms.command("ALTER TABLE dbo.node_samples DROP COLUMN event_order");
+    const { event_order: before } = (
+      await ms.query<{ event_order?: number }>("SELECT TOP 1 * FROM dbo.events")
+    )[0]!;
+    expect(before).toBeUndefined();
+
+    await migrateMssql(ms);
+    const read = async () =>
+      (await getSessionEvents(ms, PID, "s1")).map((e) => (e as { sceneId?: string }).sceneId);
+    const stored = await read();
+    // The ends of the session and the order of its batches are certain, the rest is not.
+    expect(stored[0]).toBe("n0");
+    expect([...stored.slice(1, 3)].sort()).toEqual(["n1", "n2"]);
+    expect([...stored.slice(3, 5)].sort()).toEqual(["n3", "n4"]);
+    expect(stored[5]).toBe("n5");
+    expect(await read()).toEqual(stored);
+
+    await insertEvents(ms, [custom(6), at("pointer_click", T0, 7, { screen: [0, 0] }), custom(8)]);
+    expect(await read()).toEqual([...stored, "n6", "n7", "n8"]);
+    expect(
+      (
+        await ms.query<{ n: number }>("SELECT count(*) AS n FROM dbo.events WHERE event_order > 0")
+      )[0]!.n,
+    ).toBe(3);
+  });
+
+  it("lets a running collector store events while a new column waits for a table", async () => {
+    // As an upgraded collector finds it, with a long transaction on the table.
+    await ms.command("ALTER TABLE dbo.events DROP COLUMN event_order");
+    await ms.command("ALTER TABLE dbo.node_samples DROP COLUMN event_order");
+    const log: string[] = [];
+    let migrating: Promise<void> | undefined;
+    await ms.transaction(async (tx) => {
+      await storeAsBefore(tx);
+      migrating = migrateMssql(ms, { onProgress: (line) => void log.push(line) });
+      await vi.waitFor(() => expect(log).not.toEqual([]), { timeout: 5000 });
+      // At most one attempt at a time is in the way.
+      for (let i = 0; i < 3; i += 1) {
+        const started = Date.now();
+        await storeAsBefore(ms);
+        expect(Date.now() - started).toBeLessThan(3000);
+        await setTimeout(1000);
+      }
+    });
+    await migrating;
+    expect(log).toEqual([expect.stringContaining("Waiting for the table events")]);
+    await insertEvents(ms, [ev("frame_perf", T0, { fps: 61 })]);
+    expect(await getSessionEvents(ms, PID, "s1")).toHaveLength(5);
+  }, 30_000);
 
   it("issues and resolves API keys (hashed, never plaintext)", async () => {
     const project = await createProject(ms, "Demo");

@@ -370,6 +370,9 @@ proves the engines produce equal analytics:
   below and returns a list of differences (empty = parity).
 - `diffRowSchema(parityCase, spec, rows)` — compares the rows with the metric's registry `row`
   schema, on every engine.
+- `diffSessionOrder(store)` — checks that events with the same `ts` come back in the order they were
+  sent (ADR 0065), which the order-insensitive cases can't see. A query that returns rows of `events` in
+  `ts` order gets its `ORDER BY` from `sentOrder(dialect, …)`.
 
 OSS ships the **DuckDB-vs-golden** suite (`src/__tests__/duckdbParity.test.ts`, CI-runnable, no
 service). The optional store packages reuse the same exported `PARITY_CASES`/golden in their own

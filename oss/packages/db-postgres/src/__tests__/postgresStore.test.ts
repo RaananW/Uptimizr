@@ -12,6 +12,7 @@
  * throwaway schema dropped on teardown.
  */
 
+import { setTimeout } from "node:timers/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnyEvent, PanelSpecV1, SceneProxy } from "@uptimizr/schema";
 // The aggregation module specifically, not the package barrel: the barrel also
@@ -172,6 +173,17 @@ const SCENE_PROXY: SceneProxy = {
   sdkVersion: "0.1.0",
 };
 
+const CAMERA = { position: [0, 0, 0], direction: [0, 0, 1] };
+const END = { durationMs: 1, reason: "manual" };
+
+/** Store one event as the previous version does, which knows no `event_order`. */
+const storeAsBefore = (client: { query(sql: string, values: unknown[]): Promise<unknown> }) =>
+  client.query(
+    `INSERT INTO events (project_id, session_id, event_type, ts, payload)
+     VALUES ($1, 's1', 'frame_perf', '2024-06-16T10:00:00', $2)`,
+    [PID, JSON.stringify(ev("frame_perf", T0, { fps: 60 }))],
+  );
+
 describe.skipIf(!available)("postgres store", () => {
   let pg: PostgresClient;
   let duck: DuckdbClient;
@@ -278,6 +290,178 @@ describe.skipIf(!available)("postgres store", () => {
     };
     await migratePostgres(migrating, SETTINGS);
     expect(checked).toBe(true);
+  });
+
+  it("orders rows stored before event_order, and new ones after them (ADR 0065)", async () => {
+    const at = (type: string, ts: number, n: number, extra: Record<string, unknown> = {}) =>
+      ev(type, ts, { sceneId: `n${n}`, ...extra });
+    const custom = (n: number) => at("custom", T0, n, { name: "c" });
+    const old = [
+      [at("session_start", T0, 0), custom(1), at("camera_sample", T0, 2, CAMERA)],
+      [at("camera_sample", T0, 3, CAMERA), custom(4), at("session_end", T0, 5, END)],
+    ];
+    for (const batch of old) {
+      await insertEvents(pg, batch);
+      await setTimeout(5);
+    }
+    // What the previous version leaves behind.
+    await pg.command("ALTER TABLE events DROP COLUMN event_order");
+    await pg.command("ALTER TABLE node_samples DROP COLUMN event_order");
+    const { event_order: before } = (
+      await pg.query<{ event_order?: number }>("SELECT * FROM events LIMIT 1")
+    )[0]!;
+    expect(before).toBeUndefined();
+
+    await migratePostgres(pg, SETTINGS);
+    const read = async () =>
+      (await getSessionEvents(pg, PID, "s1")).map((e) => (e as { sceneId?: string }).sceneId);
+    const stored = await read();
+    // The ends of the session and the order of its batches are certain, the rest is not.
+    expect(stored[0]).toBe("n0");
+    expect([...stored.slice(1, 3)].sort()).toEqual(["n1", "n2"]);
+    expect([...stored.slice(3, 5)].sort()).toEqual(["n3", "n4"]);
+    expect(stored[5]).toBe("n5");
+    expect(await read()).toEqual(stored);
+
+    await insertEvents(pg, [custom(6), at("pointer_click", T0, 7, { screen: [0, 0] }), custom(8)]);
+    expect(await read()).toEqual([...stored, "n6", "n7", "n8"]);
+    expect(
+      (await pg.query<{ n: number }>("SELECT count(*) AS n FROM events WHERE event_order > 0"))[0]!
+        .n,
+    ).toBe(3);
+  });
+
+  it("lets a running collector store events while a new column waits for a table", async () => {
+    // As an upgraded collector finds it, with a long transaction on the table.
+    await pg.command("ALTER TABLE events DROP COLUMN event_order");
+    await pg.command("ALTER TABLE node_samples DROP COLUMN event_order");
+    const log: string[] = [];
+    let migrating: Promise<void> | undefined;
+    await pg.transaction(async (tx) => {
+      await tx.query("SELECT count(*) AS n FROM events");
+      migrating = migratePostgres(pg, SETTINGS, { onProgress: (line) => void log.push(line) });
+      await vi.waitFor(() => expect(log).not.toEqual([]), { timeout: 5000 });
+      // At most one attempt at a time is in the way.
+      for (let i = 0; i < 3; i += 1) {
+        const started = Date.now();
+        await storeAsBefore(pg);
+        expect(Date.now() - started).toBeLessThan(3000);
+        await setTimeout(1000);
+      }
+    });
+    await migrating;
+    expect(log).toEqual([expect.stringContaining("Waiting for the table events")]);
+    await insertEvents(pg, [ev("frame_perf", T0, { fps: 61 })]);
+    expect(await getSessionEvents(pg, PID, "s1")).toHaveLength(4);
+  }, 30_000);
+
+  const indexes = async () =>
+    (
+      await pg.query<{ name: string }>(
+        "SELECT indexname AS name FROM pg_indexes WHERE schemaname = $1",
+        [SETTINGS.schema],
+      )
+    ).map((row) => row.name);
+
+  // Postgres stores the name of the schema in lower case, whatever the setting says.
+  it.each(["lower-case", "mixed-case"])(
+    "starts while everything is being read, when the schema is up to date (%s name)",
+    async (name) => {
+      const mixed = name === "mixed-case";
+      const settings = mixed
+        ? { ...SETTINGS, schema: testSchemaName("caps").replace("caps", "Caps") }
+        : SETTINGS;
+      const client = mixed ? createPostgresClient(settings) : pg;
+      try {
+        await migratePostgres(client, settings);
+        await client.transaction(async (tx) => {
+          // What `pg_dump` holds until it is done, and what a slow dashboard query does.
+          const relations = await tx.query<{ name: string }>(
+            `SELECT relname AS name FROM pg_class
+             WHERE relnamespace = to_regnamespace($1) AND relkind IN ('r', 'v')`,
+            [settings.schema],
+          );
+          const names = relations.map((r) => r.name);
+          expect(names).toEqual(
+            expect.arrayContaining(["events", "node_samples", "events_daily", "perf_daily"]),
+          );
+          for (const relation of names) await tx.query(`SELECT * FROM ${relation} LIMIT 1`);
+          const log: string[] = [];
+          const started = Date.now();
+          await Promise.all([
+            migratePostgres(client, settings, {
+              lockTimeoutMs: 5000,
+              onProgress: (line) => void log.push(line),
+            }),
+            storeAsBefore(client),
+          ]);
+          expect(Date.now() - started).toBeLessThan(2000);
+          expect(log).toEqual([]);
+        });
+      } finally {
+        if (mixed) {
+          await dropTestSchema(client, settings.schema);
+          await client.close();
+        }
+      }
+    },
+  );
+
+  it("lets collectors store events while two starts wait for a table", async () => {
+    // The missing index locks `events` before the transaction gets to `api_keys`.
+    await pg.command("DROP INDEX events_project_session_ts_idx");
+    await pg.command("ALTER TABLE api_keys DROP COLUMN label");
+    const other = createPostgresClient(SETTINGS);
+    const logs: string[][] = [[], []];
+    let starting: Promise<unknown> | undefined;
+    try {
+      await pg.transaction(async (tx) => {
+        await tx.query("SELECT * FROM api_keys");
+        starting = Promise.all(
+          [pg, other].map((client, i) =>
+            migratePostgres(client, SETTINGS, { onProgress: (line) => void logs[i]!.push(line) }),
+          ),
+        );
+        await vi.waitFor(
+          () => expect(logs.flat().join()).toContain("Waiting for a table that is in use"),
+          { timeout: 5000 },
+        );
+        for (let i = 0; i < 4; i += 1) {
+          const started = Date.now();
+          await storeAsBefore(pg);
+          expect(Date.now() - started).toBeLessThan(3000);
+          await setTimeout(700);
+        }
+        // Nothing of an attempt that was given up is left behind.
+        expect(await indexes()).not.toContain("events_project_session_ts_idx");
+      });
+      await starting;
+    } finally {
+      await other.close();
+    }
+    expect(await indexes()).toContain("events_project_session_ts_idx");
+  }, 40_000);
+
+  it("stops with a clear error when the table of another migration stays in use", async () => {
+    await pg.command("ALTER TABLE api_keys DROP COLUMN label");
+    await pg.transaction(async (tx) => {
+      await tx.query("SELECT * FROM api_keys");
+      await expect(migratePostgres(pg, SETTINGS, { lockTimeoutMs: 300 })).rejects.toThrow(
+        /Could not migrate the database, because a table stayed in use/,
+      );
+    });
+    await migratePostgres(pg, SETTINGS);
+  });
+
+  it("stops with a clear error when a table stays in use", async () => {
+    await pg.command("ALTER TABLE events DROP COLUMN event_order");
+    await pg.transaction(async (tx) => {
+      await tx.query("SELECT count(*) AS n FROM events");
+      await expect(migratePostgres(pg, SETTINGS, { lockTimeoutMs: 300 })).rejects.toThrow(
+        /Could not add the column event_order to events/,
+      );
+    });
+    await migratePostgres(pg, SETTINGS);
   });
 
   it("issues and resolves API keys (hashed, never plaintext)", async () => {

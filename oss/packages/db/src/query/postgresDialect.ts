@@ -35,7 +35,11 @@
  */
 
 import type { Dialect, ParamType } from "./dialect.js";
-import { renderNearestRowJoin, type NearestRowJoinTokens } from "./relational.js";
+import {
+  renderNearestRowJoin,
+  renderStoredOrder,
+  type NearestRowJoinTokens,
+} from "./relational.js";
 
 /** Map a logical {@link ParamType} to the explicit Postgres cast it is bound with. */
 function pgCast(type: ParamType): string {
@@ -162,6 +166,9 @@ export const postgresDialect: Dialect = {
       "^-?[0-9]+(\\.[0-9]+)?([eE][-+]?[0-9]+)?$",
       "double precision",
     );
+  },
+  storedOrder(eventTypes) {
+    return renderStoredOrder(eventTypes, "ctid");
   },
   // The daily rollups are query-time views (pre-grouped by day), so each read
   // GROUP BY sees exactly one source row per group and the "merge" of a single

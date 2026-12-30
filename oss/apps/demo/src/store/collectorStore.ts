@@ -882,7 +882,7 @@ async function handleCollect(db: WasmDb, rawBody: string | undefined): Promise<D
 async function handleSessionEvents(db: WasmDb, sessionId: string): Promise<DemoResponse> {
   const payloadRows = await db.all<{ payload: string; ts_ms: number }>({
     query: `SELECT payload, epoch_ms(ts) AS ts_ms FROM events
-            WHERE project_id = $projectId AND session_id = $sessionId ORDER BY ts ASC`,
+            WHERE project_id = $projectId AND session_id = $sessionId ORDER BY ts ASC, rowid`,
     query_params: { projectId: DEMO_PROJECT_ID, sessionId },
   });
   const nodeRows = await db.all<{
@@ -899,7 +899,7 @@ async function handleSessionEvents(db: WasmDb, sessionId: string): Promise<DemoR
     query: `SELECT epoch_ms(ts) AS ts_ms, sdk_version, scene_id, node_id, bone_id, child_path,
                    position, rotation, scale
             FROM node_samples
-            WHERE project_id = $projectId AND session_id = $sessionId ORDER BY ts ASC`,
+            WHERE project_id = $projectId AND session_id = $sessionId ORDER BY ts ASC, rowid`,
     query_params: { projectId: DEMO_PROJECT_ID, sessionId },
   });
 

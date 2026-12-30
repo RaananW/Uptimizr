@@ -84,4 +84,11 @@ describe("CLICKHOUSE_MIGRATIONS", () => {
     expect(audit?.sql).toContain("CREATE TABLE IF NOT EXISTS agent_audit");
     expect(audit?.sql).toContain("ORDER BY (project_id, at)");
   });
+
+  it("adds the column that orders events of one millisecond, without a mutation (ADR 0065)", () => {
+    for (const id of ["0018_events_event_order", "0019_node_samples_event_order"]) {
+      const { sql } = CLICKHOUSE_MIGRATIONS.find((m) => m.id === id)!;
+      expect(sql, id).toContain("ADD COLUMN IF NOT EXISTS event_order UInt64 DEFAULT 0");
+    }
+  });
 });

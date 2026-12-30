@@ -90,6 +90,26 @@ export function renderNearestRowJoin(spec: AsofJoinSpec, t: NearestRowJoinTokens
         ) AS ${a}${onTrue}`;
 }
 
+/**
+ * `ORDER BY` terms after `ts` for the stores with an `event_order` column (ADR 0065):
+ *
+ * 1. `inserted_at` orders the batches. The database sets it, so it also holds when the
+ *    batches of a session went through different collectors.
+ * 2. `event_order` orders the events of a batch, and batches of the same `inserted_at`.
+ * 3. The rest is for rows stored before the column existed. A session starts with
+ *    `session_start` and ends with `session_end`; anything else keeps the order of
+ *    `rowLocation`, the place of the row in the table, on a store that has one. It is
+ *    close to the order the events were sent in, and the same for every read.
+ */
+export function renderStoredOrder(eventTypes: "mixed" | "single", rowLocation?: string): string {
+  const terms = ["inserted_at", "event_order"];
+  if (eventTypes === "mixed") {
+    terms.push("CASE event_type WHEN 'session_start' THEN 0 WHEN 'session_end' THEN 2 ELSE 1 END");
+  }
+  if (rowLocation) terms.push(rowLocation);
+  return terms.join(", ");
+}
+
 /** Result of {@link toPositionalParams}: the rewritten SQL and ordered values. */
 export interface PositionalQuery {
   readonly sql: string;

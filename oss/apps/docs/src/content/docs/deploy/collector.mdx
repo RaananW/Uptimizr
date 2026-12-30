@@ -1,7 +1,7 @@
 ---
 title: Run the collector
 description: Self-host the Uptimizr collector from npm — the OSS default needs no Docker, just a single DuckDB file.
-lastUpdated: 2026-12-28
+lastUpdated: 2026-12-30
 ---
 
 import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -174,7 +174,8 @@ representations) live in one database. The database itself must exist (your prov
 first boot, and several instances may boot concurrently (migrations are serialized behind an
 advisory lock). `DATABASE_URL` is accepted as a fallback for `POSTGRES_URL`, so platform-injected
 connection strings work as-is; `?sslmode=require` and the other libpq URI options apply.
-Before you upgrade a large database, read [Upgrades that build an index](#upgrades-that-build-an-index).
+Before you upgrade a large database, read [Upgrades that build an index](#upgrades-that-build-an-index)
+and [Upgrades that add a column](#upgrades-that-add-a-column).
 
 The full analytics surface returns **identical results** to DuckDB and ClickHouse (verified by the
 cross-engine parity suite against a live Postgres). Two row-store trade-offs are worth knowing:
@@ -218,7 +219,8 @@ database. The collector creates the database on first boot when the login may (`
 DATABASE`; otherwise create it up front), then creates the tables, indexes, views and one helper
 function; several instances may boot concurrently (migrations are serialized behind an application
 lock). SQL Server 2022 (16.x) or Azure SQL is required.
-Before you upgrade a large database, read [Upgrades that build an index](#upgrades-that-build-an-index).
+Before you upgrade a large database, read [Upgrades that build an index](#upgrades-that-build-an-index)
+and [Upgrades that add a column](#upgrades-that-add-a-column).
 
 The full analytics surface returns **identical results** to DuckDB (verified by the cross-engine
 parity suite against a live SQL Server). It is the heaviest relational port, and three T-SQL
@@ -233,6 +235,9 @@ trade-offs are worth knowing:
 - **Percentiles are computed by a helper function.** T-SQL has no aggregate `PERCENTILE_CONT`,
   so `p50`/`p95` reads pack each group's values and interpolate them in `dbo.uptimizr_quantile`
   (exact, but O(n log n) per group). Daily rollups are recomputed at query time.
+
+Replays take longer to read than on Postgres: 20,000 events took 0.28 seconds in our test, and 0.08 on
+Postgres, because SQL Server sorts them on every read.
 
 Choose SQL Server when it is the database your team already operates (on-premises SQL Server,
 Azure SQL Database / Managed Instance) and you want multiple collector instances behind a load
@@ -265,6 +270,27 @@ error instead of hanging.
 
 To choose the moment yourself, run `uptimizr migrate` with the new version before you restart the
 collectors.
+
+## Upgrades that add a column
+
+The upgrade that keeps events of the same millisecond in order adds a column to `events` and
+`node_samples`, on Postgres, SQL Server and ClickHouse. DuckDB needs none.
+
+- **It takes a moment, whatever the size of the table.** No stored row is rewritten.
+- **On Postgres and SQL Server, it needs each table to itself for that moment.** While a long query reads
+  the table, or a `pg_dump` on Postgres, the starting collector prints that it is waiting. It tries for two
+  seconds at a time, so running collectors wait for a few seconds at most to store events. After two
+  minutes it stops with an error. Start it again when the query or dump has ended. A native SQL Server
+  backup is not in the way.
+- **On Postgres, versions before this upgrade stop the others when they start during a `pg_dump`:** until the
+  dump is done, no collector can store events. From this upgrade on, an up-to-date collector starts
+  at once, also during a dump or a long query.
+- **You can upgrade several collectors one by one.** The previous version works on the upgraded database.
+  The events it stores count as old ones, see the next point.
+- **The order of old events can't be fully restored**, because it was never recorded. Within a millisecond,
+  a session now starts with `session_start`, ends with `session_end`, and has its batches in the order they
+  arrived. Every read returns the same order. Inside a batch, that order is close to the original on Postgres
+  and SQL Server. On ClickHouse it isn't.
 
 ## Scale path: ClickHouse
 

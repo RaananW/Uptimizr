@@ -16,12 +16,13 @@ import {
   PARITY_EVENTS,
   diffParity,
   diffRowSchema,
+  diffSessionOrder,
   duckdbDialect,
   numericColumnsForSpec,
 } from "../index.js";
 import { createDuckdbClient, type DuckdbClient } from "../duckdb/client.js";
 import { migrateDuckdb } from "../duckdb/migrations.js";
-import { getSessionEvents, insertEvents } from "../duckdb/events.js";
+import { getSessionEvents, insertEvents, streamSessionEvents } from "../duckdb/events.js";
 import { runDuckdbQuery } from "../duckdb/queries.js";
 
 describe("duckdb parity (vs golden)", () => {
@@ -180,6 +181,16 @@ describe("duckdb parity (vs golden)", () => {
       );
     }
   });
+
+  it("reads events of the same millisecond in the order they were sent", async () => {
+    const errors = await diffSessionOrder({
+      dialect: duckdbDialect,
+      insert: (events) => insertEvents(db, events),
+      stream: (...args) => streamSessionEvents(db, ...args),
+      query: (spec) => runDuckdbQuery(db, spec),
+    });
+    expect(errors, errors.join("\n")).toEqual([]);
+  }, 60_000);
 
   for (const parityCase of PARITY_CASES) {
     it(`matches golden: ${parityCase.name}`, async () => {

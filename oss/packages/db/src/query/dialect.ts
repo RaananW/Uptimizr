@@ -133,6 +133,16 @@ export interface Dialect {
    * Path components are trusted compile-time constants, never user input.
    */
   jsonFloat(column: string, ...path: string[]): string;
+  /**
+   * `ORDER BY` terms that go after `ts`, so that rows of one millisecond come back in the
+   * order they were sent (ADR 0065). Only for a query that reads `events` or
+   * `node_samples` directly. `"mixed"` is for rows of `events` with different types; it
+   * costs more to sort by, so rows of one type, and node samples, use `"single"`.
+   *
+   * Optional: without it, the order of those rows is up to the engine. Queries use it through
+   * {@link sentOrder}.
+   */
+  storedOrder?(eventTypes: "mixed" | "single"): string;
   // --- rollup merge combinators (AggregatingMergeTree on ClickHouse) ---
   countMerge(stateExpr: string): string;
   avgMerge(stateExpr: string): string;
@@ -255,4 +265,13 @@ export function cameraModeClause(
         SELECT session_id FROM events
         WHERE project_id = ${pid} AND event_type = 'session_start' AND ${extract} = ${ct}
       )`;
+}
+
+/**
+ * `ORDER BY` terms for rows of `events` or `node_samples` in the order they were sent: by `ts`,
+ * then by {@link Dialect.storedOrder} if the dialect has it.
+ */
+export function sentOrder(d: Dialect, eventTypes: "mixed" | "single"): string {
+  const ties = d.storedOrder?.(eventTypes);
+  return ties ? `ts ASC, ${ties}` : "ts ASC";
 }

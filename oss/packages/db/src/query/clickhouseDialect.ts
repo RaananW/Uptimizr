@@ -26,7 +26,7 @@
  */
 
 import type { Dialect, ParamType } from "./dialect.js";
-import { renderNativeAsofJoin } from "./relational.js";
+import { renderNativeAsofJoin, renderStoredOrder } from "./relational.js";
 
 /** Map a logical {@link ParamType} to its ClickHouse parameter type name. */
 function chParamType(type: ParamType): string {
@@ -125,6 +125,12 @@ export const clickhouseDialect: Dialect = {
     // miss (parity with DuckDB's TRY_CAST).
     const keys = path.map((p) => (/^\d+$/.test(p) ? String(Number(p) + 1) : `'${p}'`)).join(", ");
     return `JSONExtract(${column}, ${keys}, 'Nullable(Float64)')`;
+  },
+  storedOrder(eventTypes) {
+    // No row location: ClickHouse sorts a batch by `event_type` when it writes it, so the
+    // order it was sent in is gone, and `_part_offset` can't be read from a part that
+    // lost rows to a `DELETE` (as `EVENT_RETENTION_DAYS` does) on every version.
+    return renderStoredOrder(eventTypes);
   },
   // Single-tenant rollups are plain views (pre-grouped by day), so each group has
   // exactly one source row and the "merge" of a single precomputed value is a

@@ -27,6 +27,7 @@ import {
   rangeClause,
   regionClause,
   sceneClause,
+  sentOrder,
   sessionClause,
   sourceClause,
   type Dialect,
@@ -536,7 +537,7 @@ export function buildSessionTrajectory(
         AND session_id = ${session}
         AND event_type = 'camera_sample'
         AND ${d.arrayLength("position")} = 3${range}${scene}
-      ORDER BY ts ASC
+      ORDER BY ${sentOrder(d, "single")}
       LIMIT ${limit}
     `,
     metric: "session_trajectory",
@@ -590,7 +591,7 @@ export function buildAggregateTrajectories(
       WHERE project_id = ${pid}
         AND event_type = 'camera_sample'
         AND ${d.arrayLength("position")} = 3${range}${scene}${cameraMode}${region}
-      ORDER BY session_id ASC, ts ASC
+      ORDER BY session_id ASC, ${sentOrder(d, "single")}
       LIMIT ${limit}
     `,
     metric: "aggregate_paths",

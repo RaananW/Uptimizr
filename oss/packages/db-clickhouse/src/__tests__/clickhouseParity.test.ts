@@ -22,10 +22,11 @@ import {
   clickhouseDialect,
   diffParity,
   diffRowSchema,
+  diffSessionOrder,
   numericColumnsForSpec,
 } from "@uptimizr/db";
 import type { ClickhouseClient } from "../client.js";
-import { getSessionEvents, insertEvents } from "../events.js";
+import { getSessionEvents, insertEvents, streamSessionEvents } from "../events.js";
 import { runClickhouseQuery } from "../queries.js";
 import {
   clickhouseReachable,
@@ -194,6 +195,16 @@ describe.skipIf(!available)("clickhouse parity (vs golden)", () => {
       );
     }
   });
+
+  it("reads events of the same millisecond in the order they were sent", async () => {
+    const errors = await diffSessionOrder({
+      dialect: clickhouseDialect,
+      insert: (events) => insertEvents(ch, events),
+      stream: (...args) => streamSessionEvents(ch, ...args),
+      query: (spec) => runClickhouseQuery(ch, spec),
+    });
+    expect(errors, errors.join("\n")).toEqual([]);
+  }, 60_000);
 
   for (const parityCase of PARITY_CASES) {
     it(`matches golden: ${parityCase.name}`, async () => {

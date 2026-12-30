@@ -1,8 +1,11 @@
 import {
+  clickhouseDialect,
   collectEvents,
   nodeSampleRowToEvent,
   rangeConditions,
   readSessionPages,
+  reserveEventOrder,
+  sentOrder,
   SESSION_PAGE_ROWS,
   toEventRow,
   toNodeSampleRow,
@@ -32,7 +35,9 @@ export async function insertEvents(
 
   const wideRows: Record<string, unknown>[] = [];
   const nodeRows: Record<string, unknown>[] = [];
+  let eventOrder = reserveEventOrder(events.length);
   for (const event of events) {
+    const event_order = eventOrder++;
     if (event.type === "node_transform") {
       const row = toNodeSampleRow(event as NodeTransformEvent);
       nodeRows.push({
@@ -47,6 +52,7 @@ export async function insertEvents(
         rotation: row.rotation,
         scale: row.scale,
         child_path: row.child_path,
+        event_order,
       });
     } else {
       const row = toEventRow(event);
@@ -92,6 +98,7 @@ export async function insertEvents(
         near: row.near,
         name: row.name,
         payload: row.payload,
+        event_order,
       });
     }
   }
@@ -144,7 +151,7 @@ function sessionPageSource(
       const rows = await client.query<{ payload: string }>(
         `SELECT payload FROM events
          WHERE project_id = {projectId:String} AND session_id = {sessionId:String}${rangeConditions(range, timestampAt)}
-         ORDER BY ts ASC`,
+         ORDER BY ${sentOrder(clickhouseDialect, "mixed")}, payload`,
         { projectId, sessionId },
       );
       const events: AnyEvent[] = [];
@@ -161,7 +168,7 @@ function sessionPageSource(
                 child_path, position, rotation, scale
          FROM node_samples
          WHERE project_id = {projectId:String} AND session_id = {sessionId:String}${rangeConditions(range, timestampAt)}
-         ORDER BY ts ASC`,
+         ORDER BY ${sentOrder(clickhouseDialect, "single")}, node_id, bone_id, child_path`,
         { projectId, sessionId },
       );
       return rows.map((row) =>
