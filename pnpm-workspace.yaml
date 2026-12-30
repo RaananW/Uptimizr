@@ -25,13 +25,13 @@ minimumReleaseAgeExclude:
 # esbuild, js-yaml, read-yaml-file — now resolves to a patched version upstream.
 #
 # Current entries:
-#   - svgo@4>css-what (GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff and GHSA-4x64-245j-54h4,
-#     css-what <8.1.0, stack overflow or CPU use on deeply nested selectors; patched in 8.1.0
-#     only) and svgo@4>css-select (css-select 6 asks for css-what 7; css-select 7 asks for
-#     css-what 8 and domutils 4, which also covers GHSA-42h4-gpjh-8xhf, domutils <=4.0.2).
-#     Path: astro > svgo, a build-time step of the web and docs sites. svgo 4.1.0 asks for
-#     css-what 7 and css-select 6, so both cross a major: delete them once svgo moves to
-#     css-select 7.
+#   - svgo@4>css-what (GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff: stack overflow on deeply
+#     nested selectors; GHSA-4x64-245j-54h4: CSS injection; css-what <8.1.0, patched in 8.1.0
+#     only) and svgo@4>css-select (css-select 6 asks for css-what 7 and domutils 3; css-select 7
+#     asks for css-what 8 and domutils ^4.0.2, which the lockfile resolves above 4.0.2, the last
+#     version affected by GHSA-42h4-gpjh-8xhf). Path: astro > svgo, installed with the web and
+#     docs sites, which don't turn on Astro's SVG optimizer. svgo 4.1.0 asks for css-what 7 and
+#     css-select 6, so both cross a major: delete them once svgo moves to css-select 7.
 #
 # When adding one: document the advisory (GHSA id) and the parent that pulls it in,
 # cap it to the current major so it cannot force an incompatible major later (the
