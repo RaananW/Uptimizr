@@ -88,13 +88,13 @@
     }
   },
   "devDependencies": {
-    "@babylonjs/core": "^9.38.1",
-    "@babylonjs/lite": "^1.44.0",
-    "@types/three": "^0.187.0",
+    "@babylonjs/core": "^9.40.0",
+    "@babylonjs/lite": "^1.48.0",
+    "@types/three": "^0.188.0",
     "@uptimizr/sdk-core": "workspace:*",
-    "jsdom": "^31.0.1",
-    "playcanvas": "2.24.3",
-    "three": "^0.187.0",
+    "jsdom": "^31.3.0",
+    "playcanvas": "2.25.0",
+    "three": "^0.188.0",
     "vitest": "^5.1.2"
   }
 }
