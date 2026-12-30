@@ -44,7 +44,7 @@ twice.
 
 We read a session with `ORDER BY ts`, where `ts` is the time of the event. That tells the database to sort by
 time. It says nothing about two rows with the _same_ time, so the database may return those in any order it
-likes. That's not a bug in the database. What you get is a side effect of how it stores rows.
+likes. That's not a bug in the database. What you get is a side effect of how it stores and reads rows.
 
 You can see it on an empty Postgres, without Uptimizr. This stores 200 rows with one and the same time,
 numbered from 1 to 200, with texts of different lengths:
