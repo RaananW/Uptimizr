@@ -3,7 +3,7 @@
  *
  * A metric's own endpoint serialises through the registry `row`, which leaves out every other
  * column. The query endpoint serves any metric, so its response schema can't name the columns.
- * It uses this instead, and doesn't have to trust the store.
+ * It uses this instead. Only the names of columns are checked, not the values inside them.
  */
 
 import { genericResultColumns } from "@uptimizr/db";
@@ -11,16 +11,15 @@ import type { DimensionId, MetricDefinition, QueryTier } from "@uptimizr/metrics
 
 type Row = Record<string, unknown>;
 
-/** The metric's own columns. A regrouped query adds its dimensions and measures. */
+/** The metric's own columns or, for a regrouped query, its dimensions and measures instead. */
 export function declaredColumns(
   metric: MetricDefinition,
   tier: QueryTier,
   dimensions: readonly DimensionId[],
 ): ReadonlySet<string> {
-  return new Set([
-    ...Object.keys(metric.row.shape),
-    ...(tier === "generic" ? genericResultColumns(metric, dimensions) : []),
-  ]);
+  return new Set(
+    tier === "generic" ? genericResultColumns(metric, dimensions) : Object.keys(metric.row.shape),
+  );
 }
 
 /**

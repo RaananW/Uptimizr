@@ -50,35 +50,65 @@ const REGROUPED = AGGREGATIONS.flatMap((metric) =>
 /** Every column a dimension can be called, so the digests have something to pick up. */
 const DIMENSION_COLUMNS = Object.values(DIMENSION_ROW_COLUMNS).flat();
 
-/** The columns an answer may have: the metric's own, and those the query groups by. */
-function declaredFor(metric: MetricDefinition, dimensions: unknown): Set<string> {
+type Options = Parameters<CollectorStore["runMetric"]>[2];
+
+/** The columns an answer has: the metric's own, or the groups and measures of a regrouped query. */
+function declaredFor(metric: MetricDefinition, options: Options): Set<string> {
+  if (options.tier !== "generic") return new Set(Object.keys(metric.row.shape));
+  const dimensions = (options.dimensions as DimensionId[] | undefined) ?? metric.grainDimensions;
   return new Set([
-    ...Object.keys(metric.row.shape),
-    ...((dimensions ?? []) as DimensionId[]).map((dimension) => dimensionColumn(metric, dimension)),
+    ...dimensions.map((dimension) => dimensionColumn(metric, dimension)),
+    ...metric.genericGroupBy!.measures.map((measure) => measure.column),
   ]);
 }
 
 /** The rows with undeclared columns. Values differ per row, so they can also change an order. */
-function widen(metric: MetricDefinition, dimensions: unknown, rows: readonly Row[]): Row[] {
-  const declared = declaredFor(metric, dimensions);
-  const columns = [EXTRA, ...DIMENSION_COLUMNS].filter((column) => !declared.has(column));
+function widen(metric: MetricDefinition, options: Options, rows: readonly Row[]): Row[] {
+  const declared = declaredFor(metric, options);
+  const columns = [EXTRA, ...DIMENSION_COLUMNS, ...Object.keys(metric.row.shape)].filter(
+    (column) => !declared.has(column),
+  );
   return rows.map((row, index) => ({
     ...Object.fromEntries(columns.map((column) => [column, `${MARK} ${rows.length - index}`])),
     ...row,
-    [`${EXTRA}_nested`]: { payload: [MARK] },
+    [`${EXTRA}_nested`]: { inner: [MARK] },
   }));
+}
+
+const config = { ...TEST_CONFIG, rateLimitMax: 1_000_000 };
+let store: CollectorStore;
+
+/** A collector whose store changes the rows, and the lines it logs. */
+async function collector(
+  change: (metric: MetricDefinition, options: Options, rows: Row[]) => Row[],
+): Promise<{ app: FastifyInstance; logged: string[] }> {
+  const logged: string[] = [];
+  const app = await buildApp({
+    config,
+    store: {
+      ...store,
+      runMetric: async (projectId, metric, options) =>
+        change(getMetric(metric)!, options, await store.runMetric(projectId, metric, options)),
+    },
+    // Logger options pass through `buildApp` untouched.
+    logger: {
+      level: "warn",
+      stream: { write: (line: string) => logged.push(line) },
+    } as unknown as boolean,
+  });
+  return { app, logged };
 }
 
 let plain: FastifyInstance;
 let widened: FastifyInstance;
-const logged: string[] = [];
+let logged: string[];
 
 beforeAll(async () => {
   const duckdb = await createDuckdbStore(":memory:");
   await duckdb.insertEvents(VARIED_EVENTS);
   // DuckDB doesn't promise an order between tied rows, so each query runs once for both.
   const answers = new Map<string, Promise<Row[]>>();
-  const store: CollectorStore = {
+  store = {
     ...duckdb,
     runMetric: (projectId, metric, options) => {
       const key = JSON.stringify([projectId, metric, options]);
@@ -94,25 +124,8 @@ beforeAll(async () => {
       rateLimit: null,
     }),
   };
-  const config = { ...TEST_CONFIG, rateLimitMax: 1_000_000 };
   plain = await buildApp({ config, store });
-  widened = await buildApp({
-    config,
-    store: {
-      ...store,
-      runMetric: async (projectId, metric, options) =>
-        widen(
-          getMetric(metric)!,
-          options.dimensions,
-          await store.runMetric(projectId, metric, options),
-        ),
-    },
-    // Logger options pass through `buildApp` untouched.
-    logger: {
-      level: "warn",
-      stream: { write: (line: string) => logged.push(line) },
-    } as unknown as boolean,
-  });
+  ({ app: widened, logged } = await collector(widen));
 });
 
 afterAll(async () => {
@@ -185,6 +198,51 @@ describe("the query endpoint leaves out the columns a metric doesn't declare", (
     for (const row of rows) expect(Object.keys(row).sort()).toEqual(["count", "os", "scene_id"]);
   });
 
+  it("and a column of the metric itself that the query didn't group by", async () => {
+    const metric = getMetric("top_meshes")!;
+    const body = query(metric, { format: "full", dimensions: ["scene"] });
+    for (const row of JSON.parse(await ask(widened, body)) as Row[]) {
+      expect(Object.keys(row).sort()).toEqual(["count", "scene_id"]);
+    }
+    const { top } = JSON.parse(await ask(widened, { ...body, format: "summary" })) as {
+      top: { drillQuery: Row }[];
+    };
+    expect(top.length).toBeGreaterThan(0);
+    for (const { drillQuery } of top) expect(JSON.stringify(drillQuery)).not.toContain('mesh":');
+  });
+
+  // A comparison contains only keys and the measure, so the log is what shows the filter ran.
+  it.each(["current", "previous"])("on the %s side of a comparison", async (side) => {
+    const metric = getMetric("top_meshes")!;
+    const since = side === "current" ? HALF : VARIED_RANGE.since;
+    const { app, logged } = await collector((_, options, rows) =>
+      options.since === since ? widen(metric, options, rows) : rows,
+    );
+    const range = { since: HALF, until: VARIED_RANGE.until };
+    await ask(app, query(metric, { range, compare: COMPARE }));
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain(EXTRA);
+    await app.close();
+  });
+
+  it("and logs at most 20 names, each cut short, with the number of all", async () => {
+    const { app, logged } = await collector((_, __, rows) =>
+      rows.map((row) => ({
+        ...row,
+        ...Object.fromEntries(
+          Array.from({ length: 500 }, (_, i) => [`${i}-${"x".repeat(500)}`, i]),
+        ),
+      })),
+    );
+    await ask(app, query(getMetric("top_meshes")!));
+    expect(logged).toHaveLength(1);
+    const { columns, count } = JSON.parse(logged[0]!) as { columns: string[]; count: number };
+    expect(count).toBe(500);
+    expect(columns).toHaveLength(20);
+    expect(Math.max(...columns.map((column) => column.length))).toBe(64);
+    await app.close();
+  });
+
   it("and logs their names once per metric, without values", async () => {
     await ask(widened, query(getMetric("top_meshes")!));
     await ask(widened, query(getMetric("top_meshes")!));
@@ -222,7 +280,7 @@ describe("a metric's own endpoint leaves them out too", () => {
             target,
             args,
           )) as Row[];
-          return Array.isArray(result) ? widen(metric, undefined, result) : result;
+          return Array.isArray(result) ? widen(metric, {}, result) : result;
         };
       },
     });
@@ -252,7 +310,7 @@ describe("keepDeclaredColumns", () => {
   it("finds a column that only a later row has, and changes no input", () => {
     const rows = [
       { mesh: "door", count: 1 },
-      { mesh: "lamp", secret: 1, count: 2 },
+      { mesh: "lamp", extra: 1, count: 2 },
     ];
     const kept = keepDeclaredColumns(rows, columns);
     expect(kept).toEqual({
@@ -260,9 +318,9 @@ describe("keepDeclaredColumns", () => {
         { mesh: "door", count: 1 },
         { mesh: "lamp", count: 2 },
       ],
-      dropped: ["secret"],
+      dropped: ["extra"],
     });
     expect(kept.rows[0]).toBe(rows[0]);
-    expect(rows[1]).toHaveProperty("secret");
+    expect(rows[1]).toHaveProperty("extra");
   });
 });

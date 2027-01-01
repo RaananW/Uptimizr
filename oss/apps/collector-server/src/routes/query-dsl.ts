@@ -28,7 +28,7 @@
  *    scene's registered extent (ADR 0040 §1), exactly as the canned routes do.
  * 4. **Compilation** — `store.runMetric` renders the metric's own builder for
  *    the store's dialect and runs it. No second SQL path exists. Only the columns
- *    the metric declares are kept (`declaredColumns.ts`), whatever the store returned.
+ *    the metric declares for this query are kept (`declaredColumns.ts`).
  * 5. **Shaping** — `format` (`full` | `table` | `summary`), applied here with
  *    the same pure `@uptimizr/db` functions the canned routes' `preSerialization`
  *    hook uses. The DSL defaults to `table`: it is an agent-facing surface, and
@@ -258,14 +258,18 @@ async function explainOnly(
   return explainQuery(metric, spec, context);
 }
 
+/** How many undeclared columns a warning names, and how much of each name. */
+const MAX_LOGGED_COLUMNS = 20;
+const MAX_LOGGED_NAME_LENGTH = 64;
+
 /** The metrics whose undeclared columns were already logged, per store. */
 const reported = new WeakMap<CollectorStore, Set<string>>();
 
 /**
  * Run a metric and keep only the columns it declares for this query.
  *
- * A store that returns others has a bug its author should hear about, so their names are
- * logged, once per metric. Never their values.
+ * A store that returns others has a bug its author should hear about, so the first time that
+ * happens for a metric, the names found are logged. Never the values.
  */
 async function runDeclared(
   store: CollectorStore,
@@ -285,7 +289,13 @@ async function runDeclared(
     if (!metrics.has(metric.id)) {
       reported.set(store, metrics.add(metric.id));
       request.log.warn(
-        { metric: metric.id, columns: dropped },
+        {
+          metric: metric.id,
+          count: dropped.length,
+          columns: dropped
+            .slice(0, MAX_LOGGED_COLUMNS)
+            .map((column) => column.slice(0, MAX_LOGGED_NAME_LENGTH)),
+        },
         "the store returned columns this metric doesn't declare; they were left out",
       );
     }

@@ -330,9 +330,11 @@ unknown keys rejected, output bounded. `filters.steps`, `filters.variant` and `f
 take real step predicates (not JSON-encoded strings), `filters.testVariants` takes a real array, and `filters.region` takes a registered region
 id or the six-number box as an array.
 
-Rows have only the columns the metric declares, plus the `dimensions` you group by, on every store. If
-you run the collector on a store of your own that returns other columns, they are left out, and the
-collector logs their names once per metric.
+Rows have only the columns the metric declares, on every store. If you regroup a metric, they have
+your `dimensions` and its measures instead. If you run the collector on a store of your own that
+returns other columns, they are left out. Only column names are checked, not the values inside a
+declared column. The first time this happens for a metric, the collector logs a warning with up to 20
+of the names.
 
 ### Two compilation tiers
 
