@@ -93,8 +93,9 @@ rather than zeroed. Resident `textureBytes` / `geometryBytes` aren't reported by
 they're left unset; the read API's averages ignore unreported metrics (an absent metric never reads
 as `0`).
 
-Compare `triangles` only between sessions on the same engine. three.js, for example, counts an object
-again in every pass that draws it, such as a shadow pass, and PlayCanvas counts it once.
+Compare `triangles` only between sessions on the same engine. PlayCanvas counts each object once,
+while three.js's `WebGLRenderer`, for example, also counts the shadow pass from 0.185 on. Upgrading
+three.js can therefore change the number too.
 
 On PlayCanvas, `triangles` adds up the mesh instances the engine drew last frame. Each one counts once,
 however many passes or cameras draw it. One that is drawn only into a shadow map or by another camera

@@ -1077,8 +1077,9 @@ with multi-draw or indirect draw commands doesn't); the **Babylon Lite** connect
 **Chromium-only** — it's omitted on other browsers rather than zeroed. Resident
 `textureBytes`/`geometryBytes` aren't reported by any connector, so they're left
 unset; the read API's averages ignore unreported metrics (so an absent metric never
-reads as `0`). Compare `triangles` only between sessions on the same engine: three.js counts
-an object again in every pass, PlayCanvas counts it once.
+reads as `0`). Compare `triangles` only between sessions on the same engine: PlayCanvas
+counts each object once, while three.js's `WebGLRenderer` also counts the shadow pass from 0.185 on, so
+upgrading three.js can change the number too.
 
 ### World-space gaze (`gaze`) — opt-in
 
