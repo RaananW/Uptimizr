@@ -863,6 +863,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      jsdom:
+        specifier: ^31.3.0
+        version: 31.3.0
       playcanvas:
         specifier: 2.25.0
         version: 2.25.0

@@ -38,6 +38,7 @@ const CORE_REQUIRED = [
   "camera_gesture",
   "scene_change",
   "context_lost",
+  "resource_sample",
 ] as const;
 
 for (const engineId of CAPTURE_MATRIX_ENGINES) {
@@ -51,7 +52,8 @@ for (const engineId of CAPTURE_MATRIX_ENGINES) {
 
     // Babylon also wires demo keyboard bindings → input_action.
     const required = keyboard ? [...CORE_REQUIRED, "input_action"] : [...CORE_REQUIRED];
-    const seen = await waitForEventTypes(request, sessionId, required);
+    // The first resource_sample comes after 15 s, and the SDK sends it up to 3 s later.
+    const seen = await waitForEventTypes(request, sessionId, required, 30_000);
 
     // Every required type is present (waitForEventTypes throws otherwise; assert
     // explicitly so the report lists the captured set on success too).
@@ -77,6 +79,9 @@ for (const engineId of CAPTURE_MATRIX_ENGINES) {
     }
     const camera = events.find((e) => e.type === "camera_sample");
     expect(camera?.aspect, `${engineId} camera_sample carries the aspect ratio`).toBeGreaterThan(0);
+    // The JS heap alone would emit the event, so a connector that lost its triangle count needs this.
+    const footprint = events.find((e) => e.type === "resource_sample");
+    expect(footprint?.triangles, `${engineId} resource_sample has triangles`).toBeGreaterThan(0);
 
     // The aggregations the dashboard renders are populated for this session.
     const counts = await request

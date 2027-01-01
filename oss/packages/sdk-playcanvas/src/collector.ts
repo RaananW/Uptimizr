@@ -31,6 +31,7 @@ import { LIMITS } from "@uptimizr/schema";
 import { clamp01, toVec3 } from "./vec.js";
 import { createGazeRaycaster, createSceneRaycaster } from "./raycast.js";
 import type { GazeProbe, GazeProbeOptions, RaycastHit, RaycastProbe } from "./raycast.js";
+import { trianglesDrawn } from "./triangles.js";
 
 /** Minimal `{x,y,z}` shape — both `getPosition()` and `forward` return this. */
 interface Vec3Like {
@@ -104,7 +105,8 @@ interface AssetRegistryView {
 /** Structural view of the PlayCanvas app fields the connector reads. */
 interface AppView {
   graphicsDevice?: { canvas?: EventTargetView };
-  stats?: { frame?: { fps?: number; triangles?: number } };
+  /** Typed by the engine, so the type check fails when a new version drops the field. */
+  stats?: { frame?: Partial<Pick<AppBase["stats"]["frame"], "fps">> };
   root?: { forEach?: (cb: (node: unknown) => void) => void };
   assets?: AssetRegistryView;
   on(name: string, callback: (...args: unknown[]) => void): unknown;
@@ -509,7 +511,7 @@ export interface PlayCanvasCaptureOptions {
   /**
    * GPU / memory footprint capture (`resource_sample`, #44). **Opt-in, off by
    * default** (privacy + cost, ADR 0003): emits one low-rate summary per window
-   * (ADR 0012) of the triangles submitted last frame (`app.stats.frame`) and the
+   * (ADR 0012) of the triangles of the mesh instances drawn last frame and the
    * JS heap size. Configure cadence via {@link PlayCanvasCollectorOptions.resourceSample}.
    */
   resourceSample?: boolean;
@@ -1532,17 +1534,16 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
       }
 
       // GPU / memory footprint (`resource_sample`, #44). A low-rate timer samples
-      // the triangles PlayCanvas submitted last frame (`app.stats.frame.triangles`)
-      // and the JS heap. PlayCanvas exposes no per-frame vertex count or resident
-      // texture/geometry bytes on its public surface, so those are omitted; only
-      // defined metrics are emitted (the aggregate's NULLIF keeps absent metrics
-      // out of the averages).
+      // the triangles PlayCanvas drew last frame (see `trianglesDrawn`) and the JS
+      // heap. Vertices and resident texture/geometry bytes aren't read; only defined
+      // metrics are emitted (the aggregate's NULLIF keeps absent metrics out of the
+      // averages).
       if (want.resourceSample) {
         const sampleResources = () => {
           const sample: { triangles?: number; jsHeapBytes?: number } = {};
 
-          const tris = appView.stats?.frame?.triangles;
-          if (typeof tris === "number" && tris > 0) sample.triangles = Math.round(tris);
+          const triangles = trianglesDrawn(app);
+          if (triangles !== undefined) sample.triangles = triangles;
 
           // Chromium-only: performance.memory.usedJSHeapSize. Absent elsewhere.
           const mem = (

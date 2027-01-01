@@ -18,6 +18,7 @@ export interface CapturedEvent {
   ts: number;
   connector?: { worldFrame?: string };
   aspect?: number;
+  triangles?: number;
 }
 
 /**

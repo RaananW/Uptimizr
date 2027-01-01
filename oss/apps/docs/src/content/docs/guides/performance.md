@@ -1,7 +1,7 @@
 ---
 title: Real-user performance for 3D scenes
 description: Measure FPS, frame time, jank, shader stalls and GPU footprint on real visitor devices, broken down by device, scene and camera position.
-lastUpdated: 2026-11-06
+lastUpdated: 2027-01-01
 ---
 
 Beyond heatmaps, Uptimizr captures how the scene **performs** on real devices and where its rendering
@@ -87,11 +87,25 @@ hardware.
 
 Coverage differs by engine (the SDK never mutates the engine): **Babylon** reports `triangles` (active
 indices ÷ 3) and `vertices`; **three.js** reports `triangles` (`renderer.info.render.triangles`);
-**PlayCanvas** reports `triangles` (`app.stats.frame.triangles`); **Babylon Lite** reports only
+**PlayCanvas** reports `triangles` (see below); **Babylon Lite** reports only
 `jsHeapBytes`. `jsHeapBytes` comes from `performance.memory` — **Chromium-only**, omitted elsewhere
 rather than zeroed. Resident `textureBytes` / `geometryBytes` aren't reported by any connector, so
 they're left unset; the read API's averages ignore unreported metrics (an absent metric never reads
 as `0`).
+
+Compare `triangles` only between sessions on the same engine. PlayCanvas counts each object once,
+while three.js's `WebGLRenderer`, for example, also counts the shadow pass from 0.185 on. Upgrading
+three.js can therefore change the number too.
+
+On PlayCanvas, `triangles` adds up the mesh instances the engine drew last frame. Each one counts once,
+however many passes or cameras draw it. One that is drawn only into a shadow map or by another camera
+counts too; one drawn with multi-draw or indirect draw commands doesn't. This works with every
+PlayCanvas 2.x version.
+
+Up to `@uptimizr/playcanvas` 1.3.1 the connector read a counter that only PlayCanvas' debug and profiler
+builds fill, and that PlayCanvas 2.23 removed, so sessions from a normal build have no triangle count.
+That counter added an object again for every pass, so with a debug or profiler build of PlayCanvas up to
+2.22, scenes with shadows report lower numbers after the update.
 
 ## Shader compile stalls (`compile_stall`)
 

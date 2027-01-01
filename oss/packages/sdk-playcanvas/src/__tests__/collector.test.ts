@@ -70,7 +70,7 @@ function makeCamera(cfg: CameraConfig = {}): Entity {
 /** A stub PlayCanvas app: graphics device + stats + frameend event + root walk. */
 function makeApp(
   canvas: ReturnType<typeof makeCanvas>,
-  opts: { fps?: number; triangles?: number; nodes?: unknown[] } = {},
+  opts: { fps?: number; nodes?: unknown[] } = {},
 ) {
   const frameHandlers: Array<(...a: unknown[]) => void> = [];
   const nodes = opts.nodes ?? [];
@@ -95,7 +95,7 @@ function makeApp(
   };
   const app = {
     graphicsDevice: { canvas },
-    stats: { frame: { fps: opts.fps ?? 0, triangles: opts.triangles ?? 0 } },
+    stats: { frame: { fps: opts.fps ?? 0 } },
     assets,
     root: {
       forEach(cb: (n: unknown) => void) {
@@ -121,7 +121,7 @@ function makeApp(
     },
   };
   return app as unknown as AppBase & {
-    stats: { frame: { fps: number; triangles: number } };
+    stats: { frame: { fps: number } };
     assets: typeof assets;
     frame(): void;
     frameendCount(): number;
@@ -669,43 +669,7 @@ describe("playcanvasCollector", () => {
     handle.stop();
   });
 
-  // --- resource_sample (#44) — GPU/memory footprint, opt-in ---
-
-  it("does not sample resource footprint by default (opt-in)", () => {
-    const { ctx, events } = makeCtx();
-    const handle = playcanvasCollector({
-      app: makeApp(makeCanvas(), { triangles: 120_000 }),
-      camera: makeCamera(),
-      capture: { camera: false, perf: false },
-      raycast: () => undefined,
-    }).start(ctx)!;
-
-    vi.advanceTimersByTime(60_000);
-    expect(events.some((e) => e.type === "resource_sample")).toBe(false);
-    handle.stop();
-  });
-
-  it("emits a low-rate footprint sample with triangles from app.stats.frame when enabled (#44)", () => {
-    const { ctx, events } = makeCtx();
-    const handle = playcanvasCollector({
-      app: makeApp(makeCanvas(), { triangles: 120_000 }),
-      camera: makeCamera(),
-      capture: { camera: false, perf: false, resourceSample: true },
-      resourceSample: { intervalMs: 1000 },
-      raycast: () => undefined,
-    }).start(ctx)!;
-
-    vi.advanceTimersByTime(1000);
-    const samples = events.filter((e) => e.type === "resource_sample");
-    expect(samples).toHaveLength(1);
-    expect(samples[0]).toMatchObject({ type: "resource_sample", triangles: 120_000 });
-    // PlayCanvas exposes no per-frame vertex count — that metric is omitted, not zeroed.
-    expect(samples[0]).not.toHaveProperty("vertices");
-
-    handle.stop();
-    vi.advanceTimersByTime(5000);
-    expect(events.filter((e) => e.type === "resource_sample")).toHaveLength(1);
-  });
+  // `resource_sample` (#44) is in `resourceSample.test.ts`, which runs the real engine.
 
   // --- asset_load (#14) — per-asset load timing via app.assets registry ---
 
@@ -1284,7 +1248,7 @@ describe("playcanvasCollector — scene actors / node_transform (ADR 0027 Tier 1
   function makeActorApp(named: Record<string, unknown> = {}) {
     return {
       graphicsDevice: { canvas: makeCanvas() },
-      stats: { frame: { fps: 0, triangles: 0 } },
+      stats: { frame: { fps: 0 } },
       root: { findByName: (n: string) => named[n] ?? null, forEach: () => {} },
       on: () => {},
       off: () => {},
@@ -1464,7 +1428,7 @@ describe("playcanvasCollector — skeleton bones / node_transform (ADR 0027 Tier
   function makeActorApp(named: Record<string, unknown> = {}) {
     return {
       graphicsDevice: { canvas: makeCanvas() },
-      stats: { frame: { fps: 0, triangles: 0 } },
+      stats: { frame: { fps: 0 } },
       root: { findByName: (n: string) => named[n] ?? null, forEach: () => {} },
       on: () => {},
       off: () => {},
