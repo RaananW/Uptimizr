@@ -1,7 +1,7 @@
 ---
 title: Run the collector
 description: Self-host the Uptimizr collector from npm — the OSS default needs no Docker, just a single DuckDB file.
-lastUpdated: 2026-12-30
+lastUpdated: 2027-01-01
 ---
 
 import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
@@ -326,6 +326,27 @@ Choose ClickHouse when you need:
 Keep **DuckDB** (the default) for single-instance self-hosting with no service to run. Spin up a
 local ClickHouse with the monorepo's `infra/docker` (`pnpm stack:up`); see
 [Contributing](/docs/contributing/).
+
+### ClickHouse versions
+
+The store is tested on ClickHouse 24.8 with every change, and on the newest release every night.
+
+On **ClickHouse 26.8 and later**, collectors with `@uptimizr/db-clickhouse` 2.4.1 or earlier store wrong
+dates in the [agent audit log](#agent-audit-log), tens of thousands of years ahead. `since` and `until`
+don't work on those rows, and `AUDIT_RETENTION_DAYS` never removes them. Update the collector to fix
+this, also for the rows that are already stored: they are listed with the right date and removed on time.
+Events and all other dates were never affected.
+
+The update doesn't rewrite those rows. If you read `agent_audit` with SQL of your own, divide their date
+by 1000:
+
+```sql
+SELECT
+  fromUnixTimestamp64Milli(if(ms >= 100000000000000, intDiv(ms, 1000), ms)) AS at_fixed,
+  tool_or_path
+FROM (SELECT toUnixTimestamp64Milli(at) AS ms, tool_or_path FROM agent_audit)
+ORDER BY at_fixed DESC
+```
 
 ### Hosted / managed ClickHouse
 
@@ -692,6 +713,7 @@ recorded, and served by `GET /api/v1/audit?since=&until=&limit=` to any `query` 
 - Writes happen after the response is flushed: the audit log can never block or fail a request.
 - Rows older than `AUDIT_RETENTION_DAYS` (default `30`) are removed by a periodic, idempotent
   sweep; `0` keeps them indefinitely.
+- If the dates are far in the future on ClickHouse, see [ClickHouse versions](#clickhouse-versions).
 
 ## Hosted MCP (Streamable HTTP)
 

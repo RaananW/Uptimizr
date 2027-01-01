@@ -4,6 +4,7 @@ name: Nightly
 # matrix (every engine in every scene it builds, `E2E_MATRIX=full`) across the
 # whole Playwright suite, and the demo smoke test, against `main` once a night.
 # A pull request runs the matrix subset (see `e2e/interaction-matrix.spec.ts`).
+# Also the ClickHouse store suites on the newest ClickHouse release.
 # The WebGPU (Babylon Lite) project is not run here: it needs Windows (ADR 0057) and
 # the `e2e-webgpu` job in `pr.yml` and `main.yml` already runs it on every PR and merge.
 
@@ -69,6 +70,59 @@ jobs:
             examples/playground/e2e/.tmp/collector.log
           if-no-files-found: ignore
           retention-days: 14
+
+  store-parity-clickhouse-latest:
+    name: Store parity (newest ClickHouse)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # `pr.yml` and `main.yml` test ClickHouse 24.8, but users bring their own server. The tag
+    # floats on purpose: ClickHouse releases every month and changes defaults (26.8 began to
+    # read JSON numbers as seconds in date columns), and this job is how we find out. It runs
+    # here and not on pull requests, so a new ClickHouse release can't block one.
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:latest
+        env:
+          CLICKHOUSE_USER: default
+          # Without one, the image refuses connections from outside the container since 26.12.
+          CLICKHOUSE_PASSWORD: uptimizr
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports:
+          - 8123:8123
+        # No health check: since 26.12 the image has no shell to run one in. A step waits instead.
+        options: --ulimit nofile=262144:262144
+    env:
+      CLICKHOUSE_URL: http://localhost:8123
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: uptimizr
+      CLICKHOUSE_PARITY_REQUIRED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Prints the version too: the tag floats, so the log has to say what a failure is about.
+      - name: Wait for ClickHouse
+        run: >-
+          curl -sS --fail --retry 30 --retry-delay 2 --retry-all-errors
+          -u "$CLICKHOUSE_USER:$CLICKHOUSE_PASSWORD" "$CLICKHOUSE_URL/?query=SELECT%20version()"
+
+      - name: Build the store and its dependencies
+        run: pnpm --filter @uptimizr/db-clickhouse... build
+
+      - name: Parity + store suites against ClickHouse
+        run: pnpm --filter @uptimizr/db-clickhouse test
 
   demo-e2e:
     name: Demo E2E (Playwright)

@@ -338,6 +338,51 @@ describe.skipIf(!available)("clickhouse store", () => {
     expect(await listAudit(ch, project.id)).toHaveLength(1);
   });
 
+  it("reads and expires rows that ClickHouse 26.8+ stored 1000 times too late", async () => {
+    const base = Date.UTC(2026, 0, 1, 12, 0, 0, 123);
+    const entry = {
+      projectId: PID,
+      keyId: "key_1",
+      surface: "http" as const,
+      toolOrPath: "/api/v1/meshes/top",
+      durationMs: 1,
+      status: 200,
+    };
+    // What earlier releases left in the column there, written so that every version stores it.
+    const storeWrong = (params: string, ms: number) =>
+      ch.command(
+        `INSERT INTO agent_audit (id, project_id, key_id, at, tool_or_path, params)
+         SELECT {params:String}, {projectId:String}, 'key_1',
+                fromUnixTimestamp64Milli(toInt64(${ms} * 1000)), '/api/v1/meshes/top', {params:String}`,
+        { params, projectId: PID },
+      );
+    await storeWrong("wrong-1", base);
+    await recordAudit(ch, { ...entry, params: "right-2", at: new Date(base + 60_000) });
+    await storeWrong("wrong-3", base + 120_000);
+    await recordAudit(ch, { ...entry, params: "right-4", at: new Date(base + 180_000) });
+    await ch.command("OPTIMIZE TABLE agent_audit FINAL");
+
+    const read = async (opts?: Parameters<typeof listAudit>[2]) =>
+      (await listAudit(ch, PID, opts)).map((row) => [row.params, row.at.getTime() - base]);
+    expect(await read()).toEqual([
+      ["right-4", 180_000],
+      ["wrong-3", 120_000],
+      ["right-2", 60_000],
+      ["wrong-1", 0],
+    ]);
+    expect(await read({ limit: 1 })).toEqual([["right-4", 180_000]]);
+    expect(await read({ since: base + 60_000, until: base + 180_000 })).toEqual([
+      ["wrong-3", 120_000],
+      ["right-2", 60_000],
+    ]);
+
+    await pruneAudit(ch, base + 120_000);
+    expect(await read()).toEqual([
+      ["right-4", 180_000],
+      ["wrong-3", 120_000],
+    ]);
+  });
+
   it("stamps an audit row without a time with the current one", async () => {
     await recordAudit(ch, {
       projectId: PID,

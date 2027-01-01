@@ -225,8 +225,8 @@ describe.skipIf(!available)("clickhouse parity (vs golden)", () => {
 });
 
 /**
- * ClickHouse can't parse a payload that has an integer of 2^64 or more in it, so every
- * field read from it is NULL. The schema allows such a number, for example in a
+ * ClickHouse 24.8 can't parse a payload that has an integer of 2^64 or more in it, so every
+ * field read from it is NULL. Newer versions can. The schema allows such a number, for example in a
  * `position`. One event like that must not make an endpoint fail, which it does when a
  * NULL ends up in a column the registry declares non-nullable.
  */
@@ -239,6 +239,11 @@ describe.skipIf(!available)("clickhouse with unreadable payloads", () => {
     await insertEvents(
       ch,
       PARITY_EVENTS.map((event) => ({ ...event, tooLarge: 1e20 })),
+    );
+    // On a version that reads the number, cut the payload off to get the same result.
+    await ch.command(
+      `ALTER TABLE events UPDATE payload = substring(payload, 1, length(payload) - 1)
+       WHERE isValidJSON(payload) SETTINGS mutations_sync = 1`,
     );
   });
 
