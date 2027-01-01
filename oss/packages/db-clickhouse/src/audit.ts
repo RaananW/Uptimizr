@@ -33,7 +33,18 @@ interface AuditReadRow {
   status: number;
 }
 
-const AUDIT_COLS = `id, project_id, key_id, toUnixTimestamp64Milli(at) AS at_ms, surface,
+/**
+ * A row's time in epoch ms. Up to 2.4.1, `recordAudit` sent `at` as a bare
+ * JSON number of milliseconds, which ClickHouse 26.8 and later read as **seconds**
+ * (ClickHouse/ClickHouse#108091). The column holds exactly 1000 times the right
+ * value in those rows, so dividing restores it. The two can't be confused: 10^14 ms is
+ * the year 5138, and 1000 times any time after March 1973 is above it. `at` is in the
+ * table's sorting and partition key, so the rows can't be updated in place.
+ */
+const AT_MS = `if(toUnixTimestamp64Milli(at) >= 100000000000000,
+              intDiv(toUnixTimestamp64Milli(at), 1000), toUnixTimestamp64Milli(at))`;
+
+const AUDIT_COLS = `id, project_id, key_id, ${AT_MS} AS at_ms, surface,
             tool_or_path, params, row_count, duration_ms, status`;
 
 function toEntry(row: AuditReadRow): AgentAuditEntry {
@@ -58,11 +69,12 @@ export async function recordAudit(client: ClickhouseClient, entry: AgentAuditInp
       id: randomUUID(),
       project_id: entry.projectId,
       key_id: entry.keyId,
-      // A JSON number inserted into a `DateTime64(3)` is read as raw ticks at
-      // that scale — i.e. epoch **milliseconds**, which is exactly what
-      // `Date.getTime()` gives. (Dividing to seconds silently stores a time in
-      // 1970.) `toUnixTimestamp64Milli` on the read side is the inverse.
-      at: entry.at?.getTime() ?? Date.now(),
+      // Epoch ms as a **string**, which a `DateTime64(3)` takes as milliseconds. Other forms
+      // depend on the server: a JSON number is milliseconds before 26.8 and seconds from 26.8
+      // on, `"1767268800.123"` is refused by 24.8 and 25.3 if `date_time_input_format` is
+      // `best_effort`, and `"2026-01-01 12:00:00.123"` is read in the server's time zone.
+      // It needs 13 digits, so a time from 2001 to 2286. The collector always records "now".
+      at: String(entry.at?.getTime() ?? Date.now()),
       surface: entry.surface,
       tool_or_path: clampAuditTool(entry.toolOrPath),
       params: entry.params,
@@ -83,18 +95,18 @@ export async function listAudit(
   const params: Record<string, unknown> = { projectId };
   const where = ["project_id = {projectId:String}"];
   if (opts.since != null) {
-    where.push("toUnixTimestamp64Milli(at) >= {since:Int64}");
+    where.push(`${AT_MS} >= {since:Int64}`);
     params.since = Math.trunc(opts.since);
   }
   if (opts.until != null) {
-    where.push("toUnixTimestamp64Milli(at) < {until:Int64}");
+    where.push(`${AT_MS} < {until:Int64}`);
     params.until = Math.trunc(opts.until);
   }
   const rows = await client.query<AuditReadRow>(
     `SELECT ${AUDIT_COLS}
        FROM agent_audit
       WHERE ${where.join(" AND ")}
-      ORDER BY at DESC
+      ORDER BY at_ms DESC
       LIMIT ${limit}`,
     params,
   );
@@ -107,7 +119,5 @@ export async function listAudit(
  * already-emptied range is a no-op — so the collector can run it on a timer.
  */
 export async function pruneAudit(client: ClickhouseClient, cutoffMs: number): Promise<void> {
-  await client.command(
-    `DELETE FROM agent_audit WHERE toUnixTimestamp64Milli(at) < ${Math.trunc(cutoffMs)}`,
-  );
+  await client.command(`DELETE FROM agent_audit WHERE ${AT_MS} < ${Math.trunc(cutoffMs)}`);
 }

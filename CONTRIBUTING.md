@@ -67,8 +67,8 @@ pnpm site:links:check  # internal links and anchors of the built site and docs (
 ```
 
 CI runs the playground E2E suite as two parallel shards, plus the demo smoke tests. The nightly
-workflow (`.github/workflows/nightly.yml`) runs the same suite with `E2E_MATRIX=full`, and can be
-started by hand from the Actions tab.
+workflow (`.github/workflows/nightly.yml`) runs the same suite with `E2E_MATRIX=full`, and the ClickHouse
+store tests against the newest ClickHouse release. It can be started by hand from the Actions tab.
 
 The suite runs on DuckDB and needs no services. To run it on another store, set `COLLECTOR_STORE` and
 the store's address, as described in the

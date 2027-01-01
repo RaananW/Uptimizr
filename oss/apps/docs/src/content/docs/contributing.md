@@ -1,7 +1,7 @@
 ---
 title: Contributing
 description: Work on Uptimizr itself — clone the monorepo, run it from source, and follow the project conventions.
-lastUpdated: 2026-12-28
+lastUpdated: 2027-01-01
 ---
 
 These docs are for **using** Uptimizr — you install a connector from npm and self-host the collector
@@ -46,7 +46,8 @@ The store creates its database and tables on first boot. A live ClickHouse also 
 cross-engine parity and store tests in `@uptimizr/db-clickhouse` (they skip gracefully when it is unreachable,
 so the default `pnpm test` stays Docker-free). In CI the opt-in **Store parity (ClickHouse)** job
 runs them against a ClickHouse 24.8 service container with `CLICKHOUSE_PARITY_REQUIRED=1`, so an
-unreachable server fails instead of skipping.
+unreachable server fails instead of skipping. The nightly workflow runs them against the newest ClickHouse
+release too, because self-hosters bring their own server.
 
 The same applies to the **Postgres store** (`COLLECTOR_STORE=postgres`): `pnpm stack:up` also
 starts a `postgres:16` service, and the parity + store suites in `@uptimizr/db-postgres` run

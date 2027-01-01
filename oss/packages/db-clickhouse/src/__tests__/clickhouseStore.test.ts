@@ -21,7 +21,7 @@ import {
   hashApiKey,
   readDbSettings,
 } from "@uptimizr/db";
-import type { ClickhouseClient } from "../client.js";
+import { createClickhouseClient, type ClickhouseClient } from "../client.js";
 import { listAudit, pruneAudit, recordAudit } from "../audit.js";
 import { getSessionEvents, getSessionMeta, insertEvents, streamSessionEvents } from "../events.js";
 import { migrateClickhouse } from "../migrations.js";
@@ -336,6 +336,81 @@ describe.skipIf(!available)("clickhouse store", () => {
     // Idempotent: a second sweep over the same cutoff changes nothing.
     await pruneAudit(ch, base + 120_000);
     expect(await listAudit(ch, project.id)).toHaveLength(1);
+  });
+
+  // A server or user can set any of these, and the default differs between versions.
+  it.each(["basic", "best_effort", "best_effort_us"])(
+    "stores the time of an audit row when date_time_input_format is %s",
+    async (format) => {
+      const url = new URL(SETTINGS.url);
+      url.searchParams.set("clickhouse_setting_date_time_input_format", format);
+      const client = createClickhouseClient({ ...SETTINGS, url: url.href });
+      try {
+        const [setting] = await client.query<{ format: string }>(
+          "SELECT getSetting('date_time_input_format') AS format",
+        );
+        expect(setting?.format).toBe(format);
+        const at = new Date(Date.UTC(2026, 0, 1, 12, 0, 0, 123));
+        await recordAudit(client, {
+          projectId: PID,
+          keyId: "key_1",
+          surface: "http",
+          toolOrPath: "/api/v1/meshes/top",
+          params: "{}",
+          durationMs: 1,
+          status: 200,
+          at,
+        });
+        expect((await listAudit(ch, PID)).map((row) => row.at)).toEqual([at]);
+      } finally {
+        await client.close();
+      }
+    },
+  );
+
+  it("reads and expires rows that ClickHouse 26.8+ stored 1000 times too late", async () => {
+    const base = Date.UTC(2026, 0, 1, 12, 0, 0, 123);
+    const entry = {
+      projectId: PID,
+      keyId: "key_1",
+      surface: "http" as const,
+      toolOrPath: "/api/v1/meshes/top",
+      durationMs: 1,
+      status: 200,
+    };
+    // What earlier releases left in the column there, written so that every version stores it.
+    const storeWrong = (params: string, ms: number) =>
+      ch.command(
+        `INSERT INTO agent_audit (id, project_id, key_id, at, tool_or_path, params)
+         SELECT {params:String}, {projectId:String}, 'key_1',
+                fromUnixTimestamp64Milli(toInt64(${ms} * 1000)), '/api/v1/meshes/top', {params:String}`,
+        { params, projectId: PID },
+      );
+    await storeWrong("wrong-1", base);
+    await recordAudit(ch, { ...entry, params: "right-2", at: new Date(base + 60_000) });
+    await storeWrong("wrong-3", base + 120_000);
+    await recordAudit(ch, { ...entry, params: "right-4", at: new Date(base + 180_000) });
+    await ch.command("OPTIMIZE TABLE agent_audit FINAL");
+
+    const read = async (opts?: Parameters<typeof listAudit>[2]) =>
+      (await listAudit(ch, PID, opts)).map((row) => [row.params, row.at.getTime() - base]);
+    expect(await read()).toEqual([
+      ["right-4", 180_000],
+      ["wrong-3", 120_000],
+      ["right-2", 60_000],
+      ["wrong-1", 0],
+    ]);
+    expect(await read({ limit: 1 })).toEqual([["right-4", 180_000]]);
+    expect(await read({ since: base + 60_000, until: base + 180_000 })).toEqual([
+      ["wrong-3", 120_000],
+      ["right-2", 60_000],
+    ]);
+
+    await pruneAudit(ch, base + 120_000);
+    expect(await read()).toEqual([
+      ["right-4", 180_000],
+      ["wrong-3", 120_000],
+    ]);
   });
 
   it("stamps an audit row without a time with the current one", async () => {
