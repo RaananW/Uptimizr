@@ -2504,6 +2504,12 @@ Two conveniences over the querystring form, because the DSL is already JSON: `fi
 and `filters.testVariants` a real array rather than JSON-encoded strings, and `filters.region` takes either a registered region id or the
 `[minX,minY,minZ,maxX,maxY,maxZ]` box as an array.
 
+Rows have only the columns that the metric's registry `row` declares. Those of a regrouped query have its
+`dimensions` and measures instead. Any other column that a custom `CollectorStore` returns from
+`runMetric` is left out. Only column names are checked, not the values inside a declared column. The
+first time this happens for a metric, the collector logs a warning with up to 20 of the names and how
+many there were, never the values.
+
 #### Two compilation tiers
 
 A query runs on one of two compilers, and which one is a property of the **metric**, not of the

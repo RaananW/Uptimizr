@@ -1,7 +1,7 @@
 ---
 title: Query endpoints
 description: The collector's read API — sessions, heatmaps, mesh and performance aggregates, and replay.
-lastUpdated: 2026-12-29
+lastUpdated: 2027-01-01
 ---
 
 All read endpoints take `x-api-key` and the [shared parameters](/docs/api/overview/). Reads are
@@ -329,6 +329,12 @@ The grammar is closed: no SQL, no expression language, every identifier checked 
 unknown keys rejected, output bounded. `filters.steps`, `filters.variant` and `filters.conversion`
 take real step predicates (not JSON-encoded strings), `filters.testVariants` takes a real array, and `filters.region` takes a registered region
 id or the six-number box as an array.
+
+Rows have only the columns the metric declares, on every store. If you regroup a metric, they have
+your `dimensions` and its measures instead. If you run the collector on a store of your own that
+returns other columns, they are left out. Only column names are checked, not the values inside a
+declared column. The first time this happens for a metric, the collector logs a warning with up to 20
+of the names.
 
 ### Two compilation tiers
 
