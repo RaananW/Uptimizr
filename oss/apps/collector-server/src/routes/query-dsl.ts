@@ -27,7 +27,8 @@
  *    and a spatial metric with no `cellSize` gets the one derived from the
  *    scene's registered extent (ADR 0040 §1), exactly as the canned routes do.
  * 4. **Compilation** — `store.runMetric` renders the metric's own builder for
- *    the store's dialect and runs it. No second SQL path exists.
+ *    the store's dialect and runs it. No second SQL path exists. Only the columns
+ *    the metric declares are kept (`declaredColumns.ts`), whatever the store returned.
  * 5. **Shaping** — `format` (`full` | `table` | `summary`), applied here with
  *    the same pure `@uptimizr/db` functions the canned routes' `preSerialization`
  *    hook uses. The DSL defaults to `table`: it is an agent-facing surface, and
@@ -71,6 +72,7 @@ import {
 } from "@uptimizr/metrics";
 import type { CollectorStore } from "../store.js";
 import { refuse, requireCapability } from "../auth.js";
+import { declaredColumns, keepDeclaredColumns } from "../declaredColumns.js";
 import { computeSpatialCellSize, isRegionError, resolveRegionFilter } from "./query.js";
 
 interface Options {
@@ -256,9 +258,45 @@ async function explainOnly(
   return explainQuery(metric, spec, context);
 }
 
+/** The metrics whose undeclared columns were already logged, per store. */
+const reported = new WeakMap<CollectorStore, Set<string>>();
+
+/**
+ * Run a metric and keep only the columns it declares for this query.
+ *
+ * A store that returns others has a bug its author should hear about, so their names are
+ * logged, once per metric. Never their values.
+ */
+async function runDeclared(
+  store: CollectorStore,
+  request: FastifyRequest,
+  projectId: string,
+  metric: MetricDefinition,
+  query: QueryV1,
+  tier: QueryTier,
+  options: MetricQueryOptions,
+): Promise<Record<string, unknown>[]> {
+  const { rows, dropped } = keepDeclaredColumns(
+    await store.runMetric(projectId, metric.id as MetricId, options),
+    declaredColumns(metric, tier, effectiveDimensions(metric, query)),
+  );
+  if (dropped.length > 0) {
+    const metrics = reported.get(store) ?? new Set();
+    if (!metrics.has(metric.id)) {
+      reported.set(store, metrics.add(metric.id));
+      request.log.warn(
+        { metric: metric.id, columns: dropped },
+        "the store returned columns this metric doesn't declare; they were left out",
+      );
+    }
+  }
+  return rows;
+}
+
 /** Run a `compare` query: the same spec twice, joined in TypeScript. */
 async function runComparison(
   store: CollectorStore,
+  request: FastifyRequest,
   projectId: string,
   metric: MetricDefinition,
   query: QueryV1,
@@ -269,8 +307,8 @@ async function runComparison(
   const other = comparisonQuery(query);
   const previousOptions = toBuilderOptions(other, resolved, tier);
   const [current, previous] = await Promise.all([
-    store.runMetric(projectId, metric.id as MetricId, options),
-    store.runMetric(projectId, metric.id as MetricId, previousOptions),
+    runDeclared(store, request, projectId, metric, query, tier, options),
+    runDeclared(store, request, projectId, metric, query, tier, previousOptions),
   ]);
 
   const columns = effectiveDimensions(metric, query).map((dimension) =>
@@ -398,10 +436,10 @@ async function runQuery(
     return explainOnly(store, projectId, metric, query, tier, options);
   }
   if (query.compare != null) {
-    return runComparison(store, projectId, metric, query, tier, resolved, options);
+    return runComparison(store, request, projectId, metric, query, tier, resolved, options);
   }
 
-  const raw = await store.runMetric(projectId, metric.id as MetricId, options);
+  const raw = await runDeclared(store, request, projectId, metric, query, tier, options);
   // The generic tier put `order` in its own `ORDER BY`; a delegated metric's
   // builder did not, so the rows are re-sorted here — honestly, with a caveat
   // when the builder's own cap had already chosen which rows exist.

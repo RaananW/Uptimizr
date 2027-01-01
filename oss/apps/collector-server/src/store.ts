@@ -165,7 +165,8 @@ export interface CollectorStore extends SubscriptionStore {
    *
    * Rows are returned untyped because the shape depends on the metric; the
    * registry `row` schema is what describes them, and the response layer
-   * (`format=table|summary`) reads that.
+   * (`format=table|summary`) reads that. The query endpoint leaves out any column
+   * that schema, or the grouping of a regrouped query, doesn't name.
    */
   runMetric(
     projectId: string,

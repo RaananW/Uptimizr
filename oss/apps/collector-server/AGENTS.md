@@ -186,6 +186,8 @@ Both are reads: same `query` capability, same audit trail, same aggregations.
 - **`drillQuery`** — every row of a `summary` carries the whole query narrowed to that row, ready to
   send straight back.
 - `order` takes a measure column, and only where the result is a ranked list.
+- Rows have only the columns the metric declares, plus those of a regrouped query. Anything else a
+  store's `runMetric` returns is left out (`src/declaredColumns.ts`) and its name logged once per metric.
 - `filters.event` (an ADR 0038 step predicate, applied as a **cohort** of sessions) and
   `filters.device` (`os` / `browser` on `session_start`) exist only on the generic tier.
 
