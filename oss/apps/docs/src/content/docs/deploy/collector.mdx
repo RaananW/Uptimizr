@@ -256,11 +256,17 @@ empty and the build takes no time. Otherwise, plan a short pause:
   after. On Postgres, 4.6 million samples took about 8 seconds in our test. SQL Server was not measured.
 - **Raise the startup limit of your supervisor**, such as the `startupProbe` in Kubernetes. If the
   collector is stopped during the build, the build starts again from the beginning.
-- **Collectors that are already running can't store node samples in the meantime.** On Postgres, event
-  batches with node samples wait. On SQL Server, a batch that waits longer than 15 seconds is lost,
-  including the clicks and custom events in it, because the SDK doesn't notice by default. Other requests
-  work, but on a busy collector the waiting batches can use up its database connections, and then
-  everything else waits too. So upgrade in a quiet period, or stop sending events first.
+- **Collectors that are already running can't store node samples in the meantime.** An event batch with
+  node samples waits as a whole, including the clicks and custom events in it. Other requests work, but on
+  a busy collector the waiting batches can use up its database connections, and then everything else waits
+  too. So upgrade in a quiet period, or stop sending events first. What happens to a batch that waits too
+  long depends on the SDK in the page:
+  - **On SQL Server,** the collector gives up after 15 seconds, stores nothing of the batch and answers
+    `500`. `@uptimizr/sdk-core` 1.5.0 and later sends the batch again. Earlier versions don't notice, and the
+    batch is lost, unless they use `offload: "worker"`.
+  - **On Postgres,** the batch is stored when the build is done, unless a `statement_timeout` is set on the
+    role or database. Then it fails at that limit, as on SQL Server. `@uptimizr/sdk-core` 1.5.0 and later stops
+    waiting after 45 seconds and sends the batch again, so a longer build can store it more than once.
 - **A second collector that starts during the build waits for it**, and prints a line that says so. On
   SQL Server it stops with an error after two minutes, so start it again when the build is done.
 - **Leave disk space for the index**: 159 MB for the 4.6 million samples on Postgres.
