@@ -194,10 +194,11 @@ connector boundary so the emitted events are identical:
   no equivalent public compile hook, so compile-stall capture is Babylon-only for now.
 - **Resource footprint (`resource_sample`, #44):** captured, but with **fewer
   metrics** than Babylon. `triangles` adds up the mesh instances PlayCanvas drew
-  last frame, each counted once: a shadow pass or a second camera doesn't add to it,
-  and mesh instances drawn with multi-draw or indirect draw commands are left out.
+  last frame, each counted once however many passes or cameras draw it. One drawn
+  only into a shadow map or by another camera counts too; one drawn with multi-draw
+  or indirect draw commands doesn't.
   This works in every build of PlayCanvas 2.x; the engine's own primitive counter is
-  filled only in debug builds. Vertices and resident texture/geometry bytes aren't
+  filled only in debug and profiler builds. Vertices and resident texture/geometry bytes aren't
   reported (the read API's averages skip unreported metrics). `jsHeapBytes` comes from the
   Chromium-only `performance.memory`. Opt-in (`capture.resourceSample`), low-rate,
   and read-only like the rest.

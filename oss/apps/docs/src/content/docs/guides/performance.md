@@ -93,11 +93,18 @@ rather than zeroed. Resident `textureBytes` / `geometryBytes` aren't reported by
 they're left unset; the read API's averages ignore unreported metrics (an absent metric never reads
 as `0`).
 
+Compare `triangles` only between sessions on the same engine. three.js, for example, counts an object
+again in every pass that draws it, such as a shadow pass, and PlayCanvas counts it once.
+
 On PlayCanvas, `triangles` adds up the mesh instances the engine drew last frame. Each one counts once,
-so a shadow pass or a second camera doesn't add to it, and mesh instances drawn with multi-draw or
-indirect draw commands are left out. It works with every PlayCanvas 2.x version. Up to
-`@uptimizr/playcanvas` 1.3.1 the connector read a counter that only PlayCanvas' debug and profiler
+however many passes or cameras draw it. One that is drawn only into a shadow map or by another camera
+counts too; one drawn with multi-draw or indirect draw commands doesn't. This works with every
+PlayCanvas 2.x version.
+
+Up to `@uptimizr/playcanvas` 1.3.1 the connector read a counter that only PlayCanvas' debug and profiler
 builds fill, and that PlayCanvas 2.23 removed, so sessions from a normal build have no triangle count.
+That counter added an object again for every pass, so with a debug or profiler build of PlayCanvas up to
+2.22, scenes with shadows report lower numbers after the update.
 
 ## Shader compile stalls (`compile_stall`)
 

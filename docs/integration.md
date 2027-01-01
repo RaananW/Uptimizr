@@ -1070,14 +1070,15 @@ Connector coverage differs by what each engine exposes structurally (the SDK nev
 mutates the engine): the **Babylon** connector reports `triangles` (active
 indices ÷ 3) and `vertices`; the **three.js** connector reports `triangles`
 (`renderer.info.render.triangles`); the **PlayCanvas** connector reports `triangles`
-(the mesh instances drawn last frame, each counted once: a shadow pass or a second
-camera doesn't add to it, and mesh instances drawn with multi-draw or indirect draw
-commands are left out); the **Babylon Lite** connector reports only
+(the mesh instances drawn last frame, each counted once however many passes or cameras
+draw it; one drawn only into a shadow map or by another camera counts too, and one drawn
+with multi-draw or indirect draw commands doesn't); the **Babylon Lite** connector reports only
 `jsHeapBytes`. `jsHeapBytes` comes from `performance.memory.usedJSHeapSize`, which is
 **Chromium-only** — it's omitted on other browsers rather than zeroed. Resident
 `textureBytes`/`geometryBytes` aren't reported by any connector, so they're left
 unset; the read API's averages ignore unreported metrics (so an absent metric never
-reads as `0`).
+reads as `0`). Compare `triangles` only between sessions on the same engine: three.js counts
+an object again in every pass, PlayCanvas counts it once.
 
 ### World-space gaze (`gaze`) — opt-in
 

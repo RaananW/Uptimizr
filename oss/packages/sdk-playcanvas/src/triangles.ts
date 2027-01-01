@@ -21,27 +21,18 @@ function trianglesOf(instance: MeshInstance): number {
   // A wireframe has an entry of its own, with lines.
   const primitive = instance.mesh?.primitive[instance.renderStyle];
   if (!primitive) return 0;
-  const copies = instance.instancingData ? instance.instancingCount : 1;
+  // The app sets `instancingCount`, and nothing keeps it a whole or a positive number. The GPU draws
+  // whole copies.
+  const copies = instance.instancingData ? Math.max(Math.floor(instance.instancingCount), 0) : 1;
   return trianglesIn(primitive.type, primitive.count) * copies;
 }
 
-/**
- * Triangles of the mesh instances PlayCanvas drew in its last frame, each counted once however many
- * passes or cameras drew it.
- *
- * The engine has a counter of its own, but only its debug and profiler builds ever fill it, and 2.23
- * replaced it. So this reads what every build of every 2.x engine keeps: the layers' mesh instances and
- * their `visibleThisFrame` flag, which stays set until the next frame begins. It's one pass over the
- * scene's mesh instances, and it only reads.
- */
-export function trianglesDrawn(app: AppBase): number {
-  // The engine's types are used as they are, so a field that a new version drops fails the type check.
-  const layers = (app as Partial<AppBase>).scene?.layers.layerList ?? [];
+function countTriangles(app: AppBase): number {
   const counted = new Set<MeshInstance>();
   let triangles = 0;
   // `layerList` has a layer twice, for its opaque and its transparent part, and a mesh instance can be
   // in several layers.
-  for (const layer of new Set(layers)) {
+  for (const layer of new Set(app.scene.layers.layerList)) {
     for (const instance of layer.meshInstances) {
       if (!instance.visibleThisFrame || counted.has(instance)) continue;
       counted.add(instance);
@@ -49,4 +40,28 @@ export function trianglesDrawn(app: AppBase): number {
     }
   }
   return triangles;
+}
+
+/**
+ * Triangles of the mesh instances PlayCanvas drew in its last frame: a positive integer, or `undefined`
+ * when there is nothing to report. Each mesh instance counts once however many passes or cameras drew
+ * it, and one that only a shadow map or a second camera shows counts too.
+ *
+ * The engine has a counter of its own, but only its debug and profiler builds ever fill it, and 2.23
+ * replaced it. So this reads what every build of every 2.x engine keeps: the layers' mesh instances and
+ * their `visibleThisFrame` flag, which stays set until the next frame begins. It's one pass over the
+ * scene's mesh instances, and it only reads.
+ *
+ * The code uses the engine's own types, so a field that a new version drops fails our type check. An
+ * app that installs such a version first just gets no count: this runs on a timer in that app, where an
+ * error would also cost the rest of the sample.
+ */
+export function trianglesDrawn(app: AppBase): number | undefined {
+  try {
+    const triangles = countTriangles(app);
+    // The schema takes an integer only, and the collector refuses the whole batch for anything else.
+    return Number.isSafeInteger(triangles) && triangles > 0 ? triangles : undefined;
+  } catch {
+    return undefined;
+  }
 }

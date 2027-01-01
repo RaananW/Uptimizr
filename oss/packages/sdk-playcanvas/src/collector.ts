@@ -1543,7 +1543,7 @@ export function playcanvasCollector(options: PlayCanvasCollectorOptions): Collec
           const sample: { triangles?: number; jsHeapBytes?: number } = {};
 
           const triangles = trianglesDrawn(app);
-          if (triangles > 0) sample.triangles = triangles;
+          if (triangles !== undefined) sample.triangles = triangles;
 
           // Chromium-only: performance.memory.usedJSHeapSize. Absent elsewhere.
           const mem = (

@@ -52,7 +52,8 @@ for (const engineId of CAPTURE_MATRIX_ENGINES) {
 
     // Babylon also wires demo keyboard bindings → input_action.
     const required = keyboard ? [...CORE_REQUIRED, "input_action"] : [...CORE_REQUIRED];
-    const seen = await waitForEventTypes(request, sessionId, required);
+    // The first resource_sample comes after 15 s, and the SDK sends it up to 3 s later.
+    const seen = await waitForEventTypes(request, sessionId, required, 30_000);
 
     // Every required type is present (waitForEventTypes throws otherwise; assert
     // explicitly so the report lists the captured set on success too).
