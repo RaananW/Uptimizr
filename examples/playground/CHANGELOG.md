@@ -1,5 +1,12 @@
 # @uptimizr/example-playground
 
+## 0.0.22
+
+### Patch Changes
+
+- Updated dependencies [3075723]
+  - @uptimizr/playcanvas@1.3.2
+
 ## 0.0.21
 
 ### Patch Changes
