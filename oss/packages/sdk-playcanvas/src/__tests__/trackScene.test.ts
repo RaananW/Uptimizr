@@ -37,7 +37,7 @@ function makeApp(canvas: ReturnType<typeof makeCanvas>): AppBase {
   };
   return {
     graphicsDevice: { canvas, isWebGPU: false, isWebGL2: true, maxTextureSize: 8192, gl },
-    stats: { frame: { fps: 60, triangles: 0 } },
+    stats: { frame: { fps: 60 } },
     root: {
       forEach(cb: (n: unknown) => void) {
         cb({ render: { meshInstances: [{}] } });

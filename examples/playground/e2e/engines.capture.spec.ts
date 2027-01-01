@@ -38,6 +38,7 @@ const CORE_REQUIRED = [
   "camera_gesture",
   "scene_change",
   "context_lost",
+  "resource_sample",
 ] as const;
 
 for (const engineId of CAPTURE_MATRIX_ENGINES) {
@@ -77,6 +78,9 @@ for (const engineId of CAPTURE_MATRIX_ENGINES) {
     }
     const camera = events.find((e) => e.type === "camera_sample");
     expect(camera?.aspect, `${engineId} camera_sample carries the aspect ratio`).toBeGreaterThan(0);
+    // The JS heap alone would emit the event, so a connector that lost its triangle count needs this.
+    const footprint = events.find((e) => e.type === "resource_sample");
+    expect(footprint?.triangles, `${engineId} resource_sample has triangles`).toBeGreaterThan(0);
 
     // The aggregations the dashboard renders are populated for this session.
     const counts = await request

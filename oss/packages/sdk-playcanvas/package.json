@@ -61,6 +61,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
     "playcanvas": "2.25.0",
     "vitest": "^5.1.2"
   }

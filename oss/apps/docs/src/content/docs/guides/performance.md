@@ -1,7 +1,7 @@
 ---
 title: Real-user performance for 3D scenes
 description: Measure FPS, frame time, jank, shader stalls and GPU footprint on real visitor devices, broken down by device, scene and camera position.
-lastUpdated: 2026-11-06
+lastUpdated: 2027-01-01
 ---
 
 Beyond heatmaps, Uptimizr captures how the scene **performs** on real devices and where its rendering
@@ -87,11 +87,17 @@ hardware.
 
 Coverage differs by engine (the SDK never mutates the engine): **Babylon** reports `triangles` (active
 indices ÷ 3) and `vertices`; **three.js** reports `triangles` (`renderer.info.render.triangles`);
-**PlayCanvas** reports `triangles` (`app.stats.frame.triangles`); **Babylon Lite** reports only
+**PlayCanvas** reports `triangles` (see below); **Babylon Lite** reports only
 `jsHeapBytes`. `jsHeapBytes` comes from `performance.memory` — **Chromium-only**, omitted elsewhere
 rather than zeroed. Resident `textureBytes` / `geometryBytes` aren't reported by any connector, so
 they're left unset; the read API's averages ignore unreported metrics (an absent metric never reads
 as `0`).
+
+On PlayCanvas, `triangles` adds up the mesh instances the engine drew last frame. Each one counts once,
+so a shadow pass or a second camera doesn't add to it, and mesh instances drawn with multi-draw or
+indirect draw commands are left out. It works with every PlayCanvas 2.x version. Up to
+`@uptimizr/playcanvas` 1.3.1 the connector read a counter that only PlayCanvas' debug and profiler
+builds fill, and that PlayCanvas 2.23 removed, so sessions from a normal build have no triangle count.
 
 ## Shader compile stalls (`compile_stall`)
 
