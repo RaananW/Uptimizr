@@ -5,7 +5,7 @@ import type { ClickhouseClient } from "../client.js";
 describe("recordAudit", () => {
   // No server needed, so this also holds on a machine that only has an old ClickHouse. A bare
   // number means milliseconds before ClickHouse 26.8 and seconds from 26.8 on.
-  it("sends the time as a string of Unix seconds, with its milliseconds", async () => {
+  it("sends the time as a string of epoch milliseconds", async () => {
     const sent: Record<string, unknown>[] = [];
     const client = {
       insert: async (_table: string, rows: readonly Record<string, unknown>[]) => {
@@ -24,10 +24,6 @@ describe("recordAudit", () => {
         at: new Date(Date.UTC(2026, 0, 1, 12, 0, 0, ms)),
       });
     }
-    expect(sent.map((row) => row.at)).toEqual([
-      "1767268800.123",
-      "1767268800.120",
-      "1767268800.000",
-    ]);
+    expect(sent.map((row) => row.at)).toEqual(["1767268800123", "1767268800120", "1767268800000"]);
   });
 });

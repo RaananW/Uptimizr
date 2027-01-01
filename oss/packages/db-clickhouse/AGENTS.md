@@ -101,8 +101,8 @@ run, dropped on teardown, so several runs can share a server (`CLICKHOUSE_TEST_D
 start of the name). Set **`CLICKHOUSE_PARITY_REQUIRED=1`** to turn an unreachable server into a
 failure — that is what the "Store parity (ClickHouse)" CI job does (`pnpm test:parity:clickhouse`
 runs the suite locally with `.env` loaded). That job uses ClickHouse 24.8; `nightly.yml` runs the suite
-on the newest release. Users bring any version, so send dates as strings: a JSON number in a
-`DateTime64(3)` column means milliseconds before ClickHouse 26.8 and seconds from 26.8 on.
+on the newest release. Users bring any version and settings, so never send a date as a JSON number:
+in a `DateTime64(3)` column it means milliseconds before ClickHouse 26.8 and seconds from 26.8 on.
 
 ## More
 

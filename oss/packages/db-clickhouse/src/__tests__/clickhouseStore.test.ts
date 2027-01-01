@@ -21,7 +21,7 @@ import {
   hashApiKey,
   readDbSettings,
 } from "@uptimizr/db";
-import type { ClickhouseClient } from "../client.js";
+import { createClickhouseClient, type ClickhouseClient } from "../client.js";
 import { listAudit, pruneAudit, recordAudit } from "../audit.js";
 import { getSessionEvents, getSessionMeta, insertEvents, streamSessionEvents } from "../events.js";
 import { migrateClickhouse } from "../migrations.js";
@@ -337,6 +337,36 @@ describe.skipIf(!available)("clickhouse store", () => {
     await pruneAudit(ch, base + 120_000);
     expect(await listAudit(ch, project.id)).toHaveLength(1);
   });
+
+  // A server or user can set any of these, and the default differs between versions.
+  it.each(["basic", "best_effort", "best_effort_us"])(
+    "stores the time of an audit row when date_time_input_format is %s",
+    async (format) => {
+      const url = new URL(SETTINGS.url);
+      url.searchParams.set("clickhouse_setting_date_time_input_format", format);
+      const client = createClickhouseClient({ ...SETTINGS, url: url.href });
+      try {
+        const [setting] = await client.query<{ format: string }>(
+          "SELECT getSetting('date_time_input_format') AS format",
+        );
+        expect(setting?.format).toBe(format);
+        const at = new Date(Date.UTC(2026, 0, 1, 12, 0, 0, 123));
+        await recordAudit(client, {
+          projectId: PID,
+          keyId: "key_1",
+          surface: "http",
+          toolOrPath: "/api/v1/meshes/top",
+          params: "{}",
+          durationMs: 1,
+          status: 200,
+          at,
+        });
+        expect((await listAudit(ch, PID)).map((row) => row.at)).toEqual([at]);
+      } finally {
+        await client.close();
+      }
+    },
+  );
 
   it("reads and expires rows that ClickHouse 26.8+ stored 1000 times too late", async () => {
     const base = Date.UTC(2026, 0, 1, 12, 0, 0, 123);

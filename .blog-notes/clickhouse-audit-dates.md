@@ -1,6 +1,6 @@
 ---
 kind: fix
-packages: ["@uptimizr/db-clickhouse"]
+packages: ["@uptimizr/db-clickhouse", "@uptimizr/collector-server"]
 docs:
   - /docs/deploy/collector/
 ---

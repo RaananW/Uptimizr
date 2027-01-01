@@ -331,14 +331,16 @@ local ClickHouse with the monorepo's `infra/docker` (`pnpm stack:up`); see
 
 The store is tested on ClickHouse 24.8 with every change, and on the newest release every night.
 
-On **ClickHouse 26.8 and later**, collectors with `@uptimizr/db-clickhouse` 2.4.1 or earlier store wrong
-dates in the [agent audit log](#agent-audit-log), tens of thousands of years ahead. `since` and `until`
-don't work on those rows, and `AUDIT_RETENTION_DAYS` never removes them. Update the collector to fix
-this, also for the rows that are already stored: they are listed with the right date and removed on time.
-Events and all other dates were never affected.
+On **ClickHouse 26.8 and later**, `@uptimizr/collector-server` 2.7.3 or earlier, with
+`@uptimizr/db-clickhouse` 2.4.1 or earlier, stores wrong dates in the
+[agent audit log](#agent-audit-log), tens of thousands of years ahead. `since` and `until` don't work on
+those rows, and `AUDIT_RETENTION_DAYS` never removes them. Update both packages to fix this, also for the
+rows that are already stored: they are listed with the right date and removed on time. Events and all
+other dates were never affected.
 
-The update doesn't rewrite those rows. If you read `agent_audit` with SQL of your own, divide their date
-by 1000:
+The update doesn't rewrite those rows. Other tools that read the table `agent_audit` see the wrong dates
+until `AUDIT_RETENTION_DAYS` removes the rows: for up to 30 days by default, and forever if it is `0`. In
+SQL of your own, divide these dates by 1000:
 
 ```sql
 SELECT

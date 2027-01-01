@@ -62,16 +62,6 @@ function toEntry(row: AuditReadRow): AgentAuditEntry {
   };
 }
 
-/**
- * Epoch ms as a string of Unix seconds with three decimals, `"1767268800.123"`. Every
- * ClickHouse version reads that the same way into a `DateTime64(3)`. A JSON **number**
- * is raw milliseconds before 26.8 and seconds from 26.8 on. A date such as
- * `"2026-01-01 12:00:00.123"` is read in the server's time zone, which needn't be UTC.
- */
-function toEpochSeconds(epochMs: number): string {
-  return (epochMs / 1000).toFixed(3);
-}
-
 /** Append one audit row. */
 export async function recordAudit(client: ClickhouseClient, entry: AgentAuditInput): Promise<void> {
   await client.insert("agent_audit", [
@@ -79,7 +69,12 @@ export async function recordAudit(client: ClickhouseClient, entry: AgentAuditInp
       id: randomUUID(),
       project_id: entry.projectId,
       key_id: entry.keyId,
-      at: toEpochSeconds(entry.at?.getTime() ?? Date.now()),
+      // Epoch ms as a **string**, which a `DateTime64(3)` takes as milliseconds. Other forms
+      // depend on the server: a JSON number is milliseconds before 26.8 and seconds from 26.8
+      // on, `"1767268800.123"` is refused by 24.8 and 25.3 if `date_time_input_format` is
+      // `best_effort`, and `"2026-01-01 12:00:00.123"` is read in the server's time zone.
+      // It needs 13 digits, so a time from 2001 to 2286. The collector always records "now".
+      at: String(entry.at?.getTime() ?? Date.now()),
       surface: entry.surface,
       tool_or_path: clampAuditTool(entry.toolOrPath),
       params: entry.params,
