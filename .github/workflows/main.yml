@@ -288,8 +288,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    # Shard 1 normally takes 11 to 15 min, and a slow browser download can add 5 min or
-    # more, so this cap is higher than the other jobs' 20 min.
+    # Shard 1 normally takes 10 to 15 min. A slow install of the browser and its system
+    # packages can add 5 min or more, so this cap is higher than most other jobs' 20 min.
     timeout-minutes: 30
     # Drives the real browser → SDK → collector (DuckDB) → dashboard/replay round
     # trip. Hermetic: the Playwright webServers boot the collector, playground, and
